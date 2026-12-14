@@ -27,6 +27,25 @@ async function once(method, params, server = appServer) {
 }
 export async function account({ server } = {}) { return signedIn(await once('account/read', {}, server)); }
 export async function signOut({ server } = {}) { await once('account/logout', {}, server); }
+export async function models() {
+  const s = appServer({ onMessage() {}, onExit() {} });
+  const timeout = setTimeout(() => s.close(), 8000);
+  const choices = [];
+  let cursor;
+  try {
+    do {
+      const page = await s.request('model/list', { cursor, limit: 100 });
+      for (const { model, displayName, isDefault } of page.data) {
+        choices.push([model, isDefault ? `${displayName} (default)` : displayName]);
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+    return choices;
+  } finally {
+    clearTimeout(timeout);
+    s.close();
+  }
+}
 // The device code way: a link to open anywhere and a code to type there; nothing comes back to type here.
 export async function signIn({ server = appServer } = {}) {
   let loginId = null, finish;

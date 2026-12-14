@@ -334,6 +334,10 @@ const http = createServer(async (req, res) => {
       return json(res, status, r);
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
+    if (path === '/codex/models' && req.method === 'GET') {
+      const codex = await import('./harness/codex.mjs');
+      return json(res, 200, await codex.models());
+    }
     if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command }) => ({ name, url, icon, program: Boolean(command) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
       const file = join(root, 'apps', basename(path));

@@ -939,6 +939,17 @@ $('more').onclick = () => {
     ? choice([...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
   if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
+  if (t.harness === 'codex' && !known) {
+    fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
+      const select = choice(using ? options : [['', 'Use Codex default'], ...options], using, model => model && set({ model }));
+      if (!using) select.options[0].disabled = true;
+      const focused = document.activeElement === model;
+      model.replaceWith(select);
+      if (focused) select.focus();
+    }).catch(() => {}); // Keep manual entry if Codex cannot list models.
+  }
   const away = h('button', 'wide', t.archived ? 'Bring it back to the list' : 'Put it away');
   away.onclick = () => { set({ archived: !t.archived }); closeSheet(); };
   sheet('This thread', [field('Name', name), field('Model', model),

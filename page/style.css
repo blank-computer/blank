@@ -386,3 +386,10 @@ a { color: var(--accent-mark); }
 #app.mini #panel > header { display: none; }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+
+#front { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 16px; border-radius: var(--r-surface); background: var(--frost); box-shadow: var(--frost-shadow); }
+#talk-main { flex: 1; min-width: 0; text-align: left; font-weight: 550; min-height: var(--control); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 16px; }
+.creation { width: 100%; display: grid; text-align: left; gap: 6px; overflow-wrap: anywhere; }
+.creation img, .creation .label { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--fill-2); display: grid; place-items: center; }
+.gallery .link { font-size: 13px; margin-top: 6px; }

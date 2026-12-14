@@ -72,6 +72,7 @@ export function drawTurn(turn, ctx) {
 
 function drawPrompt(e, ctx) {
   const text = words(e.blocks);
+  if (e.from === 'agent') return h('p', 'sys', `From an agent · ${text}`);
   if (e.from === 'limit') return h('p', 'sys', 'Continued by itself after the usage limit.');
   if (e.from === 'carry') return h('p', 'sys', 'Carried on.');
   if (e.from === 'welcome') return h('p', 'sys', 'Welcome to imperfect.');

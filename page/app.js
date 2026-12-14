@@ -107,6 +107,7 @@ function receive(msg) {
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') gotThreads(msg.threads);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
+  else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
   else if (msg.op === 'event') gotEvent(msg.thread, msg.event);
   else if (msg.op === 'closed' && state.view?.id === msg.thread) state.view.subscribed = false;
@@ -163,7 +164,7 @@ function previewStrip(threadId, items) {
 function row(t, line, end, extra) {
   const el = h('div', 'row'), main = h('span', 'row-main'), top = h('span', 'row-top');
   el.tabIndex = 0; el.setAttribute('role', 'link');
-  top.append(h('span', 'row-title', t.title || 'New thread'));
+  top.append(h('span', 'row-title', (t.parent === 'main' ? '↳ ' : '') + (t.title || 'New thread')));
   if (!t.busy) top.append(h('span', 'row-time', ago(t.last?.t ?? t.created)));
   main.append(top, line, ...(extra ? [extra] : []));
   el.append(mark(t.harness), main, end ?? '');
@@ -207,8 +208,10 @@ function swipeAway(el, t) {
   el.addEventListener('click', e => { if (sideways) { e.stopImmediatePropagation(); e.preventDefault(); sideways = false; } }, true);
 }
 function drawDash() {
+  const main = thread('main');
+  $('talk-main').textContent = main ? `Main · ${harnessName(main.harness)}${newestSeq(main) > (seen.main ?? 0) ? ' •' : ''}` : 'Main';
   const busy = state.threads.filter(t => t.busy && state.online);
-  const rest = state.threads.filter(t => !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
+  const rest = state.threads.filter(t => t.id !== 'main' && !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
   $('busy').hidden = !busy.length;
   $('busy-rows').replaceChildren(...busy.map(t => {
     const stop = h('button', 'icon stop');
@@ -237,7 +240,7 @@ function drawDash() {
   $('show-away').hidden = !away.length;
   $('show-away').textContent = state.showAway ? 'Hide earlier' : `Earlier · ${away.length}`;
   drawWaiting();
-  const empty = !busy.length && !shelf.length;
+  const empty = !main && !busy.length && !shelf.length;
   $('invite').hidden = !empty;
   if (empty && !away.length && state.harnesses?.length && !$('invite').querySelector('.welcome-go')) {
     const start = h('button', 'link welcome-go', 'Start guided setup');
@@ -336,6 +339,63 @@ function openFresh(harness) {
   // Only where there is no on-screen keyboard: on the phone only his tap opens it.
   if (matchMedia('(pointer: fine)').matches) $('text').focus();
 }
+async function openMain(action) {
+  try {
+    if (!thread('main')) {
+      const available = state.signedIn?.length ? state.signedIn : state.harnesses ?? [];
+      if (!available.length) return welcome(true);
+      const last = store.get('harness', 'codex');
+      const harness = available.includes(last) ? last : available[0];
+      const model = state.threads.find(t => t.harness === harness && t.model)?.model;
+      await create(harness, rid(), { main: true, model });
+    }
+    openThread('main');
+    if (action === 'voice') $('mic').click();
+    else if (action) queue({ ref: rid(), thread: 'main', text: action, files: [], state: 'waiting', at: Date.now() });
+    else if (matchMedia('(pointer: fine)').matches) $('text').focus();
+  } catch (e) { flash(e.message); }
+}
+$('talk-main').onclick = () => openMain();
+$('main-mic').onclick = () => openMain('voice');
+$('ideas').onclick = () => sheet('Ask Main', [
+  ['Catch me up', 'Check threads, open questions and live jobs. What changed in the last day, what is still running and what needs my attention?'],
+  ['Reflect on my taste', 'Find three recent creative choices I made. Show the examples and what they suggest about my taste, including any counterexamples.'],
+  ['Find something reusable', 'Look across recent creations for a repeated technique. If there is a useful opportunity, offer it with ask and offer=true. Do not build or publish yet.'],
+].map(([label, text]) => {
+  const b = h('button', 'wide', label);
+  b.onclick = () => { closeSheet(); openMain(text); };
+  return b;
+}));
+$('creations').onclick = async () => {
+  const grid = h('div', 'gallery', 'Finding creations…');
+  sheet('Creations', [grid]);
+  try {
+    const items = await fetch('/creations', { headers: auth }).then(r => r.json());
+    grid.textContent = items.length ? '' : 'Files shown in your conversations will appear here.';
+    function more() {
+      for (const e of items.splice(0, 18)) {
+        const cell = h('div'), view = h('button', 'creation'), source = h('button', 'link', 'Open thread');
+        if (['image', 'video'].includes(e.kind)) {
+          const img = h('img');
+          img.loading = 'lazy';
+          img.src = `/thumb?thread=${e.thread}&seq=${e.seq}`;
+          view.append(img);
+        } else view.append(h('span', 'label', e.kind));
+        view.append(h('span', null, e.title || e.path.split('/').pop()));
+        view.onclick = () => { closeSheet(); openItem(e); };
+        source.onclick = () => { closeSheet(); openThread(e.thread, e.seq); };
+        cell.append(view, source);
+        grid.append(cell);
+      }
+      if (items.length) {
+        const next = h('button', 'wide', 'More');
+        next.onclick = () => { next.remove(); more(); };
+        grid.append(next);
+      }
+    }
+    more();
+  } catch { grid.textContent = 'Could not load creations.'; }
+};
 function goHome(pop) {
   if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
   saveDraft();
@@ -929,14 +989,31 @@ $('more').onclick = () => {
   const t = fresh ? { harness: fresh, ...(v.pick ??= {}) } : thread(v?.id);
   const set = fresh ? change => Object.assign(v.pick, change) : change => send({ op: 'set', thread: t.id, ...change }) || flash('Offline: change it once it is back.');
   if (!t) return;
-  const started = v.events?.findLast?.(e => e.type === 'thread.started');
+  const started = t.handoff ? null : v.events?.findLast?.(e => e.type === 'thread.started' && e.harness === t.harness);
+  const switcher = h('button', 'wide', 'Switch agent');
+  switcher.onclick = () => sheet('Switch agent', [
+    h('p', 'hint', 'Finish or stop the current turn first. Your next message shares recent conversation and file paths with the chosen provider. Older history stays available on this computer.'),
+    ...(state.harnesses ?? []).map(harness => {
+      const b = h('button', 'wide', harnessName(harness));
+      b.disabled = harness === t.harness;
+      if (state.signedIn?.length && !state.signedIn.includes(harness)) {
+        b.textContent += ' · Sign in first';
+        b.disabled = true;
+      }
+      b.onclick = () => {
+        if (!send({ op: 'switch', thread: t.id, harness })) return flash('Offline');
+        closeSheet();
+      };
+      return b;
+    }),
+  ]);
   const name = Object.assign(h('input'), { value: t.title ?? '', placeholder: 'Name this thread' });
   name.onchange = () => name.value.trim() && set({ title: name.value.trim() });
   // A list where the harness reported its models (live, from ACP) or where they are known; the one in use stays on it.
   const known = t.models ?? started?.models ?? state.threads.find(x => x.harness === t.harness && x.models?.length)?.models ?? MODELS[t.harness];
-  const using = t.model ?? started?.model ?? '';
+  const using = t.model ?? started?.model ?? t.using ?? '';
   const model = known
-    ? choice([...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
+    ? choice([...(using ? [] : [['', 'Use default']]), ...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
   if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
   if (t.harness === 'codex' && !known) {
@@ -967,7 +1044,7 @@ $('more').onclick = () => {
   sheet('This thread', [field('Name', name), field('Model', model),
     field('Effort', choice([['', 'default'], ...EFFORTS[t.harness].map(v => [v, v])], t.effort, effort => set({ effort }))),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
-    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : [away])]);
+    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : t.id === 'main' ? [switcher] : [switcher, away])]);
 };
 // One row of choices, the chosen one filled; kept on this device.
 function seg(key, fallback, values, apply) {

@@ -250,3 +250,31 @@ test('a log cut off mid-turn: the next start says it was interrupted', async () 
   const log = (await import('node:fs')).readFileSync(join(threadDir(cutId), 'log.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.deepEqual([log.length, log[1].type, log[1].reason], [2, 'turn.ended', 'interrupted']);
 });
+
+test('switch refuses live work and passes history once without changing the log', async () => {
+  const target = 'handoff';
+  mkdirSync(threadDir(target));
+  writeMeta(target, { harness: 'claude', cwd, model: 'old', created: Date.now() });
+  processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
+  for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
+  const s = connect(sockPath(target)), got = [];
+  createInterface({ input: s }).on('line', line => got.push(JSON.parse(line)));
+  const post = msg => s.write(JSON.stringify(msg) + '\n');
+  post({ op: 'sub' });
+  post({ op: 'prompt', text: 'slow 1' });
+  post({ op: 'switch', harness: 'codex' });
+  await until(() => got.find(e => e.op === 'error' && /stop/.test(e.message)));
+  await until(() => got.find(e => e.type === 'turn.ended'));
+  post({ op: 'switch', harness: 'codex' });
+  await until(() => got.find(e => e.op === 'switched'));
+  assert.equal(readMeta(target).session, undefined);
+  assert.equal(readMeta(target).model, undefined);
+  post({ op: 'prompt', text: 'resume now' });
+  const result = await until(() => got.find(e => e.type === 'message' && e.text.includes('resume now')));
+  assert.match(result.text, /person: slow 1/);
+  assert.deepEqual(got.filter(e => e.type === 'prompt').map(e => e.blocks[0].text), ['slow 1', 'resume now']);
+  await until(() => !readMeta(target).handoff);
+  post({ op: 'prompt', text: 'next' });
+  await until(() => got.find(e => e.type === 'message' && e.text === 'heard: next'));
+  s.destroy();
+});

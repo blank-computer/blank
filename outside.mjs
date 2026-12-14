@@ -1,3 +1,4 @@
+import { mask } from './mask.mjs';
 // imperfect's own MCP, for agents outside it (Antigravity, Grok Build, Codex,
 // Claude Code on any machine of the tailnet): POST /mcp, Streamable HTTP with
 // plain JSON answers and no session, behind the pairing secret as a bearer
@@ -9,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { code, ensureThread, logPath, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { code, ensureThread, logPath, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const WAIT_MS = Number(process.env.IMPERFECT_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
 
@@ -36,19 +37,21 @@ const TOOLS = [
 ];
 
 // A thread's log as plain lines, without tool steps and thinking.
-function conversation(id, after) {
+export function conversation(id, after) {
   const said = [];
-  for (const line of readFileSync(logPath(id), 'utf8').split('\n')) {
+  if (!existsSync(logPath(id))) return said;
+  const log = readFileSync(logPath(id), 'utf8');
+  for (const line of log.slice(0, log.lastIndexOf('\n') + 1).split('\n')) {
     if (!line) continue;
     const e = JSON.parse(line), who = e.from === 'agent' ? 'an agent' : e.from === 'answer' ? 'answer' : 'person';
-    const text = e.type === 'prompt' ? `${who}: ${e.blocks.map(b => b.text ?? `[${b.type}]`).join('\n')}`
+    const text = e.type === 'prompt' ? `${who}: ${e.blocks.map(b => b.text ?? `[${b.type} ${b.path ?? ''}]`).join('\n')}`
       : e.type === 'message' && e.role === 'assistant' ? `agent: ${e.text}`
       : e.type === 'question.asked' ? `asked (id ${e.id}): ${e.questions.map(q => q.question + (q.options?.length ? ` [${q.options.map(o => o.label).join(' / ')}]` : '')).join('; ')}`
       : e.type === 'permission.asked' ? `asks permission (id ${e.id}): ${e.title} [${e.options.join(' / ')}]`
       : e.type === 'answered' ? `answered ${e.id}: ${typeof e.answer === 'string' ? e.answer : JSON.stringify(e.answer)}`
       : e.type === 'shown' ? `shown: ${e.path ?? e.url}` : e.type === 'notify' ? `notified: ${e.title}: ${e.body}`
       : e.type === 'turn.ended' ? `(turn ended: ${e.reason}${e.error ? `, ${e.error}` : ''})` : null;
-    if (text && e.seq > (after ?? 0)) said.push(`#${e.seq} ${text}`);
+    if (text && e.seq > (after ?? 0)) said.push(`#${e.seq} ${mask(text)}`);
   }
   return after == null ? said.slice(-30) : said;
 }
@@ -75,12 +78,37 @@ async function say(id, text) {
   return `thread ${id}\n\n${reply ?? `still working after ${WAIT_MS / 1000} seconds; read it later`}`;
 }
 
-async function call(name, a, { threads, harnesses }) {
+export const mainTools = TOOLS.filter(t => ['threads', 'read', 'prompt'].includes(t.name)).map(t => {
+  if (t.name !== 'prompt') return t;
+  const { cwd, ...properties } = t.inputSchema.properties;
+  return { ...t, name: 'delegate', description: 'Give a separate piece of the user’s request to a new child thread or continue an existing child by id. Defaults to your harness and model. For long work, check read and threads until complete.',
+    inputSchema: { ...t.inputSchema, properties: { ...properties, model: str('model for a new child') } } };
+});
+
+// Count starts too, while the child is coming up and has no busy flag yet.
+const starting = new Set();
+async function delegate(id, text, threads, create) {
+  const children = await threads();
+  const active = new Set([...starting, ...children.filter(t => t.parent === 'main' && t.busy).map(t => t.id)]);
+  if (active.has(id)) throw new Error('This child is working. Read its progress first.');
+  if (active.size >= 4) throw new Error('Four children are working. Wait for one to finish.');
+  starting.add(id);
+  try { create?.(); return await say(id, text); }
+  finally { starting.delete(id); }
+}
+
+async function call(name, a, { threads, harnesses, main }) {
+  if (main && name === 'delegate') {
+    if (!a.text?.trim()) throw new Error('Give the child a task');
+    if (a.thread && (!validId(a.thread) || readMeta(a.thread).parent !== 'main')) throw new Error('Only continue your own child threads');
+    if (a.thread) return delegate(a.thread, a.text, threads);
+    name = 'prompt';
+  }
   if (name === 'threads') {
-    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, title: t.title, harness: t.harness, cwd: t.cwd,
+    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, parent: t.parent, title: t.title, harness: t.harness, cwd: t.cwd,
       state: t.busy ? `working: ${t.doing?.text ?? ''}` : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle',
       waiting: t.asked.map(q => ({ id: q.id, question: q.question, options: q.options.map(o => o.label) })), last: t.last?.text ?? null, ...(t.archived ? { put_away: true } : {}) }));
-    return JSON.stringify({ harnesses, threads: list });
+    return JSON.stringify({ harnesses, threads: list }, (_, value) => typeof value === 'string' ? mask(value) : value);
   }
   if (name === 'search') {
     const words = (String(a.words ?? '').match(/"[^"]+"|\S+/g) ?? []).map(w => w.replace(/^"|"$/g, ''));
@@ -88,10 +116,16 @@ async function call(name, a, { threads, harnesses }) {
     return new Promise((ok, fail) => execFile(process.execPath, [join(code, 'search.mjs'), ...words], { maxBuffer: 4e6 }, (e, out) => e ? fail(e) : ok(out || 'nothing found')));
   }
   if (name === 'prompt' && !a.thread) {
-    const harness = a.harness ?? harnesses[0];
+    const parent = main && readMeta('main');
+    const harness = a.harness ?? (parent && parent.harness || harnesses[0]);
     if (!harnesses.includes(harness)) throw new Error(`no harness ${harness} here; these are: ${harnesses.join(', ')}`);
     const id = randomUUID().slice(0, 8);
-    mkdirSync(threadDir(id), { recursive: true });
+    if (parent) return delegate(id, a.text, threads, () => {
+      mkdirSync(threadDir(id));
+      writeMeta(id, { parent: 'main', harness, cwd: parent.cwd, mode: parent.mode,
+        model: a.model || (harness === parent.harness ? parent.model : null), created: Date.now() });
+    });
+    mkdirSync(threadDir(id));
     writeMeta(id, { harness, cwd: a.cwd || process.env.HOME, mode: 'auto', created: Date.now() });
     return say(id, String(a.text));
   }
@@ -116,9 +150,9 @@ export async function rpc(msg, context) {
   if (method === 'initialize') return answer({ result: { protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
     serverInfo: { name: 'imperfect', version: '2' }, instructions: INSTRUCTIONS } });
   if (method === 'ping') return answer({ result: {} });
-  if (method === 'tools/list') return answer({ result: { tools: TOOLS } });
+  if (method === 'tools/list') return answer({ result: { tools: context.main ? mainTools : TOOLS } });
   if (method !== 'tools/call') return answer({ error: { code: -32601, message: `No method ${method}` } });
-  if (!TOOLS.some(t => t.name === params.name)) return answer({ error: { code: -32602, message: `No tool ${params.name}` } });
+  if (!(context.main ? mainTools : TOOLS).some(t => t.name === params.name)) return answer({ error: { code: -32602, message: `No tool ${params.name}` } });
   try { return answer({ result: { content: [{ type: 'text', text: await call(params.name, params.arguments ?? {}, context) }] } }); }
   catch (e) { return answer({ result: { content: [{ type: 'text', text: e.message }], isError: true } }); }
 }

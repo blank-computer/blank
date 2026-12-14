@@ -35,6 +35,12 @@ try { if (window.imperfectShell?.edges) imperfectEdges(imperfectShell.edges()); 
     </header>
     <p id="offline" hidden></p>
     <div id="dash">
+      <section id="front">
+        <button id="talk-main">Main</button>
+        <button class="link" id="creations">Creations</button>
+        <button class="icon more" id="ideas" aria-label="Ask Main"></button>
+        <button class="mic" id="main-mic" aria-label="Speak to Main"></button>
+      </section>
       <section id="waiting" hidden>
         <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
         <div id="waiting-cards"></div>

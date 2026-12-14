@@ -26,8 +26,18 @@ Installs into `~/imperfect`, installs Node.js 22 if needed, starts the server at
 
 - **Every lab, unmodified.** Drives each official runtime directly (including Antigravity over the Agent Client Protocol). Sign in through each harness's own flow—imperfect never reads or stores your credentials.
 - **Built for leaving your desk.** Pair your phone privately over Tailscale, speak with optional offline speech-to-text (local Parakeet model, no cloud transcription), and get pinged only when an agent needs you.
-- **Four tools, not a wall of logs.** Every agent gets `show` (put a file, image, video, or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), and `browser` (drive a real browser window you can watch).
+- **Shared tools.** Every agent gets `show` (put a file, image, video, or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (drive a real browser window you can watch), and `title` (name the conversation).
 - **One memory across every lab.** No lossy summaries, no brittle extraction pipeline, no vendor lock-in. Every word you send, every final reply, every `ask`, and every `show`n artifact is stored verbatim in plain files on your machine (`~/.imperfect/v2`). Any agent queries that ground truth on the fly and discards its working notes when done. Your newest word always wins.
+
+## Main
+
+Tap **Main** or its microphone on the dashboard for a conversation shared across devices. Main starts with the last harness selected on that device when available. The plus button still opens an independent thread.
+
+Main can use `threads` to check activity, `read` to recover a conversation, and `delegate` to start or continue its own child threads. Children appear with ↳ and keep their own logs, files and questions. A new child inherits Main’s working directory and permission mode. A long delegation returns its thread id after 40 seconds so Main can check progress. The dashboard remains available while children work.
+
+Open **⋯ → Switch agent** inside a thread between turns. The next message sends the selected provider up to 48,000 recent characters of conversation, including referenced file paths, plus open questions and, for Main, recent child status. Earlier history remains on disk and can be retrieved. A switch starts a fresh provider session. Private reasoning, running tool calls and provider credentials stay with the original runtime. Use **Model** for another model within a harness.
+
+On the dashboard, **Creations** opens local files shown in conversations and links back to their source threads. The menu beside it asks Main for an activity overview, examples of your creative preferences, or an opportunity to reuse work. These run on demand.
 
 ## Getting started
 

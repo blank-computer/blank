@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { root, sockPath } from '../home.mjs';
 
+import { mainTools } from '../outside.mjs';
+
 const id = process.argv[2];
 const TOOLS = [
   { name: 'show', description: 'Put a file (a picture, film, sound, page or any file) or a web address in front of the person, in this thread.',
@@ -34,6 +36,17 @@ const TOOLS = [
   { name: 'title', description: 'Check or update this thread\'s short title on the dashboard (3–6 clear, concise words naming what is being worked on). Leave `title` out to read the current title; pass `title` to set or update it.',
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
 ];
+
+if (id === 'main') TOOLS.push(...mainTools);
+
+async function coordinate(msg) {
+  const secret = readFileSync(join(root, 'secret'), 'utf8').trim();
+  const r = await fetch(`http://127.0.0.1:${process.env.IMPERFECT_V2_PORT ?? 5070}/main`, {
+    method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(msg),
+  });
+  if (!r.ok) throw new Error(`Server returned ${r.status}`);
+  return r.json();
+}
 
 // The browser goes to the server, which hands it to the person's window.
 async function browser(args) {
@@ -78,6 +91,10 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (method === 'tools/list') return out({ id: rpc, result: { tools: TOOLS } });
   if (method !== 'tools/call') return out({ id: rpc, error: { code: -32601, message: `No method ${method}` } });
   if (!TOOLS.some(t => t.name === params.name)) return out({ id: rpc, error: { code: -32602, message: `No tool ${params.name}` } });
+  if (id === 'main' && mainTools.some(t => t.name === params.name)) {
+    try { return out(await coordinate(msg)); }
+    catch (e) { return out({ id: rpc, result: { isError: true, content: [{ type: 'text', text: e.message }] } }); }
+  }
   const result = params.name === 'browser' ? await browser(params.arguments ?? {}) : await toThread(params.name, params.arguments ?? {});
   const content = [{ type: 'text', text: result.text }, ...(result.image ? [{ type: 'image', data: result.image, mimeType: 'image/png' }] : [])];
   out({ id: rpc, result: { content, ...(result.error ? { isError: true } : {}) } });

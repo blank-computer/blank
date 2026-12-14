@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { connect } from 'node:net';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -284,12 +285,12 @@ const http = createServer(async (req, res) => {
     return file ? sendFile(req, res, file, 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads') : res.writeHead(404).end();
   }
   // imperfect's own MCP, for agents outside it (outside.mjs): the secret in the header only, never the page's cookie.
-  if (path === '/mcp') {
+  if (path === '/mcp' || path === '/main') {
     if (!paired(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1])) return res.writeHead(401).end();
     if (req.method !== 'POST') return res.writeHead(405, { allow: 'POST' }).end(); // no stream to open: every answer is plain JSON
     let msg;
     try { msg = JSON.parse(await body(req)); } catch { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
-    const answer = await rpc(msg, { threads, harnesses: detected });
+    const answer = await rpc(msg, { threads, harnesses: detected, main: path === '/main' });
     return answer ? json(res, 200, answer) : res.writeHead(202).end();
   }
   if (!authorized(req)) return res.writeHead(401).end();
@@ -324,6 +325,21 @@ const http = createServer(async (req, res) => {
         return poster ? sendFile(req, res, poster, 'sandbox', `thumb-${seq}.jpg`) : res.writeHead(404).end();
       }
       return res.writeHead(404).end();
+    }
+    if (path === '/creations' && req.method === 'GET') {
+      // Read on demand. Include older turns and archived threads without keeping a second index.
+      const items = [];
+      for (const id of readdirSync(threadsDir).filter(validId)) {
+        const log = await readFile(logPath(id), 'utf8').catch(() => '');
+        for (const line of log.split('\n')) {
+          if (!line.includes('"shown"')) continue;
+          let e;
+          try { e = JSON.parse(line); } catch { continue; }
+          if (e.type === 'shown' && e.path && (existsSync(e.path) || e.kept && existsSync(join(threadDir(id), 'shown', basename(e.kept)))))
+            items.push({ thread: id, seq: e.seq, kind: e.kind, path: e.path, title: e.title, t: e.t });
+        }
+      }
+      return json(res, 200, items.sort((a, b) => b.t - a.t));
     }
     if (path === '/browse' && req.method === 'POST') {
       let action;
@@ -419,15 +435,16 @@ function window(ws, req) {
       if (msg.op === 'threads') return send({ op: 'threads', threads: await threads() });
       if (msg.op === 'new') {
         if (!HARNESSES.includes(msg.harness)) throw new Error(`unknown harness ${msg.harness}`);
-        const id = randomUUID().slice(0, 8);
+        const id = msg.main === true ? 'main' : randomUUID().slice(0, 8);
+        if (id === 'main' && existsSync(join(threadDir(id), 'meta.json'))) return send({ op: 'created', thread: id, ref: msg.ref });
         mkdirSync(threadDir(id), { recursive: true });
         // Chosen before the first message (the page's ⋯ on a new thread): model, effort, mode, name.
         const pick = Object.fromEntries(['model', 'effort', 'title'].filter(k => typeof msg[k] === 'string' && msg[k]).map(k => [k, msg[k]]));
         if (typeof msg.fast === 'boolean') pick.fast = msg.fast;
-        writeMeta(id, { harness: msg.harness, cwd: msg.cwd || process.env.HOME, mode: msg.mode === 'ask' ? 'ask' : 'auto', ...pick, created: Date.now() });
+        writeMeta(id, { harness: msg.harness, cwd: msg.cwd || process.env.HOME, mode: msg.mode === 'ask' ? 'ask' : 'auto', ...pick, ...(id === 'main' ? { title: 'Main' } : {}), created: Date.now() });
         return send({ op: 'created', thread: id, ref: msg.ref });
       }
-      if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
+      if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
       if (shells.has(send) && ['prompt', 'respond'].includes(msg.op)) shells.get(send).used = Date.now();
       if (!validId(msg.thread) || !existsSync(threadDir(msg.thread))) throw new Error(`no thread ${msg.thread}`);
       const { thread, ...rest } = msg;

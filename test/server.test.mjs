@@ -329,3 +329,32 @@ test('Settings, Instructions: requires the secret and returns standing instructi
   const { files } = await fetch(`http://${base}/instructions`, { headers: auth }).then(r => r.json());
   assert.ok(Array.isArray(files) && files.some(f => f.text === 'Always be brief.'));
 });
+
+test('creations include past and moved files, behind pairing', async () => {
+  assert.equal((await fetch(`http://${base}/creations`)).status, 401);
+  const items = await fetch(`http://${base}/creations`, { headers: auth }).then(r => r.json());
+  assert.deepEqual(items.filter(e => e.thread === 'shown1').map(e => e.seq), [5, 4, 3, 2]);
+});
+
+test('Main is shared across windows and only delegates to its own children', async () => {
+  const w = window({ op: 'hello', secret });
+  await new Promise(r => w.ws.on('message', r));
+  for (const harness of ['claude', 'codex']) w.ws.send(JSON.stringify({ op: 'new', harness, main: true, mode: 'ask' }));
+  for (let i = 0; i < 100 && w.got.filter(m => m.op === 'created').length < 2; i++) await new Promise(r => setTimeout(r, 20));
+  w.ws.send(JSON.stringify({ op: 'switch', thread: 'main', harness: 'codex' }));
+  for (let i = 0; i < 100 && !w.got.some(m => m.op === 'switched'); i++) await new Promise(r => setTimeout(r, 20));
+  w.ws.close();
+  assert.equal(w.got.find(m => m.op === 'switched')?.harness, 'codex');
+  assert.deepEqual(w.got.filter(m => m.op === 'created').map(m => m.thread), ['main', 'main']);
+  const meta = id => JSON.parse(readFileSync(join(home, 'threads', id, 'meta.json')));
+  assert.equal(meta('main').harness, 'codex');
+  const tool = async (name, args) => (await fetch(`http://${base}/main`, { method: 'POST', headers: auth,
+    body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: args } }) }).then(r => r.json())).result;
+  assert.equal((await tool('delegate', { thread: 'shown1', text: 'no' })).isError, true);
+  const { harnesses } = JSON.parse((await tool('threads')).content[0].text);
+  if (!harnesses.length) return;
+  const result = await tool('delegate', { harness: harnesses[0], text: 'check this' });
+  const child = /^thread (\w+)/.exec(result.content[0].text)[1];
+  assert.deepEqual([meta(child).parent, meta(child).mode], ['main', 'ask']);
+  assert.match((await tool('read', { thread: child })).content[0].text, /an agent: check this/);
+});

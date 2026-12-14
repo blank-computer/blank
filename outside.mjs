@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { code, ensureThread, logPath, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { code, ensureThread, logPath, readMeta, root, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const WAIT_MS = Number(process.env.IMPERFECT_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
 
@@ -81,9 +81,17 @@ async function say(id, text) {
 export const mainTools = TOOLS.filter(t => ['threads', 'read', 'prompt'].includes(t.name)).map(t => {
   if (t.name !== 'prompt') return t;
   const { cwd, ...properties } = t.inputSchema.properties;
-  return { ...t, name: 'delegate', description: 'Give a separate piece of the user’s request to a new child thread or continue an existing child by id. Defaults to your harness and model. For long work, check read and threads until complete.',
-    inputSchema: { ...t.inputSchema, properties: { ...properties, model: str('model for a new child') } } };
+  return { ...t, name: 'delegate', description: 'Give one task (implementation by default) to a new child thread, or continue your existing child on it by id. A new child uses the person\'s preferred worker if set, else your harness and model; pass harness or model only when the person asks for one. For long work, check read and threads until complete.',
+    inputSchema: { ...t.inputSchema, properties: { ...properties, model: str('model for a new child (pass harness too if it belongs to another harness)') } } };
 });
+
+// The person's preferred worker for new children: { harness, model } in worker.json, or null.
+function worker() {
+  let text;
+  try { text = readFileSync(join(root, 'worker.json'), 'utf8'); } catch { return null; }
+  try { const w = JSON.parse(text); if (w && typeof w.harness === 'string') return w; } catch {}
+  throw new Error('worker.json is not { "harness": "...", "model": "..." }; fix it or pass harness explicitly');
+}
 
 // Count starts too, while the child is coming up and has no busy flag yet.
 const starting = new Set();
@@ -105,7 +113,7 @@ async function call(name, a, { threads, harnesses, main }) {
     name = 'prompt';
   }
   if (name === 'threads') {
-    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, parent: t.parent, title: t.title, harness: t.harness, cwd: t.cwd,
+    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, parent: t.parent, title: t.title, harness: t.harness, ...(t.model ? { model: t.model } : {}), cwd: t.cwd,
       state: t.busy ? `working: ${t.doing?.text ?? ''}` : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle',
       waiting: t.asked.map(q => ({ id: q.id, question: q.question, options: q.options.map(o => o.label) })), last: t.last?.text ?? null, ...(t.archived ? { put_away: true } : {}) }));
     return JSON.stringify({ harnesses, threads: list }, (_, value) => typeof value === 'string' ? mask(value) : value);
@@ -117,13 +125,15 @@ async function call(name, a, { threads, harnesses, main }) {
   }
   if (name === 'prompt' && !a.thread) {
     const parent = main && readMeta('main');
-    const harness = a.harness ?? (parent && parent.harness || harnesses[0]);
-    if (!harnesses.includes(harness)) throw new Error(`no harness ${harness} here; these are: ${harnesses.join(', ')}`);
+    const pref = parent && !a.harness ? worker() : null; // an explicit harness overrides the preference
+    const harness = a.harness ?? pref?.harness ?? (parent && parent.harness || harnesses[0]);
+    // Never fall back to another provider when the preferred worker is missing.
+    if (!harnesses.includes(harness)) throw new Error(`${pref ? 'the preferred worker\'s harness' : 'no harness'} ${harness} is not available here; these are: ${harnesses.join(', ')}. Ask the person before using another.`);
     const id = randomUUID().slice(0, 8);
     if (parent) return delegate(id, a.text, threads, () => {
       mkdirSync(threadDir(id));
       writeMeta(id, { parent: 'main', harness, cwd: parent.cwd, mode: parent.mode,
-        model: a.model || (harness === parent.harness ? parent.model : null), created: Date.now() });
+        model: a.model || (pref ? pref.model : harness === parent.harness ? parent.model : null) || null, created: Date.now() });
     });
     mkdirSync(threadDir(id));
     writeMeta(id, { harness, cwd: a.cwd || process.env.HOME, mode: 'auto', created: Date.now() });

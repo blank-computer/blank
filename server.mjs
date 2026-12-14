@@ -2,7 +2,7 @@
 // thread sockets over one WebSocket, takes uploads, serves shown files and
 // hears voice. It holds no state but the pairing secret.
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
+import { inbox } from './inbox.mjs';
 import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
@@ -28,6 +29,33 @@ const signins = new Map(); // harness -> { url, code, paste, error, flow }
 // A url opens in the floating panel; a command runs on this computer, started by name only (never a command from the
 // page). Icons live beside it, in $IMPERFECT_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };
+// Optional local media catalog. A request can only select a listed file.
+function collection() {
+  const media = new Map();
+  const file = join(root, 'creations.json');
+  if (!existsSync(file)) return media;
+  for (const item of JSON.parse(readFileSync(file, 'utf8'))) {
+    for (const [index, path] of item.files.entries()) {
+      if (!existsSync(path)) continue;
+      const key = createHash('sha256').update(path).digest('hex');
+      const kind = mimeOf(path).split('/')[0];
+      if (!['image', 'audio', 'video'].includes(kind)) continue;
+      const title = item.title + (item.files.length > 1 ? ` · ${index + 1}/${item.files.length}` : '');
+      media.set(key, { key, path, title, kind, account: item.account, group: item.group, t: Date.parse(item.date),
+        poster: kind === 'image' ? path : item.poster && existsSync(item.poster) ? item.poster : null });
+    }
+  }
+  return media;
+}
+
+// The local job queue exposes a marker for each running or waiting job.
+function jobs() {
+  try {
+    const dir = join(process.env.XDG_RUNTIME_DIR, 'jobq');
+    return readdirSync(dir).filter(f => /\.(run|wait)$/.test(f)).map(f =>
+      ({ name: f.slice(0, f.lastIndexOf('.')), state: f.endsWith('.run') ? 'running' : 'waiting' }));
+  } catch { return []; }
+}
 function launch(name) {
   const run = appList().find(a => a.name === name)?.command;
   if (!Array.isArray(run) || !run.length) throw new Error('Not one of the apps.');
@@ -326,6 +354,12 @@ const http = createServer(async (req, res) => {
       }
       return res.writeHead(404).end();
     }
+    if (path === '/creation' && ['GET', 'HEAD'].includes(req.method)) {
+      const item = collection().get(url.searchParams.get('key'));
+      const file = url.searchParams.has('poster') ? item?.poster : item?.path;
+      if (!file) return json(res, 404, { error: 'no such creation' });
+      return sendFile(req, res, file, 'sandbox', basename(file));
+    }
     if (path === '/creations' && req.method === 'GET') {
       // Read on demand. Include older turns and archived threads without keeping a second index.
       const items = [];
@@ -338,6 +372,15 @@ const http = createServer(async (req, res) => {
           if (e.type === 'shown' && e.path && (existsSync(e.path) || e.kept && existsSync(join(threadDir(id), 'shown', basename(e.kept)))))
             items.push({ thread: id, seq: e.seq, kind: e.kind, path: e.path, title: e.title, t: e.t });
         }
+      }
+      const shown = new Map(items.map(e => [e.path, e]));
+      for (const item of collection().values()) {
+        const e = shown.get(item.path);
+        const src = '/creation?key=' + item.key;
+        const fields = { account: item.account, group: item.group, title: item.title, src,
+          thumb: item.poster ? src + '&poster' : null };
+        if (e) Object.assign(e, fields);
+        else items.push({ ...fields, t: item.t, kind: item.kind, path: item.path });
       }
       return json(res, 200, items.sort((a, b) => b.t - a.t));
     }
@@ -357,6 +400,13 @@ const http = createServer(async (req, res) => {
     if (path === '/codex/usage' && req.method === 'GET') {
       const codex = await import('./harness/codex.mjs');
       return json(res, 200, await codex.usage());
+    }
+    if (path === '/inbox' && req.method === 'GET') {
+      const config = join(root, 'inbox.json');
+      if (!existsSync(config)) return json(res, 200, null);
+      const { url } = JSON.parse(readFileSync(config, 'utf8'));
+      if (new URL(url).protocol !== 'https:') return json(res, 200, null);
+      return json(res, 200, { url, ...await inbox() });
     }
     if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command }) => ({ name, url, icon, program: Boolean(command) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
@@ -432,7 +482,7 @@ function window(ws, req) {
     if (msg.op === 'used') { if (shells.has(send)) shells.get(send).used = Date.now(); return; }
     if (msg.op === 'browsed') { const r = browsing.get(msg.id); if (r?.to === send) r.done(msg.error ? { status: 502, error: String(msg.error) } : { result: msg.result }); return; }
     try {
-      if (msg.op === 'threads') return send({ op: 'threads', threads: await threads() });
+      if (msg.op === 'threads') return send({ op: 'threads', threads: await threads(), jobs: jobs() });
       if (msg.op === 'new') {
         if (!HARNESSES.includes(msg.harness)) throw new Error(`unknown harness ${msg.harness}`);
         const id = msg.main === true ? 'main' : randomUUID().slice(0, 8);
@@ -458,7 +508,7 @@ function window(ws, req) {
 // is watched on its own: a recursive watch on Linux follows a file's inode,
 // and meta.json is replaced (renamed over) at every change.
 let soon = null;
-const changed = () => { soon ??= setTimeout(async () => { soon = null; const list = await threads(); for (const send of windows) send({ op: 'threads', threads: list }); }, 100); };
+const changed = () => { soon ??= setTimeout(async () => { soon = null; const list = await threads(); for (const send of windows) send({ op: 'threads', threads: list, jobs: jobs() }); }, 100); };
 const watched = new Set();
 function watchAll() {
   for (const id of readdirSync(threadsDir)) {

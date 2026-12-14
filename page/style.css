@@ -117,8 +117,9 @@ a { color: var(--accent-mark); }
 #main > * { flex: none; }
 #main > :is(#dash, #log) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 16px 12px; }
 /* The thread runs on under the input bar (an island, below); its end can still be scrolled clear of it. */
+#main > #dash { flex: 0 1 auto; max-height: 42%; padding-bottom: 0; }
 #main > #log { padding-bottom: calc(var(--foot-h, 0px) + 12px); }
-.home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) :is(#dash-bar, #dash), #recorder:not([hidden]) ~ #composer { display: none !important; }
+.home #bar, #app:not(.home) :is(#dash-bar, #dash), #recorder:not([hidden]) ~ #composer { display: none !important; }
 .home #dash, #app:not(.home) #log { animation: enter 0.14s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
@@ -387,8 +388,22 @@ a { color: var(--accent-mark); }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 
-#front { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 16px; border-radius: var(--r-surface); background: var(--frost); box-shadow: var(--frost-shadow); }
-#talk-main { flex: 1; min-width: 0; text-align: left; font-weight: 550; min-height: var(--control); }
+#front { display: flex; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 2; background: var(--ground); border-bottom: 1px solid var(--sep); }
+#main-settings { flex: 1; text-align: left; font-weight: 550; min-height: var(--control); font-size: 14px; }
+#front .link { color: var(--ink); font-size: 14px; }
+#focus { padding: 12px 0; overflow-wrap: anywhere; font-size: 15px; }
+#activity .update { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; padding: 6px 12px; font-size: 14px; }
+.update .what { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#activity .since { flex: none; color: var(--muted); font-size: 12px; }
+#activity .link { padding: 4px 12px; font-size: 13px; }
+#list .row { min-width: 0; }
+#collection { margin: 0 0 14px; width: 100%; padding: 0 14px; border: 1px solid var(--sep-strong); border-radius: var(--r-pill); min-height: var(--control); font-size: 16px; background: var(--fill); }
+#inbox { display: flex; gap: 10px; align-items: center; width: 100%; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--sep); }
+#inbox strong { font-weight: 500; }
+#latest { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.outcome { margin: 0 12px 8px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+#main > #dash:has(+ #log #turns:empty) { max-height: calc(100% - var(--bar) - var(--foot-h, 86px)); }
+@media (max-width: 400px) { #front { gap: 6px; } #front .link { padding: 0 4px; } }
 .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 16px; }
 .creation { width: 100%; display: grid; text-align: left; gap: 6px; overflow-wrap: anywhere; }
 .creation img, .creation .label { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--fill-2); display: grid; place-items: center; }

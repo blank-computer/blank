@@ -37,7 +37,12 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
 ];
 
-if (id === 'main') TOOLS.push(...mainTools);
+if (id === 'main') {
+  TOOLS.push(...mainTools);
+  TOOLS.find(t => t.name === 'title').inputSchema.properties.focus = {
+    type: 'string', description: 'Update the dashboard in one short sentence about the work underway, naming what each working child is doing. Cleared when this turn ends.',
+  };
+}
 
 async function coordinate(msg) {
   const secret = readFileSync(join(root, 'secret'), 'utf8').trim();

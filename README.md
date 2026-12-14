@@ -31,13 +31,17 @@ Installs into `~/imperfect`, installs Node.js 22 if needed, starts the server at
 
 ## Main
 
-Tap **Main** or its microphone on the dashboard for a conversation shared across devices. Main starts with the last harness selected on that device when available. The plus button still opens an independent thread.
+Type or speak directly on the dashboard. Main keeps one conversation across your devices, alongside live work, decisions, interruptions and changes since this device’s previous visit. **Threads** opens the other conversations. Main starts with the last harness selected on that device when available. The plus button still opens an independent thread.
 
 Main can use `threads` to check activity, `read` to recover a conversation, and `delegate` to start or continue its own child threads. Children appear with ↳ and keep their own logs, files and questions. A new child inherits Main’s working directory and permission mode. A long delegation returns its thread id after 40 seconds so Main can check progress. The dashboard remains available while children work.
 
-Open **⋯ → Switch agent** inside a thread between turns. The next message sends the selected provider up to 48,000 recent characters of conversation, including referenced file paths, plus open questions and, for Main, recent child status. Earlier history remains on disk and can be retrieved. A switch starts a fresh provider session. Private reasoning, running tool calls and provider credentials stay with the original runtime. Use **Model** for another model within a harness.
+Choose **Main → Switch agent** on the dashboard or **⋯ → Switch agent** in another thread between turns. The next message sends the selected provider up to 48,000 recent characters of conversation, including referenced file paths, plus open questions and, for Main, recent child status. Earlier history remains on disk and can be retrieved. A switch starts a fresh provider session. Private reasoning, running tool calls and provider credentials stay with the original runtime. Use **Model** for another model within a harness.
 
-On the dashboard, **Creations** opens local files shown in conversations and links back to their source threads. The menu beside it asks Main for an activity overview, examples of your creative preferences, or an opportunity to reuse work. These run on demand.
+To choose a default implementation worker independently of Main, put `{"harness":"claude","model":"claude-opus-5-5"}` in `worker.json` in the data folder. Explicit harness choices take priority.
+
+**Creations** opens local files shown in conversations and links back to their source threads. An optional `creations.json` list adds collections of local media. Each entry has a title, account, date and an array of absolute paths in `files`, with optional group and poster. The menu beside it asks Main for an activity overview, examples of your creative preferences, or an opportunity to reuse work. These run on demand.
+
+An optional `inbox.json` with an HTTPS `url` adds Inbox to the dashboard. The local command `~/.local/bin/mail summary` can supply JSON with an unread count in `unread` and an array of unread headers in `latest` (from, subject and date in milliseconds). Paired devices see the newest unread header. Opening the inbox uses the mail site’s own sign-in and reply controls.
 
 ## Getting started
 

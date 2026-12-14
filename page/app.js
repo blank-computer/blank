@@ -21,7 +21,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `imperfect=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], voice: null, online: false, view: null, showAway: false, stuck: true, gaps: 0, dashTop: 0 };
+const state = { threads: [], voice: null, online: false, view: null, showAway: false, stuck: true, gaps: 0 };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 // What he sent that the log has not yet said; kept across reloads. Its bytes not yet on the PC (a recording, a file)
@@ -105,7 +105,7 @@ function receive(msg) {
     state.version ??= msg.version;
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
-  else if (msg.op === 'threads') gotThreads(msg.threads);
+  else if (msg.op === 'threads') { state.jobs = msg.jobs ?? []; gotThreads(msg.threads); }
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
@@ -118,6 +118,7 @@ function receive(msg) {
 // ---- the dashboard: Waiting on you, Working, Threads ----
 function gotThreads(threads) {
   state.threads = threads;
+  if (home() && !state.view) openMain();
   markSeen();
   drawDash(); drawWorking(); drawBar(); drawUsage();
   if (state.view?.ready) render({});
@@ -168,8 +169,8 @@ function row(t, line, end, extra) {
   if (!t.busy) top.append(h('span', 'row-time', ago(t.last?.t ?? t.created)));
   main.append(top, line, ...(extra ? [extra] : []));
   el.append(mark(t.harness), main, end ?? '');
-  el.onclick = () => openThread(t.id);
-  el.onkeydown = e => { if (e.key === 'Enter') openThread(t.id); };
+  el.onclick = () => { closeSheet(); openThread(t.id); };
+  el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
   return el;
 }
 // An idle row swiped (or, on the desk, dragged with the mouse) left to right, past a third of its width, is put
@@ -207,18 +208,61 @@ function swipeAway(el, t) {
   // A swipe is not a tap.
   el.addEventListener('click', e => { if (sideways) { e.stopImmediatePropagation(); e.preventDefault(); sideways = false; } }, true);
 }
+// Keep the baseline fixed during a visit, including while the server streams updates.
+let since = store.get('dashboardVisit', Date.now() - 864e5);
+function leaveDashboard() {
+  if (home() && state.online && state.view?.ready) store.set('dashboardVisit', Date.now());
+}
+addEventListener('pagehide', leaveDashboard);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) leaveDashboard();
+  else if (!document.hidden && home()) { since = store.get('dashboardVisit', since); drawDash(); }
+});
+function drawActivity(rest) {
+  const box = $('activity');
+  const recent = rest.filter(t => !t.archived && !t.blocked && !t.interrupted && !t.asked.length && (t.end?.t ?? t.last?.t ?? 0) > since)
+    .sort((a, b) => (b.end?.t ?? b.last.t) - (a.end?.t ?? a.last.t));
+  const changed = recent.length;
+  if (!changed) {
+    const last = rest.find(t => !t.archived && !t.blocked && !t.interrupted && !t.asked.length && t.end?.reason === 'done');
+    if (last) recent.push(last);
+  }
+  box.hidden = !recent.length;
+  box.replaceChildren(h('h2', 'label', changed ? 'Since your last visit' : 'Last completed'));
+  for (const t of recent.slice(0, state.expanded ? recent.length : 3)) {
+    const b = h('button', 'update');
+    const status = ({ done: 'Completed', error: 'Failed', interrupted: 'Stopped', limit: 'Usage limit' })[t.end?.reason] ?? 'Updated';
+    b.append(h('span', 'what', t.title || t.last?.text || 'Untitled'), h('span', 'since', status + ' · ' + ago(t.end?.t ?? t.last.t)));
+    b.onclick = () => openThread(t.id);
+    box.append(b);
+    if (t.last?.text && t.end?.reason === 'done' && (t.parent || recent.length === 1)) {
+      const result = h('p', 'outcome', t.last.text.replace(/\*\*/g, ''));
+      box.append(result);
+    }
+  }
+  if (recent.length > 3) {
+    const more = h('button', 'link', state.expanded ? 'Show less' : `${recent.length - 3} more`);
+    more.onclick = () => { state.expanded = !state.expanded; drawDash(); };
+    box.append(more);
+  }
+}
+
 function drawDash() {
   const main = thread('main');
-  $('talk-main').textContent = main ? `Main · ${harnessName(main.harness)}${newestSeq(main) > (seen.main ?? 0) ? ' •' : ''}` : 'Main';
-  const busy = state.threads.filter(t => t.busy && state.online);
+  $('main-settings').textContent = main ? `Main · ${harnessName(main.harness)}` : 'Main';
+  $('focus').hidden = !main?.focus || main.interrupted;
+  $('focus').textContent = main?.focus ?? '';
+  const busy = state.threads.filter(t => t.id !== 'main' && t.busy && state.online);
   const rest = state.threads.filter(t => t.id !== 'main' && !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
-  $('busy').hidden = !busy.length;
+  const jobs = state.online ? state.jobs ?? [] : [];
+  $('busy').hidden = !busy.length && !jobs.length;
   $('busy-rows').replaceChildren(...busy.map(t => {
     const stop = h('button', 'icon stop');
     stop.setAttribute('aria-label', 'Stop');
     stop.onclick = e => { e.stopPropagation(); send({ op: 'interrupt', thread: t.id }) || flash('Offline: stop once it is back.'); };
     return row(t, doingLine(t.doing, h('span', 'row-line')), stop);
-  }));
+  }), ...jobs.map(j => h('p', 'label', `${j.name} · ${j.state}`)));
+  drawActivity(rest);
   const quietRow = t => {
     const line = h('span', 'row-line');
     if (t.blocked || t.interrupted) line.append(h('span', 'needs', t.blocked?.kind === 'signin' ? 'signed out' : t.blocked ? 'usage limit' : 'interrupted'));
@@ -240,8 +284,8 @@ function drawDash() {
   $('show-away').hidden = !away.length;
   $('show-away').textContent = state.showAway ? 'Hide earlier' : `Earlier · ${away.length}`;
   drawWaiting();
-  const empty = !main && !busy.length && !shelf.length;
-  $('invite').hidden = !empty;
+  const empty = !busy.length && !shelf.length;
+  $('invite').hidden = !empty || !!away.length;
   if (empty && !away.length && state.harnesses?.length && !$('invite').querySelector('.welcome-go')) {
     const start = h('button', 'link welcome-go', 'Start guided setup');
     start.onclick = () => startWelcome(state.signedIn?.[0] ?? state.harnesses[0]);
@@ -252,7 +296,7 @@ $('show-away').onclick = () => { state.showAway = !state.showAway; drawDash(); }
 
 function drawWaiting() {
   // His open questions, and threads stopped until he acts (blocked, interrupted).
-  const asked = state.threads.filter(t => !t.archived).flatMap(t => [
+  const asked = state.threads.filter(t => !t.archived && t.id !== 'main').flatMap(t => [
     ...(t.blocked || (t.interrupted && !t.busy) ? [{ id: `stop:${t.id}:${t.blocked?.seq ?? 'cut'}`, stop: t.blocked?.kind ?? 'interrupted', seq: t.blocked?.seq }] : []),
     ...t.asked].map(q => ({ ...q, thread: t.id, title: t.title, harness: t.harness, shown: t.shown ?? [] })));
   // What an agent offered to improve waits apart, under Offered; it does not count as waiting on him.
@@ -315,7 +359,7 @@ function carry(threadId) {
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
 const home = () => $('app').classList.contains('home');
 function enter(entry, pop) {
-  if (home()) state.dashTop = $('dash').scrollTop;
+  if (home() && entry.thread !== 'main') leaveDashboard();
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
   $('app').classList.remove('home');
@@ -323,8 +367,10 @@ function enter(entry, pop) {
   $('turns').replaceChildren(); $('cut').replaceChildren();
 }
 function openThread(id, seq, pop) {
-  if (state.view?.id === id && !home()) return seq && reveal(seq);
-  enter({ thread: id }, pop);
+  if (state.view?.id === id) return seq && reveal(seq);
+  if (id === 'main' && !home() && !pop) history.replaceState(null, '');
+  enter({ thread: id }, pop || id === 'main');
+  if (id === 'main') $('app').classList.add('home');
   state.view = { id, events: [], first: 1, last: 0, done: false, ready: false, subscribed: false, reveal: seq };
   send({ op: 'read', thread: id });
   loadDraft(); drawBar(); drawWorking(); drawPending(); markSeen();
@@ -339,7 +385,9 @@ function openFresh(harness) {
   // Only where there is no on-screen keyboard: on the phone only his tap opens it.
   if (matchMedia('(pointer: fine)').matches) $('text').focus();
 }
-async function openMain(action) {
+async function openMain() {
+  if (state.opening || !state.online) return;
+  state.opening = true;
   try {
     if (!thread('main')) {
       const available = state.signedIn?.length ? state.signedIn : state.harnesses ?? [];
@@ -349,28 +397,44 @@ async function openMain(action) {
       const model = state.threads.find(t => t.harness === harness && t.model)?.model;
       await create(harness, rid(), { main: true, model });
     }
-    openThread('main');
-    if (action === 'voice') $('mic').click();
-    else if (action) queue({ ref: rid(), thread: 'main', text: action, files: [], state: 'waiting', at: Date.now() });
-    else if (matchMedia('(pointer: fine)').matches) $('text').focus();
+    if (home() && !state.view) openThread('main', null, true);
   } catch (e) { flash(e.message); }
+  finally { state.opening = false; }
 }
-$('talk-main').onclick = () => openMain();
-$('main-mic').onclick = () => openMain('voice');
+$('main-settings').onclick = () => $('more').click();
+$('browse-threads').onclick = () => {
+  const list = $('list');
+  list.hidden = false;
+  sheet('Threads', [list]);
+};
 $('ideas').onclick = () => sheet('Ask Main', [
   ['Catch me up', 'Check threads, open questions and live jobs. What changed in the last day, what is still running and what needs my attention?'],
   ['Reflect on my taste', 'Find three recent creative choices I made. Show the examples and what they suggest about my taste, including any counterexamples.'],
   ['Find something reusable', 'Look across recent creations for a repeated technique. If there is a useful opportunity, offer it with ask and offer=true. Do not build or publish yet.'],
 ].map(([label, text]) => {
   const b = h('button', 'wide', label);
-  b.onclick = () => { closeSheet(); openMain(text); };
+  b.onclick = () => { closeSheet(); queue({ ref: rid(), thread: 'main', text, files: [], state: 'waiting', at: Date.now() }); };
   return b;
 }));
 $('creations').onclick = async () => {
   const grid = h('div', 'gallery', 'Finding creations…');
   sheet('Creations', [grid]);
   try {
-    const items = await fetch('/creations', { headers: auth }).then(r => r.json());
+    const all = await fetch('/creations', { headers: auth }).then(r => r.json());
+    const accounts = [...new Set(all.map(e => e.account).filter(Boolean))];
+    let items = all.slice();
+    if (accounts.length) {
+      const select = choice([['', 'All creations'], ...accounts.map(a => [a, a]),
+        ...[...new Set(all.map(e => e.group).filter(Boolean))].map(g => ['group/' + g, g === 'voice' ? 'My voice' : g === 'shaman' ? 'Big Shaman' : g])], '', filter => {
+        items = all.filter(e => !filter || e.account === filter || 'group/' + e.group === filter);
+        grid.replaceChildren();
+        more();
+        grid.parentNode.scrollTop = 0;
+      });
+      select.id = 'collection';
+      select.setAttribute('aria-label', 'Collection');
+      grid.before(select);
+    }
     grid.textContent = items.length ? '' : 'Files shown in your conversations will appear here.';
     function more() {
       for (const e of items.splice(0, 18)) {
@@ -378,13 +442,15 @@ $('creations').onclick = async () => {
         if (['image', 'video'].includes(e.kind)) {
           const img = h('img');
           img.loading = 'lazy';
-          img.src = `/thumb?thread=${e.thread}&seq=${e.seq}`;
+          img.src = e.thumb || e.src || `/thumb?thread=${e.thread}&seq=${e.seq}`;
           view.append(img);
         } else view.append(h('span', 'label', e.kind));
         view.append(h('span', null, e.title || e.path.split('/').pop()));
         view.onclick = () => { closeSheet(); openItem(e); };
         source.onclick = () => { closeSheet(); openThread(e.thread, e.seq); };
-        cell.append(view, source);
+        cell.append(view);
+        if (e.thread) cell.append(source);
+        else if (e.account) cell.append(h('span', 'label', e.account));
         grid.append(cell);
       }
       if (items.length) {
@@ -401,7 +467,10 @@ function goHome(pop) {
   saveDraft();
   state.view = null;
   $('app').classList.add('home');
-  $('dash').scrollTop = state.dashTop;
+  refreshInbox();
+  since = store.get('dashboardVisit', since);
+  if (thread('main')) openThread('main', null, true);
+  else if (state.online) openMain();
   drawBar(); drawWorking(); drawDash();
 }
 addEventListener('popstate', e => {
@@ -510,7 +579,7 @@ function drawBar() {
   $('model').textContent = t?.model ?? t?.using ?? '';
   $('model').hidden = !(t?.model ?? t?.using);
   $('bar-mark').replaceChildren(...(v?.fresh || t ? [mark(v.fresh ?? t.harness)] : []));
-  $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'claude')}`;
+  $('text').placeholder = home() ? 'Message Main' : `Message ${harnessName(v?.fresh ?? t?.harness ?? 'claude')}`;
 }
 // One quiet line at the end of the chat while anything runs: the agent, its sub-agents or its background jobs.
 // Only that it is going, never the harness's own task title (that one goes stale).
@@ -957,6 +1026,7 @@ const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, g
 function scrim() { $('scrim').hidden = $('sheet').hidden && $('menu').hidden; place(); }
 $('scrim').onclick = () => { closeSheet(); closeMenu(); };
 function sheet(title, content) {
+  if ($('sheet').contains($('list'))) closeSheet();
   const head = h('header'), close = h('button', 'icon close'), body = h('div', 'sheet-body');
   close.setAttribute('aria-label', 'Close');
   close.onclick = closeSheet;
@@ -966,7 +1036,12 @@ function sheet(title, content) {
   $('sheet').hidden = false;
   scrim();
 }
-function closeSheet() { $('sheet').hidden = true; scrim(); }
+function closeSheet() {
+  const list = $('list');
+  if (list && !list.hidden) { list.hidden = true; $('dash').append(list); }
+  $('sheet').hidden = true;
+  scrim();
+}
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden || !$('menu').hidden) { closeSheet(); closeMenu(); }
@@ -1041,7 +1116,7 @@ $('more').onclick = () => {
       if (windows && resets.isConnected && !$('sheet').hidden && state.view === v) showResets(windows);
     }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
   }
-  sheet('This thread', [field('Name', name), field('Model', model),
+  sheet(t.id === 'main' ? 'Main' : 'This thread', [field('Name', name), field('Model', model),
     field('Effort', choice([['', 'default'], ...EFFORTS[t.harness].map(v => [v, v])], t.effort, effort => set({ effort }))),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
     field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : t.id === 'main' ? [switcher] : [switcher, away])]);
@@ -1301,6 +1376,27 @@ async function launch(app) {
   const r = await fetch('/launch', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ app }) }).then(r => r.json(), () => null);
   flash(r?.error ?? (r ? 'Opening…' : 'Offline: try again once it is back.'));
 }
+// Reuse the mail app’s own sign-in, compose and reply surface. Only its list is read here.
+let mailbox = null;
+async function refreshInbox() {
+  if (document.hidden || !home()) return;
+  try {
+    const r = await fetch('/inbox', { headers: auth, cache: 'no-store' });
+    if (!r.ok) return;
+    const info = await r.json();
+    $('inbox').hidden = !info?.url;
+    if (!info?.url) return;
+    mailbox = { name: 'Inbox', url: info.url };
+    $('unread').hidden = !info.unread;
+    $('unread').textContent = info.unread ?? '';
+    const first = info.latest?.[0];
+    $('latest').textContent = first ? [first.from?.split('<')[0].trim() || first.from, first.subject].filter(Boolean).join(' · ')
+      : info.unread === 0 ? 'All caught up' : 'Open mail';
+  } catch { /* Keep the last view while reconnecting. */ }
+}
+$('inbox').onclick = () => { if (mailbox) openApp(mailbox.name, mailbox.url); };
+setInterval(refreshInbox, 60000);
+document.addEventListener('visibilitychange', refreshInbox);
 let appsCache = [];
 async function loadApps() {
   appsCache = await fetch('/apps', { headers: auth }).then(r => r.ok ? r.json() : [], () => []);
@@ -1309,7 +1405,7 @@ async function loadApps() {
 function appFor(url) {
   try {
     const u = new URL(url);
-    return appsCache.find(a => {
+    return (mailbox ? [...appsCache, mailbox] : appsCache).find(a => {
       if (!a.url) return false;
       try {
         const b = new URL(a.url), p = b.pathname.replace(/\/+$/, '');

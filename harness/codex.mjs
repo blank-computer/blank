@@ -21,9 +21,10 @@ export function signedIn(r) {
   return { signedIn: Boolean(a), plan: a?.planType && a.planType !== 'unknown' ? readable(a.planType) : null,
     ...(a && a.type !== 'chatgpt' ? { note: 'Not with a ChatGPT subscription.' } : {}) };
 }
-async function once(method, params, server = appServer) {
+async function once(method, params, server = appServer, timeoutMs) {
   const s = server({ onMessage: () => {}, onExit: () => {} });
-  try { return await s.request(method, params); } finally { s.close(); }
+  const timeout = timeoutMs && setTimeout(() => s.close(), timeoutMs);
+  try { return await s.request(method, params); } finally { clearTimeout(timeout); s.close(); }
 }
 export async function account({ server } = {}) { return signedIn(await once('account/read', {}, server)); }
 export async function signOut({ server } = {}) { await once('account/logout', {}, server); }
@@ -199,6 +200,15 @@ export function codexLimits(snapshots, ctx) {
 }
 const USAGE_POLL_MS = Number(process.env.IMPERFECT_USAGE_POLL_MS) || 10 * 60_000;
 
+function rateLimits(r, ctx) {
+  const byId = Object.values(r?.rateLimitsByLimitId ?? {});
+  return codexLimits(byId.length ? byId : [r?.rateLimits], ctx);
+}
+export async function usage() {
+  const [event] = rateLimits(await once('account/rateLimits/read', {}, appServer, 8000), {});
+  return event?.limits ?? [];
+}
+
 const toCodex = b => b.type === 'image' ? { type: 'image', url: `data:${b.mimeType};base64,${b.data}` } : { type: 'text', text: String(b.text ?? ''), text_elements: [] };
 
 export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loaded = () => {}, server: makeServer = appServer }) {
@@ -309,8 +319,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
   // The limits as they stand: at start, after each turn, and periodically during long turns so they never go stale.
   function refreshLimits() {
     connect().request('account/rateLimits/read').then(r => {
-      const byId = r?.rateLimitsByLimitId && typeof r.rateLimitsByLimitId === 'object' ? Object.values(r.rateLimitsByLimitId) : [];
-      for (const e of codexLimits(byId.length ? byId : [r?.rateLimits], ctx)) emit(e);
+      for (const e of rateLimits(r, ctx)) emit(e);
     }).catch(() => {});
   }
   refreshLimits();

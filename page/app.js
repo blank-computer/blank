@@ -952,10 +952,22 @@ $('more').onclick = () => {
   }
   const away = h('button', 'wide', t.archived ? 'Bring it back to the list' : 'Put it away');
   away.onclick = () => { set({ archived: !t.archived }); closeSheet(); };
+  const resets = h('div', 'window');
+  const showResets = windows => resets.replaceChildren(...windows.filter(w => w.resets > Date.now()).map(w => {
+    const row = h('p', 'line');
+    row.append(h('span', 'what', w.name), h('span', 'since', `Resets ${when(w.resets)}`));
+    return row;
+  }));
+  showResets(limitsOf().get(t.harness)?.windows ?? []);
+  if (t.harness === 'codex') {
+    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
+      if (windows && resets.isConnected && !$('sheet').hidden && state.view === v) showResets(windows);
+    }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
+  }
   sheet('This thread', [field('Name', name), field('Model', model),
     field('Effort', choice([['', 'default'], ...EFFORTS[t.harness].map(v => [v, v])], t.effort, effort => set({ effort }))),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
-    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), ...(fresh ? [] : [away])]);
+    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : [away])]);
 };
 // One row of choices, the chosen one filled; kept on this device.
 function seg(key, fallback, values, apply) {

@@ -4,19 +4,50 @@
 
 # imperfect
 
-**One home for all your coding agents—on your own computer, from your desk and your phone.**
+**Imperfect is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
 
-Run [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), and [Antigravity](https://antigravity.google/docs/getting-started/) side by side using your own subscriptions. Talk to your computer away from your desk, see what agents build instead of reading walls of terminal logs, and keep one shared memory across every lab—in plain files on your own disk.
+Every harness. One malleable interface. A meta harness is a new type of operating system: the labs' agents are its programs, and your own words, on your own disk, are its file system.
 
-No account. No cloud of ours. No frontend build step. Website: [imperfect.computer](https://imperfect.computer).
+```sh
+curl -fsSL https://imperfect.computer/install.sh | sh
+```
+
+Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [imperfect.computer](https://imperfect.computer) · [What is a meta harness?](https://imperfect.computer/meta-harness)
 
 ![imperfect on desk and phone](brand/preview.png)
+
+## Why imperfect
+
+- **One memory that belongs to no harness.** Every word you send, every final reply, every `ask` and every `show`n artifact is kept verbatim in plain files on your disk (`~/.imperfect/v2`). Any agent, from any lab, searches it with one plain script (`node ~/imperfect/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using imperfect, and the memory stays readable.
+- **Reshape it without forking.** Say what you want changed and the agent you are talking to makes it, in your own files outside the code: the system's name, its icon, a `theme.css` loaded after the built-in styles, and your own Apps. Updates never touch them, so you keep up with releases and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
+- **Phone and desk as equals.** The same threads and the same interface on both: a web page, a desk app and an Android app, all talking to the server on your computer, privately over Tailscale. Speak instead of type (optional offline speech-to-text), and get a notification only when an agent needs you.
+- **Each lab's own runtime, on your own subscription.** imperfect drives the official harnesses: Claude Code through Anthropic's Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; imperfect never reads or stores a credential.
+- **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
+- **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives the conversation so far (see [what carries over](#switch-agents-in-a-thread)).
+- **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch) and `title`.
+
+## How it compares
+
+There are many good tools for running coding agents; [awesome-agent-orchestrators](https://github.com/andyrewlee/awesome-agent-orchestrators) lists dozens. Briefly and fairly:
+
+- **[T3 Code](https://github.com/pingdotgg/t3code)** is a polished control surface for coding agents on web, desktop and mobile, and supports more harnesses than imperfect (Cursor and OpenCode too). Choose it if you want a dedicated coding GUI across the most harnesses. imperfect is narrower in harnesses and broader in purpose: a personal system for any work, not only code, built around one verbatim memory you own and an interface you reshape by asking.
+- **[Happier](https://github.com/happier-dev/happier), [Happy](https://github.com/slopus/happy), [Gerdr](https://github.com/gerdr-dev/gerdr)** and similar apps reach agents on your machines from phone, desktop and web, some with end-to-end encryption or chat integrations. imperfect keeps everything on your computer and your tailnet, with no relay of ours, and adds the shared ground-truth memory.
+- **Terminal multiplexers and worktree runners** (claude-squad, herdr and the like) are the better fit for many parallel agents on git branches with diff review. imperfect has no worktree manager or diff view; it is one conversation per thread.
+- **Editor integrations** (Zed via ACP, GitHub Agent HQ) put agents inside an editor or a forge. imperfect sits outside any editor, on your whole computer.
+
+What imperfect does not do yet: no iPhone app (Safari works), no Cursor or OpenCode harness, no team or multi-user mode (it is built for one person), no hosted version.
 
 ## Install
 
 Runs on **macOS** and **Linux** (x64 or arm64). On **Windows** it runs inside WSL 2. imperfect starts itself at login only when WSL has systemd turned on. Your phone connects to that computer. It does not run imperfect itself.
 
-### Let your agent set it up (flat-pack)
+```sh
+curl -fsSL https://imperfect.computer/install.sh | sh
+```
+
+Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `distribution` branch only and never move an install onto other branches.
+
+### Or let your agent set it up
 
 If you already use Claude Code, Codex or Antigravity, paste this into it:
 
@@ -29,22 +60,6 @@ its icon (README: "Make it yours"). Finish with the local link it prints and whi
 ```
 
 The agent runs the same installer you could run yourself. Sign-in for each agent harness stays with you.
-
-### Or run the installer yourself
-
-```sh
-curl -fsSL https://imperfect.computer/install.sh | sh
-```
-
-Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `distribution` branch only and never move an install onto other branches.
-
-## Why imperfect
-
-- **Every lab, unmodified.** Drives each official runtime directly (including Antigravity over the Agent Client Protocol). Sign in through each harness's own flow—imperfect never reads or stores your credentials.
-- **Built for leaving your desk.** Pair your phone privately over Tailscale, speak with optional offline speech-to-text (local Parakeet model, no cloud transcription), and get pinged only when an agent needs you.
-- **A few tools, not a wall of logs.** Every agent gets `show` (put a file, image, video, or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (drive a real browser window you can watch), and `title` (name the thread).
-- **Switch agents mid-thread.** Start a thread with one lab and continue it with another. The new agent picks up the conversation.
-- **One memory across every lab.** No lossy summaries, no brittle extraction pipeline, no vendor lock-in. Every word you send, every final reply, every `ask`, and every `show`n artifact is stored verbatim in plain files on your machine (`~/.imperfect/v2`). Any agent queries that ground truth on the fly and discards its working notes when done. Your newest word always wins.
 
 ## Make it yours
 

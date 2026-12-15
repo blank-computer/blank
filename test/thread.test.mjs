@@ -3,7 +3,7 @@
 // answers, uploads in a prompt, the summary in meta.json, the limit wait.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -305,4 +305,62 @@ test('a thread from a removed harness (Grok Build) still reads; a message says s
   const reply = await until(() => got.find(e => e.type === 'message' && e.text.includes('carry on')));
   assert.match(reply.text, /agent: the coastal loop/);
   s.destroy();
+});
+
+// The log is the conversation kept verbatim: starting a thread never loses any of it.
+const startWith = (logId, bytes, mode = 0o600) => {
+  mkdirSync(threadDir(logId), { recursive: true });
+  writeMeta(logId, { harness: 'claude', cwd, created: Date.now() });
+  writeFileSync(join(threadDir(logId), 'log.jsonl'), bytes, { mode });
+  const child = spawn(process.execPath, [join(code, 'thread.mjs'), logId], { env, stdio: 'ignore' });
+  processes.push(child);
+  return child;
+};
+const logBytes = logId => readFileSync(join(threadDir(logId), 'log.jsonl'));
+// Started past its log: meta says busy: false only after the log is read and mended.
+const started = logId => until(() => { try { return readMeta(logId).busy === false; } catch {} });
+const entry = (seq, text) => JSON.stringify({ seq, t: seq, type: 'message', role: 'assistant', text }) + '\n';
+
+test('a log it cannot read is left untouched: no truncation, and the thread says why', { skip: process.getuid?.() === 0 && 'root reads any file' }, async () => {
+  const logId = 'unreadable', original = entry(1, 'first') + entry(2, 'second');
+  const child = startWith(logId, original, 0o200); // there, but every read fails
+  assert.equal(await exited(child), 1);
+  chmodSync(join(threadDir(logId), 'log.jsonl'), 0o600);
+  assert.equal(logBytes(logId).toString(), original);
+  assert.equal(readMeta(logId).blocked.kind, 'failed');
+  assert.match(readMeta(logId).blocked.error, /Could not read this thread's log \(EACCES\).*untouched/);
+});
+
+test('an incomplete final write: only the cut line goes, every whole line stays byte for byte', async () => {
+  const logId = 'cutline', whole = entry(1, 'héllo 🌅 first') + entry(2, 'second ✓');
+  startWith(logId, whole + '{"seq":3,"t":3,"type":"message","text":"cut sh');
+  await started(logId);
+  assert.equal(logBytes(logId).toString(), whole);
+});
+
+test('a whole final line that lost its newline is kept, and the next event follows it', async () => {
+  const logId = 'nonewline', whole = entry(1, 'first') + entry(2, 'second 🌅');
+  startWith(logId, whole.slice(0, -1));
+  await started(logId);
+  const s = connect(sockPath(logId)), got = [];
+  createInterface({ input: s }).on('line', l => got.push(JSON.parse(l)));
+  s.write(JSON.stringify({ op: 'read' }) + '\n');
+  await until(() => got.find(m => m.op === 'read'));
+  s.destroy();
+  assert.ok(logBytes(logId).toString().startsWith(whole));
+  assert.deepEqual(got.find(m => m.op === 'read').events.map(e => e.seq), [1, 2]);
+});
+
+test('a malformed line in the middle: the thread starts, and every line is still there', async () => {
+  const logId = 'malformed', original = entry(1, 'before') + '{"seq":2,"type":"notify" garbage\n' + entry(3, 'after');
+  startWith(logId, original);
+  await started(logId);
+  assert.ok(logBytes(logId).toString().startsWith(original));
+  const s = connect(sockPath(logId)), got = [];
+  createInterface({ input: s }).on('line', l => got.push(JSON.parse(l)));
+  s.write(JSON.stringify({ op: 'read' }) + '\n');
+  const read = await until(() => got.find(m => m.op === 'read'));
+  s.destroy();
+  assert.deepEqual(read.events.map(e => e.text), ['before', 'after']);
+  assert.equal(read.last, 3);
 });

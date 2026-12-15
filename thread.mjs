@@ -53,17 +53,33 @@ const retired = harness => ({ open: ({ emit }) => ({ busy: () => false, interrup
 const loadAdapter = async harness => HARNESSES.includes(harness) ? import(process.env.IMPERFECT_ADAPTER || `./harness/${harness}.mjs`) : retired(harness);
 let adapter = await loadAdapter(meta.harness);
 
-// The log: one event a line, seq = its line number. A line cut short by a
-// crash is dropped so the numbering stays true.
-function readLines() {
-  let text = '';
-  try { text = readFileSync(logPath(id), 'utf8'); } catch {}
-  const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-  return { whole, lines: whole ? whole.slice(0, -1).split('\n') : [] };
+// The log: one event a line, seq = its line number. A read that fails throws: the
+// log is never taken for empty. Measured in bytes, so a cut is exact whatever it holds.
+function readLog() {
+  let bytes;
+  try { bytes = readFileSync(logPath(id)); } catch (e) { if (e.code !== 'ENOENT') throw e; bytes = Buffer.alloc(0); }
+  const end = bytes.lastIndexOf(0x0a) + 1;
+  const whole = bytes.subarray(0, end).toString('utf8');
+  return { size: bytes.length, end, tail: bytes.subarray(end).toString('utf8'), lines: whole ? whole.slice(0, -1).split('\n') : [] };
 }
-const fd = openSync(logPath(id), 'a+');
-const { whole, lines } = readLines();
-ftruncateSync(fd, Buffer.byteLength(whole));
+const readLines = () => readLog().lines;
+// A line that does not parse is passed over on its own; it stays in the log as it is.
+const parsed = line => { try { return JSON.parse(line); } catch { return null; } };
+let log, fd;
+// A log it cannot read is left exactly as it is, and the thread says so instead of starting.
+try { log = readLog(); fd = openSync(logPath(id), 'a+'); } catch (e) {
+  const error = `Could not read this thread's log (${e.code ?? e.message}); it was left untouched.`;
+  console.error(`imperfect thread ${id}: ${error}`);
+  meta.blocked = { kind: 'failed', error };
+  writeMeta(id, meta);
+  process.exit(1);
+}
+const lines = log.lines;
+// Only a final line a crash cut short is dropped, so the numbering stays true; a whole one that lost its newline is kept.
+if (log.end < log.size) {
+  if (parsed(log.tail)) { writeSync(fd, '\n'); lines.push(log.tail); }
+  else ftruncateSync(fd, log.end);
+}
 let seq = lines.length;
 
 // A harness's own questions die with the process that held them; the agent's stay open.
@@ -72,7 +88,7 @@ meta.busy = false;
 meta.doing = null;
 writeMeta(id, meta);
 // A log that ends mid-turn was cut off (the computer restarted, or the process died): say so.
-const cut = (() => { for (let i = lines.length - 1; i >= 0; i--) { const t = JSON.parse(lines[i]).type; if (t === 'turn.ended') return false; if (t === 'prompt') return true; } return false; })();
+const cut = (() => { for (let i = lines.length - 1; i >= 0; i--) { const t = parsed(lines[i])?.type; if (t === 'turn.ended') return false; if (t === 'prompt') return true; } return false; })();
 
 // Tool steps are kept as breadcrumbs for the working line, never raw inputs or outputs.
 const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -306,7 +322,7 @@ async function handle(socket, msg) {
     case 'sub': {
       const after = Math.max(0, Number(msg.after) || 0);
       // Read and joined in one synchronous step: no event can fall between.
-      for (const line of readLines().lines.slice(after)) socket.write(line + '\n');
+      for (const line of readLines().slice(after)) socket.write(line + '\n');
       subs.add(socket);
       return;
     }
@@ -317,9 +333,9 @@ async function handle(socket, msg) {
     }
     case 'read': {
       // Log lines from..to in one answer, for scrolling back; with no from, the last 200 up to to.
-      const all = readLines().lines, to = Math.min(all.length, Number(msg.to) || all.length);
+      const all = readLines(), to = Math.min(all.length, Number(msg.to) || all.length);
       const from = Math.max(1, Number(msg.from) || to - 199);
-      return reply({ op: 'read', from, to, last: all.length, events: all.slice(from - 1, to).map(l => JSON.parse(l)) });
+      return reply({ op: 'read', from, to, last: all.length, events: all.slice(from - 1, to).map(parsed).filter(Boolean) });
     }
     case 'interrupt': return session.interrupt();
     case 'respond': return respond(msg.id, msg.answer);

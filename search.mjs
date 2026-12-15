@@ -107,8 +107,23 @@ function entryOf(e) {
   return null;
 }
 
+// A line that does not parse is skipped alone, and said so: the rest of its log still counts.
+const skipped = new Map();
+function parseLog(raw, file) {
+  const events = [];
+  for (const l of raw.split('\n')) {
+    if (!l) continue;
+    try { events.push(JSON.parse(l)); } catch { skipped.set(file, (skipped.get(file) ?? 0) + 1); }
+  }
+  return events;
+}
+process.on('exit', () => {
+  for (const [file, n] of skipped) console.error(`warning: skipped ${n} unreadable line${n === 1 ? '' : 's'} in ${relative(root, file)}`);
+});
 function readEvents(file) {
-  try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return null; }
+  let raw;
+  try { raw = readFileSync(file, 'utf8'); } catch { return null; }
+  return parseLog(raw, file);
 }
 
 function printGroundTruth(events) {
@@ -167,10 +182,11 @@ for (const dir of [threadsDir, recordDir]) {
   let names = [];
   try { names = readdirSync(dir); } catch { continue; }
   for (const name of names) {
-    let raw, events;
-    try { raw = readFileSync(join(dir, name, 'log.jsonl'), 'utf8'); } catch { continue; }
+    const file = join(dir, name, 'log.jsonl');
+    let raw;
+    try { raw = readFileSync(file, 'utf8'); } catch { continue; }
     if (!anywhere.every(w => w.test(raw))) continue;
-    try { events = raw.split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { continue; }
+    const events = parseLog(raw, file);
     const where = relative(root, join(dir, name));
     events.forEach((e, i) => {
       if (!inWindow(e)) return;

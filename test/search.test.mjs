@@ -1,7 +1,7 @@
 // Ground-truth memory search: words across prompts, replies, shown artifacts and
 // decisions; --thread for one thread without tool noise; --since for recent history.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,4 +93,22 @@ test('search: resolves old-machine and tidy-archived paths without altering verb
   assert.match(out, new RegExp(`/home/olduser/workbench/launch-film/iphone\\.glb \\[now: ${newer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/iphone\\.glb\\]`));
   assert.match(out, new RegExp(`~/workbench/launch-film/deleted\\.png \\[folder now: ${newer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]`));
   assert.doesNotMatch(out, /poster\.png \[now:/);
+});
+
+test('a malformed line skips only itself, in every mode, and is reported', () => {
+  const bad = mkdtempSync(join(tmpdir(), 'imperfect-search-bad-'));
+  mkdirSync(join(bad, 'threads', 'b1'), { recursive: true });
+  writeFileSync(join(bad, 'threads', 'b1', 'log.jsonl'), [
+    JSON.stringify({ seq: 1, t: now - 60e3, type: 'prompt', blocks: [{ type: 'text', text: 'Paint the lighthouse before' }] }),
+    '{"seq":2,"t":1,"type":"message" this line was mangled lighthouse',
+    JSON.stringify({ seq: 3, t: now - 30e3, type: 'message', role: 'assistant', text: 'The lighthouse after the bad line.' }),
+  ].join('\n') + '\n');
+  const go = (...args) => spawnSync(process.execPath, [join(code, 'search.mjs'), ...args], { env: { ...process.env, IMPERFECT_HOME: bad, HOME: fakeUserHome }, encoding: 'utf8' });
+  for (const args of [['lighthouse'], ['--thread', 'b1'], ['--since', '24h']]) {
+    const { stdout, stderr, status } = go(...args);
+    assert.equal(status, 0, args.join(' '));
+    assert.match(stdout, /Paint the lighthouse before/, args.join(' '));
+    assert.match(stdout, /The lighthouse after the bad line\./, args.join(' '));
+    assert.match(stderr, /skipped 1 unreadable line in threads\/b1\/log\.jsonl/, args.join(' '));
+  }
 });

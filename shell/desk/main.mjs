@@ -156,7 +156,11 @@ app.on('web-contents-created', (_, contents) => {
     params.partition = WEB;
     if (params.src && params.src !== 'about:blank' && !web(params.src)) e.preventDefault();
   });
-  if (contents.getType() === 'webview') webOnly(contents);
+  if (contents.getType() === 'webview') {
+    webOnly(contents);
+    // Escape inside a web view reaches the page too: an app has no close button of its own, and Escape closes it.
+    contents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'Escape') contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {}); });
+  }
 });
 
 // The web view goes only to http and https addresses, and is the only browser: nothing opens a window of its own. A

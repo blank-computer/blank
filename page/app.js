@@ -711,8 +711,9 @@ function frame(src) {
   f.src = src;
   return f;
 }
-function fill(body, { name = '', tab, down, browser = false }) {
+function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('app').classList.remove('app-full');
+  $('panel').classList.toggle('chromeless', app);
   $('settings').classList.toggle('on', body?.classList.contains('settings') ?? false);
   $('panel-nav').hidden = $('web-go').hidden = !browser;
   $('panel-name').hidden = browser;
@@ -852,7 +853,7 @@ function place() {
   // The address goes with a placing only when a load is wanted. Sent with every move, it took him back to the page
   // he started from the moment the keyboard opened and the rectangle changed (3 Dec).
   const url = open && p.load ? p.url : undefined;
-  const radius = document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') ? 0 : 14, said = JSON.stringify({ url, rect, there, radius, mini: Boolean(web.mini) });
+  const radius = document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14, said = JSON.stringify({ url, rect, there, radius, mini: Boolean(web.mini) });
   if (said === placed) return;
   placed = said;
   if (!there) { shell.viewDo('close'); if (p?.url) p.load = true; }   // closed for real: it comes back where it was
@@ -871,8 +872,7 @@ globalThis.imperfectView = ({ url, title, canBack, canForward, loading }) => {
       web.fromShown = false;
       if (web.el) web.el.key = `app:${app.name}`;
       $('panel-nav').hidden = $('web-go').hidden = true;
-      $('panel-name').hidden = false;
-      $('panel-name').textContent = app.name;
+      $('panel').classList.add('chromeless');
       $('browser').classList.remove('in');
     }
   }
@@ -940,7 +940,7 @@ function closeSheet() { $('sheet').hidden = true; scrim(); }
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden || !$('menu').hidden) { closeSheet(); closeMenu(); }
-  else if (!$('panel').hidden && !wide()) closePanel();
+  else if (!$('panel').hidden && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
 const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'] };
@@ -1312,7 +1312,7 @@ function openApp(name, url) {
   if (!['electron', 'android'].includes(shell?.kind)) return window.open(url, '_blank', 'noopener');
   web.el = webView(url);
   web.el.key = `app:${name}`;
-  fill(web.el, { name });
+  fill(web.el, { app: true });
 }
 $('dash-apps').onclick = async () => sheet('Apps', [await appGrid()]);
 // A dock popover: on the dashboard the dock lies along the top, so it drops below its button, centred; in a thread

@@ -323,6 +323,20 @@ a { color: var(--accent-mark); }
   #panel { grid-column: 1 / -1; position: absolute; z-index: 30; inset: max(var(--gap), env(safe-area-inset-top)) var(--gap) max(var(--gap), env(safe-area-inset-bottom)) calc(var(--dock-w) + var(--gap)); margin: 0; }
 }
 
+/* An app (from Apps) has nothing of imperfect's around it (his word, 16 Dec: "native and chromeless"). On the phone it
+   fills the screen between the bars (#app keeps clear of them) and back closes it; on the desk Escape does, and its few
+   buttons (picture in picture, full screen, close) come out of the panel's top edge only under the pointer. */
+#panel.chromeless :is(#panel-name, #panel-tab, #panel-down) { display: none; }
+@media (max-width: 899px) {
+  #app #panel.chromeless { inset: 0; border-radius: 0; }
+  #panel.chromeless > header { display: none; }
+}
+@media (min-width: 900px) {
+  #panel.chromeless { position: relative; }
+  #panel.chromeless > header { position: absolute; z-index: 1; top: 0; left: 50%; translate: -50% 0; height: 8px; padding: 0 var(--inset); overflow: hidden; opacity: 0; border-radius: 0 0 var(--c-surface) var(--c-surface); background: var(--ground); box-shadow: var(--frost-shadow); transition: height 0.12s, opacity 0.12s; }
+  #panel.chromeless > header:hover { height: var(--bar); opacity: 1; }
+}
+
 /* The phone: no dock; Settings sits in the dashboard's head. */
 @media (max-width: 759px) {
   :root { --dock-w: 0px; }

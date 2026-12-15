@@ -943,7 +943,7 @@ addEventListener('keydown', e => {
   else if (!$('panel').hidden && !wide()) closePanel();
 });
 
-const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], grok: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'] };
+const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'] };
 const MODELS = { claude: [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']] };
 function field(label, control) { const l = h('label', 'field'); l.append(h('span', null, label), control); return l; }
 function choice(values, current, onpick) {
@@ -1012,7 +1012,7 @@ $('more').onclick = () => {
     }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
   }
   sheet('This thread', [field('Name', name), field('Model', model),
-    field('Effort', choice([['', 'default'], ...EFFORTS[t.harness].map(v => [v, v])], t.effort, effort => set({ effort }))),
+    field('Effort', choice([['', 'default'], ...(EFFORTS[t.harness] ?? []).map(v => [v, v])], t.effort, effort => set({ effort }))),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
     field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : [switcher, away])]);
 };
@@ -1172,7 +1172,7 @@ const WELCOME_PROMPT = [
   '   - Set up local voice (download https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.imperfect/models/parakeet-tdt-0.6b-v2-int8 and ensure ffmpeg is installed; voice turns on immediately with no restart)',
   '   - Pair my phone (check `tailscale status` & `tailscale serve status`; offer to run `tailscale serve --bg http://127.0.0.1:5070` so the computer has a private HTTPS address; for Android give them https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk to install + the pairing link from Settings; for iPhone let them know the native Swift app is not built yet—point Apple devs to ~/imperfect/shell/ios/README.md—and they can open the link in Safari in the meantime)',
   '   - Open the desk app (walk them through `cd ~/imperfect/shell/desk && npm install && npm start`)',
-  '   - Install the other agents (help install Claude Code, Codex, Grok Build, or Antigravity so they can sign in under Settings → Harnesses)',
+  '   - Install the other agents (help install Claude Code, Codex, or Antigravity so they can sign in under Settings → Harnesses)',
   '   - Skip setup — let\'s build something',
   'Keep it warm, short, and practical—no lecture.',
 ].join('\n');

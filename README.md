@@ -6,7 +6,7 @@
 
 **One home for all your coding agents—on your own computer, from your desk and your phone.**
 
-Run [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [Grok Build](https://x.ai/cli), and [Antigravity](https://antigravity.google/docs/getting-started/) side by side using your own subscriptions. Talk to your computer away from your desk, see what agents build instead of reading walls of terminal logs, and keep one shared memory across every lab—in plain files on your own disk.
+Run [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), and [Antigravity](https://antigravity.google/docs/getting-started/) side by side using your own subscriptions. Talk to your computer away from your desk, see what agents build instead of reading walls of terminal logs, and keep one shared memory across every lab—in plain files on your own disk.
 
 No account. No cloud of ours. No frontend build step. Website: [imperfect.computer](https://imperfect.computer).
 
@@ -18,7 +18,7 @@ Runs on **macOS** and **Linux** (x64 or arm64). On **Windows** it runs inside WS
 
 ### Let your agent set it up (flat-pack)
 
-If you already use Claude Code, Codex, Grok Build or Antigravity, paste this into it:
+If you already use Claude Code, Codex or Antigravity, paste this into it:
 
 ```text
 Set up imperfect for me from https://github.com/imperfect-computer/imperfect (the "distribution" branch).
@@ -53,7 +53,7 @@ It starts as **Your system** with a blank tile for an icon. Name it and give it 
 ## Getting started
 
 1. **Open imperfect** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/imperfect/shell/desk && npm install && npm start`).
-2. **Sign in to at least one agent** on the opening screen—Claude Code, Codex, Grok Build, or Antigravity—using your own subscription.
+2. **Sign in to at least one agent** on the opening screen—Claude Code, Codex or Antigravity—using your own subscription.
 3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.imperfect/models/`), the desk app, phone pairing, or additional harnesses.
 
 ### Switch agents in a thread
@@ -104,7 +104,7 @@ Small, plain ES modules, zero frontend build step:
 ```text
 server.mjs       serves the page and relays between windows and threads (127.0.0.1:5070)
 thread.mjs       one thread: runs a harness, writes its log, answers on a socket
-harness/         one adapter per harness, one contract (Grok Build and Antigravity share acp.mjs)
+harness/         one adapter per harness, one contract (Antigravity speaks ACP through acp.mjs)
 tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title
 outside.mjs      imperfect as an MCP server (/mcp), for agents elsewhere
 search.mjs       ground-truth memory: keyword search, --thread <id>, --since/--until

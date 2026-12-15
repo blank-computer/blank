@@ -15,7 +15,7 @@ import { rpc } from './outside.mjs';
 import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
-const HARNESSES = ['claude', 'codex', 'grok', 'antigravity'];
+const HARNESSES = ['claude', 'codex', 'antigravity'];
 // The harnesses installed on this computer, once at start: the page offers only these for a new thread.
 const detected = (await Promise.all(HARNESSES.map(h => import(`./harness/${h}.mjs`).then(m => m.detect()).then(d => d.installed && h).catch(() => null)))).filter(Boolean);
 

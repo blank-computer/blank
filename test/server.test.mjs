@@ -303,7 +303,7 @@ test('Settings, Harnesses: sign-in needs the secret, and a harness it knows', as
   assert.match((await r.json()).error, /not installed/);
   // The first screen asks this: all four, each installed or not, and each installed one signed in, not, or not known.
   const list = await fetch(`http://${base}/harnesses`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'grok', 'antigravity']);
+  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity']);
   assert.ok(list.every(x => x.installed === false ? x.install : [true, false, null].includes(x.signedIn)), JSON.stringify(list));
   assert.match(await fetch(`http://${base}/`).then(r => r.text()), /id="welcome"/);
 });

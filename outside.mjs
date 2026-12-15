@@ -1,5 +1,5 @@
 import { mask } from './mask.mjs';
-// imperfect's own MCP, for agents outside it (Antigravity, Grok Build, Codex,
+// imperfect's own MCP, for agents outside it (Antigravity, Codex,
 // Claude Code on any machine of the tailnet): POST /mcp, Streamable HTTP with
 // plain JSON answers and no session, behind the pairing secret as a bearer
 // header (the server checks it). Hand-written like tools/mcp.mjs, which is the

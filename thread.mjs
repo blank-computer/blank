@@ -45,7 +45,12 @@ if (process.env.IMPERFECT_RECORD_DIR) process.env.IMPERFECT_RECORD = `${process.
 const IDLE_MS = Number(process.env.IMPERFECT_IDLE_MS) || 10 * 60_000;
 const LIMIT_MARGIN_MS = Number(process.env.IMPERFECT_LIMIT_MARGIN_MS) || 30_000;
 const meta = readMeta(id);
-const loadAdapter = harness => import(process.env.IMPERFECT_ADAPTER || `./harness/${harness}.mjs`);
+// A harness imperfect no longer has (Grok Build, removed 15 Dec 2026): its thread still opens and reads as history; a new
+// message says so, and Switch agent carries the thread on with another.
+const HARNESSES = ['claude', 'codex', 'antigravity'];
+const retired = harness => ({ open: ({ emit }) => ({ busy: () => false, interrupt() {}, respond() {}, set() {}, close() {},
+  prompt() { queueMicrotask(() => emit({ type: 'turn.ended', reason: 'error', error: `${harness === 'grok' ? 'Grok Build' : harness} is no longer part of imperfect. Use ⋯ → Switch agent to carry this thread on with another agent.` })); } }) });
+const loadAdapter = async harness => HARNESSES.includes(harness) ? import(process.env.IMPERFECT_ADAPTER || `./harness/${harness}.mjs`) : retired(harness);
 let adapter = await loadAdapter(meta.harness);
 
 // The log: one event a line, seq = its line number. A line cut short by a
@@ -320,7 +325,7 @@ async function handle(socket, msg) {
     case 'respond': return respond(msg.id, msg.answer);
     case 'dismiss': return dismiss(String(msg.id));
     case 'switch': {
-      if (!['claude', 'codex', 'grok', 'antigravity'].includes(msg.harness)) throw new Error('Unknown harness');
+      if (!HARNESSES.includes(msg.harness)) throw new Error('Unknown harness');
       const next = await loadAdapter(msg.harness);
       if (session.busy() || meta.asked.some(q => q.by !== 'agent')) throw new Error('Finish or stop this turn before switching.');
       const old = session, previous = { ...meta }, before = adapter;

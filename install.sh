@@ -89,8 +89,8 @@ fi
 cd "$dir"
 npm install --no-audit --no-fund --no-update-notifier --loglevel=error
 
-# Start at login. Harnesses are found on this PATH (Claude Code, Codex, Grok Build and Antigravity install here).
-path="$nodebin:$HOME/.local/bin:$HOME/.grok/bin:$HOME/.claude/local/bin:$HOME/.local/share/mise/shims:$HOME/.npm-global/bin:$(npm prefix -g)/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Start at login. Harnesses are found on this PATH (Claude Code, Codex and Antigravity install here).
+path="$nodebin:$HOME/.local/bin:$HOME/.claude/local/bin:$HOME/.local/share/mise/shims:$HOME/.npm-global/bin:$(npm prefix -g)/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 started=
 if [ $os = mac ]; then
   plist="$HOME/Library/LaunchAgents/computer.imperfect.plist"
@@ -150,7 +150,7 @@ until curl -fs "http://127.0.0.1:$port/health" >/dev/null 2>&1 && [ -s "$data/se
   sleep 0.5
 done
 found=
-for h in claude codex grok agy; do PATH=$path command -v $h >/dev/null 2>&1 && found="$found $h"; done
+for h in claude codex agy; do PATH=$path command -v $h >/dev/null 2>&1 && found="$found $h"; done
 say ""
 say "imperfect is running and starts when you log in."
 say "Open:  http://127.0.0.1:$port/#$(cat "$data/secret")"
@@ -160,7 +160,6 @@ if [ -z "$found" ]; then
   say "No harness found yet. Open the link above, or install one in a terminal (it will appear on the sign-in screen automatically):"
   say "  Claude Code:  curl -fsSL https://claude.ai/install.sh | bash"
   say "  Codex:        npm install -g @openai/codex"
-  say "  Grok Build:   curl -fsSL https://x.ai/cli/unified/install.sh | bash"
   say "  Antigravity:  curl -fsSL https://antigravity.google/cli/install.sh | bash"
 else
   say "Harnesses found:$found"

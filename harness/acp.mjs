@@ -1,4 +1,4 @@
-// What Grok Build and Antigravity share: the Agent Client Protocol (JSON-RPC, one message a line, over stdio) and one
+// Antigravity's transport: the Agent Client Protocol (JSON-RPC, one message a line, over stdio) and one
 // session driven through it. Each harness file says what is its own (how it signs in, where its rules go, its extra
 // messages); everything else is here.
 import { spawn } from 'node:child_process';
@@ -36,7 +36,7 @@ export function acpServer(name, command, args) {
         else if (waiting.has(msg.id)) {
           const { resolve, reject } = waiting.get(msg.id);
           waiting.delete(msg.id);
-          // The reason may be in `data` (Grok: "Authentication required" / "no auth method id provided").
+          // The reason may be in `data` ("Authentication required" / "no auth method id provided").
           msg.error ? reject(new Error([msg.error.message || `${name} refused`, typeof msg.error.data === 'string' && msg.error.data].filter(Boolean).join(': '))) : resolve(msg.result);
         }
       }

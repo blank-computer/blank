@@ -278,3 +278,31 @@ test('switch refuses live work and passes history once without changing the log'
   await until(() => got.find(e => e.type === 'message' && e.text === 'heard: next'));
   s.destroy();
 });
+
+test('a thread from a removed harness (Grok Build) still reads; a message says so, and Switch agent carries it on', async () => {
+  const target = 'oldgrok';
+  mkdirSync(threadDir(target));
+  writeFileSync(join(threadDir(target), 'log.jsonl'), [
+    { seq: 1, t: 1, type: 'prompt', blocks: [{ type: 'text', text: 'plan a hike' }], from: 'page' },
+    { seq: 2, t: 2, type: 'message', role: 'assistant', text: 'the coastal loop' },
+    { seq: 3, t: 3, type: 'turn.ended', reason: 'done' },
+  ].map(e => JSON.stringify(e)).join('\n') + '\n');
+  writeMeta(target, { harness: 'grok', cwd, session: 'old-grok-session', created: Date.now() });
+  processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
+  for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
+  const s = connect(sockPath(target)), got = [];
+  createInterface({ input: s }).on('line', line => got.push(JSON.parse(line)));
+  const post = msg => s.write(JSON.stringify(msg) + '\n');
+  post({ op: 'sub' });
+  post({ op: 'prompt', text: 'and now?' });
+  const ended = await until(() => got.find(e => e.type === 'turn.ended' && e.reason === 'error'));
+  assert.match(ended.error, /Grok Build is no longer part of imperfect.*Switch agent/);
+  post({ op: 'switch', harness: 'grok' });
+  await until(() => got.find(e => e.op === 'error' && /Unknown harness/.test(e.message)));
+  post({ op: 'switch', harness: 'claude' });
+  await until(() => got.find(e => e.op === 'switched'));
+  post({ op: 'prompt', text: 'carry on' });
+  const reply = await until(() => got.find(e => e.type === 'message' && e.text.includes('carry on')));
+  assert.match(reply.text, /agent: the coastal loop/);
+  s.destroy();
+});

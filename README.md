@@ -48,7 +48,7 @@ Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if ne
 
 ## Make it yours
 
-It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). The tab, the dashboard and the installed web app use them. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The Android app's launcher icon and name stay a plain tile and "Your system".
+It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The Android app's launcher icon and name stay a plain tile and "Your system".
 
 ## Getting started
 

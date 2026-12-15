@@ -98,13 +98,12 @@ function setOnline(on, unpaired) {
   drawPending();
 }
 
-// Their system, their name and icon: from the data folder (Settings → Look, or an agent), "Your system" until chosen.
+// Their system's name and icon, from the data folder (Settings → Look, or an agent); "Your system" until chosen.
+// Shown only outside the page (the tab, the installed web app, the home screen): no logo or wordmark inside.
 function ownIdentity(id) {
   state.identity = id;
   document.title = id.name;
-  $('system-name').textContent = id.name;
   const src = `/icon?v=${id.icon}`;
-  $('system-icon').src = src;
   for (const rel of ['icon', 'apple-touch-icon']) document.querySelector(`link[rel="${rel}"]`)?.setAttribute('href', src);
 }
 async function changeIdentity(path, init) {

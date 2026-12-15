@@ -4,9 +4,13 @@
 
 # imperfect
 
+[![check](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml/badge.svg?branch=distribution)](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+
+**Every harness. One malleable interface.**
+
 **Imperfect is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
 
-Every harness. One malleable interface. A meta harness is a new type of operating system: the labs' agents are its programs, and your own words, on your own disk, are its file system.
+A meta harness is a new type of operating system: the labs' agents are its programs, and your own words, on your own disk, are its file system.
 
 ```sh
 curl -fsSL https://imperfect.computer/install.sh | sh
@@ -18,12 +22,18 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
 
 ## Why imperfect
 
-- **One memory that belongs to no harness.** Every word you send, every final reply, every `ask` and every `show`n artifact is kept verbatim in plain files on your disk (`~/.imperfect/v2`). Any agent, from any lab, searches it with one plain script (`node ~/imperfect/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using imperfect, and the memory stays readable.
-- **Reshape it without forking.** Say what you want changed and the agent you are talking to makes it, in your own files outside the code: the system's name, its icon, a `theme.css` loaded after the built-in styles, and your own Apps. Updates never touch them, so you keep up with releases and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
+- **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.imperfect/v2`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. Any agent, from any lab, searches it with one plain script (`node ~/imperfect/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using imperfect, and the memory stays readable.
+- **Make it yours without forking.** Say what you want changed and the agent you are talking to writes it into your own files, outside the code, where updates never touch them:
+  - the system's name and icon (`name`, `icon.png` or `icon.svg`)
+  - a theme (`theme.css`, loaded after the built-in styles, so it can restyle any part of the interface)
+  - your own Apps: web pages and programs in the Apps drawer (`apps.json`)
+  - your standing instructions to every agent (`prompt.md`)
+
+  You keep taking updates and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
 - **Phone and desk as equals.** The same threads and the same interface on both: a web page, a desk app and an Android app, all talking to the server on your computer, privately over Tailscale. Speak instead of type (optional offline speech-to-text), and get a notification only when an agent needs you.
-- **Each lab's own runtime, on your own subscription.** imperfect drives the official harnesses: Claude Code through Anthropic's Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; imperfect never reads or stores a credential.
+- **Each lab's own runtime, signed in with your own account.** imperfect drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; imperfect never reads or stores a credential.
 - **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
-- **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives the conversation so far (see [what carries over](#switch-agents-in-a-thread)).
+- **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives up to the latest 48,000 characters of the conversation and is told how to search the rest (see [what carries over](#switch-agents-in-a-thread)).
 - **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch) and `title`.
 
 ## How it compares
@@ -45,6 +55,8 @@ Runs on **macOS** and **Linux** (x64 or arm64). On **Windows** it runs inside WS
 curl -fsSL https://imperfect.computer/install.sh | sh
 ```
 
+Prefer to read it first? `curl -fsSL https://imperfect.computer/install.sh -o install.sh`, read `install.sh`, then `sh install.sh`.
+
 Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `distribution` branch only and never move an install onto other branches.
 
 ### Or let your agent set it up
@@ -60,6 +72,14 @@ its icon (README: "Make it yours"). Finish with the local link it prints and whi
 ```
 
 The agent runs the same installer you could run yourself. Sign-in for each agent harness stays with you.
+
+## Security & privacy
+
+- **New threads start in automatic mode:** agents run commands and edit files on your computer without asking first. To have a thread ask, open **⋯** in the thread and set **Mode** to **Asks before acting**.
+- **Your local link is a key.** Anyone with `http://127.0.0.1:5070/#<secret>` or your phone pairing link can use imperfect as you. Keep it to yourself; reach it from your phone only over your private tailnet.
+- **Masking is best-effort.** When a thread switches harness, recognisable keys and passwords are masked in the history passed on, but not every secret is recognisable.
+- **Providers receive what you send them.** Each lab gets the conversation you have with its agent (and, after a switch, the history passed on) under its own terms.
+- **Your memory is plain files on one disk.** Back up `~/.imperfect/v2`; nothing of yours is kept anywhere else.
 
 ## Make it yours
 
@@ -129,7 +149,7 @@ voice/           optional local speech to text (Parakeet via sherpa-onnx)
 shell/desk       the desk app (Electron)
 shell/android    the Android app; its APK is on each release
 shell/ios        the iPhone app (planned)
-test/            npm test (65+ fast offline tests, no live harness needed)
+test/            npm test (fast offline tests, no live harness needed)
 ```
 
 ## Contributing

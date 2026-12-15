@@ -4,15 +4,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#BFBDBD">
-<title>imperfect</title>
-<link rel="icon" href="/favicon.svg">
+<title>Your system</title>
+<link rel="icon" href="/icon">
+<link rel="apple-touch-icon" href="/icon">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <script>try { document.documentElement.dataset.corners = JSON.parse(localStorage.corners); } catch {}
 // The phone app draws the page under its bars and says how much of each edge they take; the page keeps clear of them.
 window.imperfectEdges = e => { for (const k of ['top', 'right', 'bottom', 'left']) document.documentElement.style.setProperty(`--shell-${k}`, `${+e[k] || 0}px`); };
 try { if (window.imperfectShell?.edges) imperfectEdges(imperfectShell.edges()); } catch {}</script>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/theme.css">
 <div id="app" class="home">
-  <nav id="dock" aria-label="imperfect">
+  <nav id="dock" aria-label="Dock">
     <!-- stage 2: one icon per web-app panel here; the dot says which fills the floating panel -->
     <button class="icon apps" id="apps" aria-label="Apps"></button>
     <button class="icon sites" id="browser" aria-label="Browser"></button>
@@ -35,6 +38,7 @@ try { if (window.imperfectShell?.edges) imperfectEdges(imperfectShell.edges()); 
     </header>
     <p id="offline" hidden></p>
     <div id="dash">
+      <h1 id="system"><img id="system-icon" src="/icon" alt=""><span id="system-name">Your system</span></h1>
       <section id="waiting" hidden>
         <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
         <div id="waiting-cards"></div>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The knot (8 Dec, drawn in code: brand/knot-glow.svg), pink into black, in drawable-nodpi/ic_launcher_foreground.png
-     (432 px, full bleed grey so a mask crops only grey; the knot 202 wide, 70% of the visible middle 288, lifted to its
-     optical centre as in brand/icon.png) on the same grey in colors.xml; the flat knot in white for themed icons. -->
+<!-- A plain white tile until the person makes their own (the page shows their chosen icon; the launcher icon is fixed
+     at build time). Empty foreground and monochrome layers on white. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@color/icon_ground" />
   <foreground android:drawable="@drawable/ic_launcher_foreground" />

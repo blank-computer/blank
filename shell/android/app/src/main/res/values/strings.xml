@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">imperfect</string>
+  <string name="app_name">Your system</string>
   <string name="pair_field">Paste your pairing link</string>
   <string name="pair_button">Pair</string>
   <string name="pair_found">Found your pairing link for %1$s. Tap Pair.</string>

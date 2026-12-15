@@ -23,8 +23,9 @@ If you already use Claude Code, Codex, Grok Build or Antigravity, paste this int
 ```text
 Set up imperfect for me from https://github.com/imperfect-computer/imperfect (the "distribution" branch).
 Read README.md and install.sh first, tell me in a few lines what install.sh will change on this computer, then run it.
-Do not handle my passwords or sign in for me. Finish by giving me the local link it prints, and tell me which
-optional steps in "Getting started" are worth doing on this computer.
+Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me make or choose
+its icon (README: "Make it yours"). Finish with the local link it prints and which optional steps in
+"Getting started" are worth doing here.
 ```
 
 The agent runs the same installer you could run yourself. Sign-in for each agent harness stays with you.
@@ -45,11 +46,15 @@ Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if ne
 - **Switch agents mid-thread.** Start a thread with one lab and continue it with another. The new agent picks up the conversation.
 - **One memory across every lab.** No lossy summaries, no brittle extraction pipeline, no vendor lock-in. Every word you send, every final reply, every `ask`, and every `show`n artifact is stored verbatim in plain files on your machine (`~/.imperfect/v2`). Any agent queries that ground truth on the fly and discards its working notes when done. Your newest word always wins.
 
+## Make it yours
+
+It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). The tab, the dashboard and the installed web app use them. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The Android app's launcher icon and name stay a plain tile and "Your system".
+
 ## Getting started
 
 1. **Open imperfect** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/imperfect/shell/desk && npm install && npm start`).
 2. **Sign in to at least one agent** on the opening screen—Claude Code, Codex, Grok Build, or Antigravity—using your own subscription.
-3. **Press Continue.** Your first agent opens a **Welcome to imperfect** thread to demonstrate `show` and `ask` and help set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.imperfect/models/`), the desk app, phone pairing, or additional harnesses.
+3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.imperfect/models/`), the desk app, phone pairing, or additional harnesses.
 
 ### Switch agents in a thread
 

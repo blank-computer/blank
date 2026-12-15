@@ -98,14 +98,44 @@ function setOnline(on, unpaired) {
   drawPending();
 }
 
+// Their system, their name and icon: from the data folder (Settings → Look, or an agent), "Your system" until chosen.
+function ownIdentity(id) {
+  state.identity = id;
+  document.title = id.name;
+  $('system-name').textContent = id.name;
+  const src = `/icon?v=${id.icon}`;
+  $('system-icon').src = src;
+  for (const rel of ['icon', 'apple-touch-icon']) document.querySelector(`link[rel="${rel}"]`)?.setAttribute('href', src);
+}
+async function changeIdentity(path, init) {
+  const r = await fetch(path, { ...init, headers: { ...auth, ...init.headers } }).then(r => r.json(), () => null);
+  if (!r || r.error) return flash(r?.error ?? 'Offline: try again once it is back.');
+  ownIdentity(r);
+}
+function identityFields() {
+  const name = Object.assign(h('input'), { value: state.identity?.name ?? '', placeholder: 'Your system' });
+  name.onchange = () => changeIdentity('/identity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value }) });
+  const pick = h('button', 'link', 'Choose a picture'), blank = h('button', 'link', 'Use a blank tile');
+  pick.onclick = () => {
+    const input = Object.assign(h('input'), { type: 'file', accept: 'image/png,image/svg+xml' });
+    input.onchange = () => input.files[0] && changeIdentity('/icon', { method: 'PUT', headers: { 'content-type': input.files[0].type }, body: input.files[0] });
+    input.click();
+  };
+  blank.onclick = () => changeIdentity('/icon', { method: 'DELETE' });
+  const icon = h('span', 'value');
+  icon.append(pick, ' · ', blank);
+  return [field('Name', name), field('Icon', icon)];
+}
 function receive(msg) {
   if (msg.op === 'hello') {
     // A different version on reconnect: reload once nothing he is writing or saying would be lost.
     if (state.version && msg.version !== state.version) state.stale = true;
     state.version ??= msg.version;
+    if (msg.identity) ownIdentity(msg.identity);
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') gotThreads(msg.threads);
+  else if (msg.op === 'identity') ownIdentity(msg.identity);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
@@ -1038,7 +1068,7 @@ function windowSettings() {
   instBox.append(h('p', 'hint', 'Loading…'));
   body.append(
     h('h3', null, 'Harnesses'), box, again,
-    h('h3', null, 'Look'), field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
+    h('h3', null, 'Look'), ...identityFields(), field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair your phone or another device'), pairBox,
     h('h3', null, 'This computer'),
@@ -1135,10 +1165,11 @@ function harnessRow(box, x) {
 // First-run onboarding: once they sign in to one agent, that agent welcomes them inside their first thread
 // and offers to set up the rest of the system (local voice, desk app, phone pairing, other harnesses).
 const WELCOME_PROMPT = [
-  'This person just installed imperfect and signed you in as their first agent. Welcome them briefly and plainly (3–4 short sentences): what imperfect is (their own local workspace for coding agents, using their own subscriptions, keeping verbatim ground truth on their own machine—no cloud, no lock-in) and their role (speak or type what they want, answer decisions, steer; the agents build, organize, and check their own work).',
+  'This person just installed imperfect and signed you in as their first agent. It is their system, not a product: they name it and choose its icon. Welcome them briefly and plainly (3–4 short sentences): what imperfect is (their own local workspace for coding agents, using their own subscriptions, keeping verbatim ground truth on their own machine—no cloud, no lock-in) and their role (speak or type what they want, answer decisions, steer; the agents build, organize, and check their own work).',
   'Show how imperfect works by actually using it:',
   '1. Write a clean, minimal single-file HTML welcome card in its own folder (~/.imperfect/v2/welcome/index.html) summarizing the four things they can do here—talk or type, inspect work you `show`, answer `ask` cards on the dashboard, and watch you work the built-in browser—and call `show` on it so they can press Open.',
-  '2. Call `ask` once with tappable options for what they want you to set up next (do not install or change anything until they choose):',
+  '2. Call `ask` once to ask what they want to call their system (offer two or three short suggestions, or their own words), then write the name into ~/.imperfect/v2/name. Offer to make or find an icon with them: save it as a square PNG at ~/.imperfect/v2/icon.png (or icon.svg). Settings → Look changes both later, and they can ask you for a theme any time (~/.imperfect/v2/theme.css).',
+  '3. Call `ask` once with tappable options for what they want you to set up next (do not install or change anything until they choose):',
   '   - Set up local voice (download https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.imperfect/models/parakeet-tdt-0.6b-v2-int8 and ensure ffmpeg is installed; voice turns on immediately with no restart)',
   '   - Pair my phone (check `tailscale status` & `tailscale serve status`; offer to run `tailscale serve --bg http://127.0.0.1:5070` so the computer has a private HTTPS address; for Android give them https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk to install + the pairing link from Settings; for iPhone let them know the native Swift app is not built yet—point Apple devs to ~/imperfect/shell/ios/README.md—and they can open the link in Safari in the meantime)',
   '   - Open the desk app (walk them through `cd ~/imperfect/shell/desk && npm install && npm start`)',
@@ -1152,7 +1183,7 @@ function startWelcome(harness) {
   openFresh(harness);
   const ref = rid();
   state.view.ref = ref;
-  queue({ ref, thread: null, harness, pick: { title: 'Welcome to imperfect' }, text: WELCOME_PROMPT, from: 'welcome', files: [], state: 'waiting', at: Date.now() });
+  queue({ ref, thread: null, harness, pick: { title: 'Welcome' }, text: WELCOME_PROMPT, from: 'welcome', files: [], state: 'waiting', at: Date.now() });
 }
 
 // The first screen (his word, 9 Dec): with no harness signed in (a fresh install), the window opens on signing in to
@@ -1267,7 +1298,7 @@ async function appGrid() {
   const grid = h('div', 'app-grid');
   grid.append(...apps.map(({ name, url, icon }) => {
     const b = h('button');
-    b.append(Object.assign(h('img'), { src: icon ? `/apps/${encodeURIComponent(icon)}` : '/favicon.svg', alt: '' }), h('span', null, name));
+    b.append(Object.assign(h('img'), { src: icon ? `/apps/${encodeURIComponent(icon)}` : '/blank-icon.svg', alt: '' }), h('span', null, name));
     b.onclick = () => { closeMenu(); closeSheet(); url ? openApp(name, url) : launch(name); };
     return b;
   }));

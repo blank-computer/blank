@@ -27,6 +27,17 @@ const signins = new Map(); // harness -> { url, code, paste, error, flow }
 // A url opens in the floating panel; a command runs on this computer, started by name only (never a command from the
 // page). Icons live beside it, in $IMPERFECT_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };
+// The person's own name and icon for their system: `name` and `icon.png` or `icon.svg` in the data folder, written
+// from Settings or by an agent. Neutral until they choose: "Your system" and a blank tile.
+const DEFAULT_NAME = 'Your system';
+const iconFile = () => ['icon.png', 'icon.svg'].map(f => join(root, f)).find(f => existsSync(f));
+function identity() {
+  let name = '';
+  try { name = readFileSync(join(root, 'name'), 'utf8').replace(/\s+/g, ' ').trim().slice(0, 60); } catch {}
+  const icon = iconFile();
+  return { name: name || DEFAULT_NAME, icon: icon ? Math.round(statSync(icon).mtimeMs) : 0 };
+}
+const sayIdentity = () => { const id = identity(); for (const send of windows) send({ op: 'identity', identity: id }); return id; };
 function launch(name) {
   const run = appList().find(a => a.name === name)?.command;
   if (!Array.isArray(run) || !run.length) throw new Error('Not one of the apps.');
@@ -279,6 +290,13 @@ const http = createServer(async (req, res) => {
   const own = join(code, 'page', path === '/' ? 'index.html' : path);
   if (req.method === 'GET' && /^\/[\w./-]*$/.test(path) && !path.includes('..') && existsSync(own) && statSync(own).isFile())
     return res.writeHead(200, { 'content-type': mimeOf(own), 'cache-control': 'no-cache' }).end(readFileSync(own));
+  // The icon is only a picture: it loads before pairing (the tab, the home screen). The name stays behind the secret.
+  if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'));
+  // Their theme: theme.css in the data folder, loaded after the core's style.css, so its variables win. Empty until made.
+  if (path === '/theme.css' && req.method === 'GET') {
+    const file = join(root, 'theme.css');
+    return res.writeHead(200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' }).end(existsSync(file) ? readFileSync(file) : '');
+  }
   if (path.startsWith('/shown/')) {
     const file = await shownBeside(path).catch(() => null);
     return file ? sendFile(req, res, file, 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads') : res.writeHead(404).end();
@@ -341,6 +359,37 @@ const http = createServer(async (req, res) => {
     if (path === '/codex/usage' && req.method === 'GET') {
       const codex = await import('./harness/codex.mjs');
       return json(res, 200, await codex.usage());
+    }
+    if (path === '/manifest.webmanifest' && req.method === 'GET') {
+      const { name, icon } = identity(), file = iconFile() ?? 'blank-icon.svg';
+      return res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' }).end(JSON.stringify({
+        name, short_name: name, start_url: '/', display: 'standalone', background_color: '#BFBDBD', theme_color: '#BFBDBD',
+        icons: [{ src: `/icon?v=${icon}`, sizes: file.endsWith('.png') ? '512x512' : 'any', type: mimeOf(file), purpose: 'any' }] }));
+    }
+    if (path === '/identity' && req.method === 'POST') {
+      let name;
+      try { name = String(JSON.parse(await body(req)).name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60); } catch { return json(res, 400, { error: 'send { "name": "…" }' }); }
+      if (name && name !== DEFAULT_NAME) writeFileSync(join(root, 'name'), name + '\n');
+      else if (existsSync(join(root, 'name'))) unlinkSync(join(root, 'name'));
+      return json(res, 200, sayIdentity());
+    }
+    if (path === '/icon' && ['PUT', 'DELETE'].includes(req.method)) {
+      const type = req.headers['content-type'];
+      if (req.method === 'PUT' && !['image/png', 'image/svg+xml'].includes(type)) return json(res, 415, { error: 'a PNG or SVG picture' });
+      let data = null;
+      if (req.method === 'PUT') {
+        const chunks = [];
+        let size = 0;
+        for await (const c of req) { size += c.length; if (size > 2e6) return json(res, 413, { error: 'under 2 MB' }); chunks.push(c); }
+        data = Buffer.concat(chunks);
+      }
+      for (const f of ['icon.png', 'icon.svg']) if (existsSync(join(root, f))) unlinkSync(join(root, f));
+      if (data) {
+        const tmp = join(root, `.icon-${randomUUID().slice(0, 8)}`);
+        writeFileSync(tmp, data);
+        renameSync(tmp, join(root, type === 'image/png' ? 'icon.png' : 'icon.svg'));
+      }
+      return json(res, 200, sayIdentity());
     }
     if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command }) => ({ name, url, icon, program: Boolean(command) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
@@ -410,7 +459,7 @@ function window(ws, req) {
       if (msg?.op !== 'hello' || !paired(msg.secret)) return ws.close(4001, 'hello');
       hello = true; clearTimeout(shut); windows.add(send);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
-      return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected });
+      return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
     }
     if (!msg) return send({ op: 'error', message: 'bad json' });
     if (msg.op === 'used') { if (shells.has(send)) shells.get(send).used = Date.now(); return; }

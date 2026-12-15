@@ -39,7 +39,7 @@ object Update {
   private fun offer(activity: Activity, link: Pairing.Link, code: Long, size: Long) {
     if (activity.isFinishing || activity.isDestroyed) return
     val dialog = AlertDialog.Builder(activity)
-      .setMessage("A new version of imperfect is ready.")
+      .setMessage("A new version of this app is ready.")
       .setPositiveButton("Update", null)
       .setNegativeButton("Later") { _, _ -> putOff = code }
       .setOnCancelListener { putOff = code }

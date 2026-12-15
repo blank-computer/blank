@@ -329,3 +329,36 @@ test('Settings, Instructions: requires the secret and returns standing instructi
   const { files } = await fetch(`http://${base}/instructions`, { headers: auth }).then(r => r.json());
   assert.ok(Array.isArray(files) && files.some(f => f.text === 'Always be brief.'));
 });
+
+test('their own name and icon: neutral until chosen, the name behind the secret, set from the page or the data folder', async () => {
+  const at = (path, init = {}) => fetch(`http://${base}${path}`, { ...init, headers: { ...auth, ...init.headers } });
+  const blank = await fetch(`http://${base}/icon`);
+  assert.equal(blank.status, 200);
+  assert.match(blank.headers.get('content-type'), /svg/);
+  assert.match(await blank.text(), /blank tile/);
+  assert.equal((await fetch(`http://${base}/manifest.webmanifest`)).status, 401);
+  assert.equal((await at('/manifest.webmanifest').then(r => r.json())).name, 'Your system');
+  assert.equal((await fetch(`http://${base}/identity`, { method: 'POST', body: '{"name":"x"}' })).status, 401);
+  assert.deepEqual(await at('/identity', { method: 'POST', body: JSON.stringify({ name: '  Fern\n  Desk ' }) }).then(r => r.json()), { name: 'Fern Desk', icon: 0 });
+  assert.equal(readFileSync(join(home, 'name'), 'utf8').trim(), 'Fern Desk');
+  assert.equal((await at('/manifest.webmanifest').then(r => r.json())).short_name, 'Fern Desk');
+  assert.equal((await at('/icon', { method: 'PUT', headers: { 'content-type': 'text/html' }, body: '<p>' })).status, 415);
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const set = await at('/icon', { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png }).then(r => r.json());
+  assert.ok(set.icon > 0);
+  const mine = await fetch(`http://${base}/icon`);
+  assert.match(mine.headers.get('content-type'), /png/);
+  assert.deepEqual(Buffer.from(await mine.arrayBuffer()), png);
+  assert.deepEqual(await at('/icon', { method: 'DELETE' }).then(r => r.json()), { name: 'Fern Desk', icon: 0 });
+  writeFileSync(join(home, 'name'), 'Workshop\n'); // an agent writes the file
+  assert.equal((await at('/manifest.webmanifest').then(r => r.json())).name, 'Workshop');
+  assert.equal((await at('/identity', { method: 'POST', body: '{"name":""}' }).then(r => r.json())).name, 'Your system');
+});
+
+test('their theme: theme.css from the data folder, empty until made', async () => {
+  assert.equal(await fetch(`http://${base}/theme.css`).then(r => r.text()), '');
+  writeFileSync(join(home, 'theme.css'), ':root { --accent: #2B6CB0; }');
+  const r = await fetch(`http://${base}/theme.css`);
+  assert.match(r.headers.get('content-type'), /css/);
+  assert.match(await r.text(), /--accent: #2B6CB0/);
+});

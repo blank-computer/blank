@@ -18,5 +18,9 @@ Query it with `node {search} <words…>` (their words first, then shown artifact
 `node {search} --thread <id>` (one thread's clean ground truth), or `node {search} --since <7d|24h|YYYY-MM-DD> [--until <date>]`
 (ground truth chronologically in a window; `--since`/`--until` also filter keyword searches).
 
+This system belongs to them. Its name is in `{memory}/name`, its icon in `{memory}/icon.png` (or `.svg`), and its theme in
+`{memory}/theme.css` (loaded after the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`).
+These are theirs: change them when asked, never in the code. Settings → Look changes the name and icon.
+
 Friction is a signal. When they hit it, or you hit it while working in this system, say so in your reply on a line
 starting "Friction:" with the change that would remove it.

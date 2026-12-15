@@ -2,8 +2,8 @@
 # imperfect: install or update on macOS or Linux (on Windows, inside WSL).
 #   curl -fsSL https://imperfect.computer/install.sh | sh
 # Puts the code in ~/imperfect, Node 22+ beside it if the computer has none, starts the server at login, and prints
-# the page's address. Run it again to update. IMPERFECT_DIR, IMPERFECT_REPO, IMPERFECT_HOME and IMPERFECT_V2_PORT change
-# the defaults.
+# the page's address. Run it again to update. It follows only the public "distribution" branch, never main.
+# IMPERFECT_DIR, IMPERFECT_REPO, IMPERFECT_BRANCH, IMPERFECT_HOME and IMPERFECT_V2_PORT change the defaults.
 set -eu
 # All of it in one function, read whole before it runs: piped into sh, a command that reads its input (npm, git)
 # would otherwise swallow the rest of the script.
@@ -11,6 +11,7 @@ main() {
 
 repo=${IMPERFECT_REPO:-https://github.com/imperfect-computer/imperfect.git}
 dir=${IMPERFECT_DIR:-$HOME/imperfect}
+branch=${IMPERFECT_BRANCH:-distribution}
 port=${IMPERFECT_V2_PORT:-5070}
 data=${IMPERFECT_HOME:-$HOME/.imperfect/v2}
 say() { printf '%s\n' "$*"; }
@@ -57,13 +58,33 @@ nodebin=$(dirname "$node")
 export PATH="$nodebin:$PATH"
 
 # The code.
+# Updates follow $branch only: a rerun never pulls whatever branch happens to be checked out (main is experimental).
 if [ -d "$dir/.git" ]; then
-  say "Updating $dir..."
-  git -C "$dir" pull --ff-only -q || die "could not update $dir (changes of your own? commit them, then run this again)"
+  say "Updating $dir from $branch..."
+  git -C "$dir" fetch -q origin "$branch" || die "could not fetch the $branch branch into $dir"
+  current=$(git -C "$dir" symbolic-ref --short -q HEAD || true)
+  if [ "$current" = "$branch" ]; then
+    git -C "$dir" merge --ff-only -q FETCH_HEAD || die "could not update $dir (changes of your own? commit them, then run this again)"
+  else
+    # An older install on another branch moves over only when nothing would be lost: a clean tree, no commits of its
+    # own beyond $branch, and an existing local $branch only fast-forwarded, never reset.
+    git -C "$dir" diff --quiet HEAD || die "$dir has uncommitted changes: commit or discard them, then run this again"
+    git -C "$dir" merge-base --is-ancestor HEAD FETCH_HEAD ||
+      die "$dir is on ${current:-a detached commit} with commits that are not in $branch; left as it is (IMPERFECT_BRANCH=${current:-<branch>} updates that branch instead)"
+    if git -C "$dir" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$dir" merge-base --is-ancestor "refs/heads/$branch" FETCH_HEAD ||
+        die "your local $branch branch in $dir has commits that are not in the published one; left as it is"
+      git -C "$dir" switch -q "$branch"
+      git -C "$dir" merge --ff-only -q FETCH_HEAD
+    else
+      git -C "$dir" switch -q -c "$branch" FETCH_HEAD
+    fi
+    git -C "$dir" branch -q --set-upstream-to "origin/$branch" 2>/dev/null || true
+  fi
 else
   [ -e "$dir" ] && die "$dir is there and is not imperfect: move it, or set IMPERFECT_DIR"
-  say "Getting imperfect into $dir..."
-  git clone -q "$repo" "$dir"
+  say "Getting imperfect ($branch) into $dir..."
+  git clone -q --single-branch --branch "$branch" "$repo" "$dir"
 fi
 cd "$dir"
 npm install --no-audit --no-fund --no-update-notifier --loglevel=error

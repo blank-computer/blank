@@ -38,7 +38,6 @@ for (let i = 0; i < args.length; i++) {
 const hasWindow = minT !== -Infinity || maxT !== Infinity;
 const inWindow = e => !hasWindow || (e.t >= minT && e.t <= maxT);
 
-
 const stamp = t => t ? new Date(t).toLocaleString('sv').slice(0, 16) : '';
 const short = (text, n = 600) => { text = mask(text); return resolveMoved(text.length > n ? text.slice(0, n) + '…' : text); };
 const his = e => e.type === 'prompt' && !['limit', 'agent', 'welcome'].includes(e.from);

@@ -3,8 +3,8 @@
 // for voice, and the summaries in its threads answer.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -328,92 +328,4 @@ test('Settings, Instructions: requires the secret and returns standing instructi
   writeFileSync(join(home, 'prompt.md'), 'Always be brief.');
   const { files } = await fetch(`http://${base}/instructions`, { headers: auth }).then(r => r.json());
   assert.ok(Array.isArray(files) && files.some(f => f.text === 'Always be brief.'));
-});
-
-test('creations include past and moved files, behind pairing', async () => {
-  assert.equal((await fetch(`http://${base}/creations`)).status, 401);
-  const items = await fetch(`http://${base}/creations`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(items.filter(e => e.thread === 'shown1').map(e => e.seq), [5, 4, 3, 2]);
-});
-
-test('the media catalog: listed files only, behind pairing, whole, in a range, with a poster; a missing key or file is 404', async () => {
-  const media = join(home, 'media'), film = join(media, 'clip.mp4'), poster = join(media, 'clip.jpg'), pic = join(media, 'pic.png'), gone = join(media, 'gone.png');
-  mkdirSync(media, { recursive: true });
-  writeFileSync(film, '0123456789');
-  writeFileSync(poster, 'poster');
-  writeFileSync(pic, 'png-bytes');
-  writeFileSync(join(home, 'creations.json'), JSON.stringify([
-    { title: 'Clip', account: 'a', group: 'g', date: '2026-12-01', files: [film], poster },
-    { title: 'Pics', account: 'a', group: 'g', date: '2026-12-02', files: [pic, gone] }]));
-  try {
-    const key = path => createHash('sha256').update(path).digest('hex');
-    assert.equal((await fetch(`http://${base}/creation?key=${key(film)}`)).status, 401);
-    const items = await fetch(`http://${base}/creations`, { headers: auth }).then(r => r.json());
-    const clip = items.find(e => e.path === film), one = items.find(e => e.path === pic);
-    assert.deepEqual([clip.title, clip.kind, clip.src, clip.thumb], ['Clip', 'video', `/creation?key=${key(film)}`, `/creation?key=${key(film)}&poster`]);
-    assert.deepEqual([one.title, one.kind, one.thumb], ['Pics · 1/2', 'image', `/creation?key=${key(pic)}&poster`]);
-    assert.ok(!items.some(e => e.path === gone), 'a missing file is not listed');
-    const whole = await fetch(`http://${base}${clip.src}`, { headers: auth });
-    assert.deepEqual([whole.status, whole.headers.get('content-type'), await whole.text()], [200, 'video/mp4', '0123456789']);
-    const part = await fetch(`http://${base}${clip.src}`, { headers: { ...auth, range: 'bytes=2-4' } });
-    assert.deepEqual([part.status, part.headers.get('content-range'), await part.text()], [206, 'bytes 2-4/10', '234']);
-    assert.equal(await fetch(`http://${base}${clip.thumb}`, { headers: auth }).then(r => r.text()), 'poster');
-    for (const q of ['', `?key=${key(gone)}`, `?key=${'0'.repeat(64)}`, `?key=${key(join(home, 'secret'))}`])
-      assert.equal((await fetch(`http://${base}/creation${q}`, { headers: auth })).status, 404, q);
-  } finally { unlinkSync(join(home, 'creations.json')); }
-});
-
-test('Main is shared across windows and only delegates to its own children', async () => {
-  const w = window({ op: 'hello', secret });
-  await new Promise(r => w.ws.on('message', r));
-  for (const harness of ['claude', 'codex']) w.ws.send(JSON.stringify({ op: 'new', harness, main: true, mode: 'ask' }));
-  for (let i = 0; i < 100 && w.got.filter(m => m.op === 'created').length < 2; i++) await new Promise(r => setTimeout(r, 20));
-  w.ws.send(JSON.stringify({ op: 'switch', thread: 'main', harness: 'codex' }));
-  for (let i = 0; i < 100 && !w.got.some(m => m.op === 'switched'); i++) await new Promise(r => setTimeout(r, 20));
-  w.ws.close();
-  assert.equal(w.got.find(m => m.op === 'switched')?.harness, 'codex');
-  assert.deepEqual(w.got.filter(m => m.op === 'created').map(m => m.thread), ['main', 'main']);
-  const meta = id => JSON.parse(readFileSync(join(home, 'threads', id, 'meta.json')));
-  assert.equal(meta('main').harness, 'codex');
-  const tool = async (name, args) => (await fetch(`http://${base}/main`, { method: 'POST', headers: auth,
-    body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: args } }) }).then(r => r.json())).result;
-  assert.equal((await tool('delegate', { thread: 'shown1', text: 'no' })).isError, true);
-  const { harnesses } = JSON.parse((await tool('threads')).content[0].text);
-  if (!harnesses.length) return;
-  const result = await tool('delegate', { harness: harnesses[0], text: 'check this' });
-  const child = /^thread (\w+)/.exec(result.content[0].text)[1];
-  assert.deepEqual([meta(child).parent, meta(child).mode], ['main', 'ask']);
-  assert.match((await tool('read', { thread: child })).content[0].text, /an agent: check this/);
-});
-
-test('Main\'s new children use the configured worker unless a harness is chosen', async () => {
-  const tool = async (name, args) => (await fetch(`http://${base}/main`, { method: 'POST', headers: auth,
-    body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: args } }) }).then(r => r.json())).result;
-  const { harnesses } = JSON.parse((await tool('threads')).content[0].text);
-  if (!harnesses.length) return;
-  const meta = id => JSON.parse(readFileSync(join(home, 'threads', id, 'meta.json')));
-  const worker = { harness: harnesses.at(-1), model: 'worker-model' };
-  writeFileSync(join(home, 'worker.json'), JSON.stringify(worker));
-  try {
-    const child = async args => /^thread (\w+)/.exec((await tool('delegate', { text: 'work', ...args })).content[0].text)[1];
-    const plain = meta(await child({}));
-    assert.deepEqual([plain.parent, plain.harness, plain.model], ['main', worker.harness, worker.model]);
-    const chosen = meta(await child({ harness: harnesses[0] }));
-    assert.equal(chosen.harness, harnesses[0]);
-    if (harnesses[0] !== worker.harness) assert.notEqual(chosen.model, worker.model);
-  } finally { unlinkSync(join(home, 'worker.json')); }
-});
-
-test('Inbox requires pairing and only returns unread headers from the summary command', async () => {
-  const url = `http://${base}/inbox`;
-  assert.equal((await fetch(url)).status, 401);
-  assert.equal(await fetch(url, { headers: auth }).then(r => r.json()), null);
-  const bin = join(home, '.local', 'bin');
-  mkdirSync(bin, { recursive: true });
-  const header = { from: 'A', subject: 'Hello', date: 1234 };
-  const summary = JSON.stringify({ unread: 1, latest: [{ ...header, body: 'private' }] });
-  writeFileSync(join(bin, 'mail'), `#!/bin/sh\n[ "$1" = summary ] && echo '${summary}'\n`, { mode: 0o700 });
-  const config = { url: 'https://example.com/mail' };
-  writeFileSync(join(home, 'inbox.json'), JSON.stringify(config));
-  assert.deepEqual(await fetch(url, { headers: auth }).then(r => r.json()), { ...config, unread: 1, latest: [header] });
 });

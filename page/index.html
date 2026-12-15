@@ -35,27 +35,16 @@ try { if (window.imperfectShell?.edges) imperfectEdges(imperfectShell.edges()); 
     </header>
     <p id="offline" hidden></p>
     <div id="dash">
-      <nav id="front">
-        <button id="main-settings" aria-label="Main settings">Main</button>
-        <button class="link" id="creations">Creations</button>
-        <button class="link" id="browse-threads">Threads</button>
-        <button class="icon more" id="ideas" aria-label="Ask Main"></button>
-      </nav>
-      <button id="inbox" hidden>
-        <strong>Inbox</strong><span class="count" id="unread" hidden></span>
-        <span id="latest"></span><span aria-hidden="true">›</span>
-      </button>
-      <p id="focus" hidden></p>
       <section id="waiting" hidden>
         <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
         <div id="waiting-cards"></div>
       </section>
       <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
       <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
-      <section id="activity" hidden></section>
-      <section id="list" hidden>
+      <section id="list">
+        <h2 class="label">Threads</h2>
         <div id="threads"></div>
-        <p id="invite" hidden>No other threads yet.</p>
+        <p id="invite" hidden>Nothing here yet. Press plus and say what you want done.</p>
         <button class="link" id="show-away" hidden></button>
         <div id="away"></div>
       </section>

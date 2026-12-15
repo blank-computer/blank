@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { code, ensureThread, logPath, readMeta, root, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { code, ensureThread, logPath, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const WAIT_MS = Number(process.env.IMPERFECT_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
 
@@ -78,42 +78,9 @@ async function say(id, text) {
   return `thread ${id}\n\n${reply ?? `still working after ${WAIT_MS / 1000} seconds; read it later`}`;
 }
 
-export const mainTools = TOOLS.filter(t => ['threads', 'read', 'prompt'].includes(t.name)).map(t => {
-  if (t.name !== 'prompt') return t;
-  const { cwd, ...properties } = t.inputSchema.properties;
-  return { ...t, name: 'delegate', description: 'Give one task (implementation by default) to a new child thread, or continue your existing child on it by id. A new child uses the person\'s preferred worker if set, else your harness and model; pass harness or model only when the person asks for one. For long work, check read and threads until complete.',
-    inputSchema: { ...t.inputSchema, properties: { ...properties, model: str('model for a new child (pass harness too if it belongs to another harness)') } } };
-});
-
-// The person's preferred worker for new children: { harness, model } in worker.json, or null.
-function worker() {
-  let text;
-  try { text = readFileSync(join(root, 'worker.json'), 'utf8'); } catch { return null; }
-  try { const w = JSON.parse(text); if (w && typeof w.harness === 'string') return w; } catch {}
-  throw new Error('worker.json is not { "harness": "...", "model": "..." }; fix it or pass harness explicitly');
-}
-
-// Count starts too, while the child is coming up and has no busy flag yet.
-const starting = new Set();
-async function delegate(id, text, threads, create) {
-  const children = await threads();
-  const active = new Set([...starting, ...children.filter(t => t.parent === 'main' && t.busy).map(t => t.id)]);
-  if (active.has(id)) throw new Error('This child is working. Read its progress first.');
-  if (active.size >= 4) throw new Error('Four children are working. Wait for one to finish.');
-  starting.add(id);
-  try { create?.(); return await say(id, text); }
-  finally { starting.delete(id); }
-}
-
-async function call(name, a, { threads, harnesses, main }) {
-  if (main && name === 'delegate') {
-    if (!a.text?.trim()) throw new Error('Give the child a task');
-    if (a.thread && (!validId(a.thread) || readMeta(a.thread).parent !== 'main')) throw new Error('Only continue your own child threads');
-    if (a.thread) return delegate(a.thread, a.text, threads);
-    name = 'prompt';
-  }
+async function call(name, a, { threads, harnesses }) {
   if (name === 'threads') {
-    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, parent: t.parent, title: t.title, harness: t.harness, ...(t.model ? { model: t.model } : {}), cwd: t.cwd,
+    const list = (await threads()).filter(t => a.all || !t.archived).map(t => ({ id: t.id, title: t.title, harness: t.harness, ...(t.model ? { model: t.model } : {}), cwd: t.cwd,
       state: t.busy ? `working: ${t.doing?.text ?? ''}` : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle',
       waiting: t.asked.map(q => ({ id: q.id, question: q.question, options: q.options.map(o => o.label) })), last: t.last?.text ?? null, ...(t.archived ? { put_away: true } : {}) }));
     return JSON.stringify({ harnesses, threads: list }, (_, value) => typeof value === 'string' ? mask(value) : value);
@@ -124,18 +91,10 @@ async function call(name, a, { threads, harnesses, main }) {
     return new Promise((ok, fail) => execFile(process.execPath, [join(code, 'search.mjs'), ...words], { maxBuffer: 4e6 }, (e, out) => e ? fail(e) : ok(out || 'nothing found')));
   }
   if (name === 'prompt' && !a.thread) {
-    const parent = main && readMeta('main');
-    const pref = parent && !a.harness ? worker() : null; // an explicit harness overrides the preference
-    const harness = a.harness ?? pref?.harness ?? (parent && parent.harness || harnesses[0]);
-    // Never fall back to another provider when the preferred worker is missing.
-    if (!harnesses.includes(harness)) throw new Error(`${pref ? 'the preferred worker\'s harness' : 'no harness'} ${harness} is not available here; these are: ${harnesses.join(', ')}. Ask the person before using another.`);
+    const harness = a.harness ?? harnesses[0];
+    if (!harnesses.includes(harness)) throw new Error(`no harness ${harness} here; these are: ${harnesses.join(', ')}`);
     const id = randomUUID().slice(0, 8);
-    if (parent) return delegate(id, a.text, threads, () => {
-      mkdirSync(threadDir(id));
-      writeMeta(id, { parent: 'main', harness, cwd: parent.cwd, mode: parent.mode,
-        model: a.model || (pref ? pref.model : harness === parent.harness ? parent.model : null) || null, created: Date.now() });
-    });
-    mkdirSync(threadDir(id));
+    mkdirSync(threadDir(id), { recursive: true });
     writeMeta(id, { harness, cwd: a.cwd || process.env.HOME, mode: 'auto', created: Date.now() });
     return say(id, String(a.text));
   }
@@ -160,9 +119,9 @@ export async function rpc(msg, context) {
   if (method === 'initialize') return answer({ result: { protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
     serverInfo: { name: 'imperfect', version: '2' }, instructions: INSTRUCTIONS } });
   if (method === 'ping') return answer({ result: {} });
-  if (method === 'tools/list') return answer({ result: { tools: context.main ? mainTools : TOOLS } });
+  if (method === 'tools/list') return answer({ result: { tools: TOOLS } });
   if (method !== 'tools/call') return answer({ error: { code: -32601, message: `No method ${method}` } });
-  if (!(context.main ? mainTools : TOOLS).some(t => t.name === params.name)) return answer({ error: { code: -32602, message: `No tool ${params.name}` } });
+  if (!TOOLS.some(t => t.name === params.name)) return answer({ error: { code: -32602, message: `No tool ${params.name}` } });
   try { return answer({ result: { content: [{ type: 'text', text: await call(params.name, params.arguments ?? {}, context) }] } }); }
   catch (e) { return answer({ result: { content: [{ type: 'text', text: e.message }], isError: true } }); }
 }

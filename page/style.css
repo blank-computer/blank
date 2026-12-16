@@ -329,7 +329,7 @@ a { color: var(--accent-mark); }
   #panel { grid-column: 1 / -1; position: absolute; z-index: 30; inset: max(var(--gap), env(safe-area-inset-top)) var(--gap) max(var(--gap), env(safe-area-inset-bottom)) calc(var(--dock-w) + var(--gap)); margin: 0; }
 }
 
-/* An app (from Apps) has nothing of imperfect's around it (his word, 16 Dec: "native and chromeless"). On the phone it
+/* An app (from Apps) has nothing of blank's around it (his word, 16 Dec: "native and chromeless"). On the phone it
    fills the screen between the bars (#app keeps clear of them) and back closes it; on the desk Escape does, and its few
    buttons (picture in picture, full screen, close) come out of the panel's top edge only under the pointer. */
 #panel.chromeless :is(#panel-name, #panel-tab, #panel-down) { display: none; }

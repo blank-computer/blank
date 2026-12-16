@@ -1,6 +1,6 @@
-# imperfect for the desk
+# blank for the desk
 
-A window around imperfect's page and nothing more. Everything you see is the page; this app adds only what a page
+A window around blank's page and nothing more. Everything you see is the page; this app adds only what a page
 cannot do on its own: a real web view for the floating panel's browser and web apps (signed in, kept between runs,
 apart from the page), the microphone, downloads, and outside links that open in your own browser.
 
@@ -14,18 +14,18 @@ Needs Node.js and npm. From this folder:
 Its own Electron is pinned in `package-lock.json` (npm may skip Electron's download step: then run
 `node node_modules/electron/install.js`).
 
-On the computer that runs imperfect's server it opens the page by itself: it reads the secret from
-`~/.imperfect/v2/secret` (or `$IMPERFECT_HOME/secret`) and finds the server at `http://127.0.0.1:5070`
-(or `$IMPERFECT_V2_PORT`).
+On the computer that runs blank's server it opens the page by itself: it reads the secret from
+`~/.blank/secret` (or `$BLANK_HOME/secret`) and finds the server at `http://127.0.0.1:5070`
+(or `$BLANK_PORT`).
 
-## Pair it with imperfect on another computer
+## Pair it with blank on another computer
 
 Anywhere else it asks once for a pairing link: the page's address with the secret after a `#`, as in
 `https://your-computer.example:8443/#the-secret`. Paste it into the small window, or start it with the link:
 
     npm start -- --pair 'https://your-computer.example:8443/#the-secret'
 
-The link is kept in the app's own data folder (`~/.config/imperfect/desk/pairing`). Starting it again with
+The link is kept in the app's own data folder (`~/.config/blank/desk/pairing`). Starting it again with
 `--pair` while it runs hands the new link to the open window.
 
 ## What it does

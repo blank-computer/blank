@@ -24,7 +24,7 @@ function executable() {
 // The SDK is made for one Claude Code release (its manifest names it).
 export function pairing(version, sdk = JSON.parse(readFileSync(new URL('manifest.json', import.meta.resolve('@anthropic-ai/claude-agent-sdk')), 'utf8')).version) {
   return !version || version === sdk ? null
-    : `Claude Code ${version} is installed, but imperfect's Agent SDK is made for Claude Code ${sdk}; update the SDK (npm install @anthropic-ai/claude-agent-sdk) or Claude Code so they match.`;
+    : `Claude Code ${version} is installed, but blank's Agent SDK is made for Claude Code ${sdk}; update the SDK (npm install @anthropic-ai/claude-agent-sdk) or Claude Code so they match.`;
 }
 
 export async function detect() {
@@ -35,13 +35,13 @@ export async function detect() {
   return { installed: Boolean(version), version, notice, can: { steer: true, images: true, subagents: true, limits: true } };
 }
 
-// Signing in (Settings): Claude Code's own sign-in, started and shown; imperfect never reads a credential.
+// Signing in (Settings): Claude Code's own sign-in, started and shown; blank never reads a credential.
 export const install = 'curl -fsSL https://claude.ai/install.sh | bash';
 const plain = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ANTHROPIC_/.test(k)));
 const cli = args => new Promise(done => execFile(executable(), args, { env: plain(), timeout: 20_000 }, (e, out) => done(out)));
 export function signedIn(a) {
   return { signedIn: a?.loggedIn === true, plan: a?.loggedIn && a.subscriptionType ? cap(a.subscriptionType) : null,
-    ...(a?.loggedIn && a.authMethod !== 'claude.ai' ? { note: 'Not with a Claude subscription: imperfect will not use it.' } : {}) };
+    ...(a?.loggedIn && a.authMethod !== 'claude.ai' ? { note: 'Not with a Claude subscription: blank will not use it.' } : {}) };
 }
 export async function account() { return signedIn(JSON.parse(await cli(['auth', 'status', '--json']))); }
 export async function signOut() { await cli(['auth', 'logout']); }
@@ -64,12 +64,12 @@ export async function signIn({ query = sdkQuery } = {}) {
 
 // Claude Code says a background agent hit the usage limit only in words.
 const LIMITED = /(?:error type |api_error:)rate_limit\b/;
-// Claude Code's tools that do nothing in imperfect or only add noise.
+// Claude Code's tools that do nothing in blank or only add noise.
 const NOISE = ['Workflow', 'Skill', 'ReportFindings', 'ScheduleWakeup', 'ListAgents', 'PushNotification', 'DesignSync',
   'RemoteTrigger', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit',
   'SendToProject', 'SendToProjectContext'];
 // Built-in plugins load with every settings source off. agents-md would read
-// the instruction files imperfect already hands over (twice, then).
+// the instruction files blank already hands over (twice, then).
 const PLUGINS_OFF = Object.fromEntries(['agents-md', 'plugin-authoring', 'verbs', 'telemetry', 'privacy', 'tips', 'promos', 'mermaid', 'diff', 'easel', 'responsive-mode', 'title-mark', 'mods-guide']
   .map(name => [`cc-plugin-${name}@builtin`, false]));
 // Claude Code gives its reset times in seconds.
@@ -162,7 +162,7 @@ export function windowName(key) {
 const win = (name, used, resets) => typeof used === 'number' && Number.isFinite(used)
   ? { name, used: Math.round(Math.min(1, Math.max(0, used)) * 1e4) / 1e4, resets: ms(typeof resets === 'string' ? Date.parse(resets) || null : resets) } : null;
 // A usage event when the windows changed since they were last said (or after a polling interval so the timestamp stays fresh).
-const USAGE_POLL_MS = Number(process.env.IMPERFECT_USAGE_POLL_MS) || 10 * 60_000;
+const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
 function said(ctx, limits, plan) {
   if (!limits.length && !plan) return [];
   const key = JSON.stringify([limits, plan]), now = Date.now();
@@ -172,7 +172,7 @@ function said(ctx, limits, plan) {
 }
 
 // What Claude Code's /usage knows, through the Agent SDK's EXPERIMENTAL and
-// optional usage call (its own interface: it asks, imperfect never does).
+// optional usage call (its own interface: it asks, blank never does).
 // Percent 0-100. Its list of limits when it has one (per-model weeks scoped by
 // display name), else every field holding a utilization. The plan as it names it.
 export function claudeUsage(a) {
@@ -197,7 +197,7 @@ const toClaude = b => b.type === 'image'
   : { type: 'text', text: String(b.text ?? '') };
 
 export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, emit, loaded = () => {}, query = sdkQuery }) {
-  const record = process.env.IMPERFECT_RECORD ? f => appendFileSync(process.env.IMPERFECT_RECORD, JSON.stringify(f) + '\n') : () => {};
+  const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
   const ctx = { resumed: Boolean(resume), effort: effort || null };
   let sessionId = resume ?? null;
   let q = null, live = null, wake = null, turn = false, state = 'idle', usageTimer = null;
@@ -258,7 +258,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     if (msg.type === 'system' && msg.subtype === 'session_state_changed') state = msg.state;
     if (msg.type === 'result') turn = false;
     // Which kernel tools Claude Code loaded, from its first frame.
-    if (msg.type === 'system' && msg.subtype === 'init' && Array.isArray(msg.tools)) loaded(msg.tools.filter(n => n.startsWith('mcp__imperfect__')).map(n => n.slice(16)));
+    if (msg.type === 'system' && msg.subtype === 'init' && Array.isArray(msg.tools)) loaded(msg.tools.filter(n => n.startsWith('mcp__blank__')).map(n => n.slice(12)));
     for (const e of claudeEvents(msg, ctx)) emit(e);
     if (msg.type === 'result') usage(q);
   }
@@ -290,7 +290,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         // No claude.ai connectors; no memory of Claude Code's own: the record is the memory.
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
         // The kernel tools: always in view, and a call may take a day (Claude Code gives up after 60 s by default).
-        ...(mcp ? { mcpServers: { imperfect: { type: 'stdio', ...mcp, alwaysLoad: true, timeout: 24 * 3600_000 } } } : {}),
+        ...(mcp ? { mcpServers: { blank: { type: 'stdio', ...mcp, alwaysLoad: true, timeout: 24 * 3600_000 } } } : {}),
         permissionMode: permission(mode), allowDangerouslySkipPermissions: true,
         // Fast mode: on unless the thread says off. The SDK needs the opt-in per session.
         extraArgs: { 'fast-mode': fast === false ? 'off' : 'on' },

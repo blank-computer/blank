@@ -1,5 +1,5 @@
 // The claude adapter over a stand-in for Claude Code, for the thread test
-// (thread.mjs loads it through IMPERFECT_ADAPTER). It answers "heard: <the
+// (thread.mjs loads it through BLANK_ADAPTER). It answers "heard: <the
 // prompt>"; a prompt starting "limit" gets the recorded limit frames, their
 // reset a second from now; "work" gets a step, a sub-agent and a background job.
 // It loads only two of the three kernel tools, so the thread says so.
@@ -15,7 +15,7 @@ let opens = 0, staleAt = 0, broken = false;
 function query({ prompt }) {
   const gen = ++opens;
   async function* play() {
-    yield frame({ type: 'system', subtype: 'init', model: 'fake', cwd: '/tmp', claude_code_version: '2.1.335', tools: ['Bash', 'mcp__imperfect__show', 'mcp__imperfect__ask'] });
+    yield frame({ type: 'system', subtype: 'init', model: 'fake', cwd: '/tmp', claude_code_version: '2.1.335', tools: ['Bash', 'mcp__blank__show', 'mcp__blank__ask'] });
     for await (const m of prompt) {
       const text = m.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
       const images = m.message.content.filter(b => b.type === 'image' && b.source.data).length;

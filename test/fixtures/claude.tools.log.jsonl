@@ -1,12 +1,12 @@
-{"seq":1,"t":1796291266977,"type":"prompt","blocks":[{"type":"text","text":"Using your imperfect tools: show dot.png; notify with title \"Proof\" and body \"notify works\"; ask \"Pear or plum?\" with options Pear and Plum. Then reply with one word: done."}],"from":"cli"}
+{"seq":1,"t":1796291266977,"type":"prompt","blocks":[{"type":"text","text":"Using your blank tools: show dot.png; notify with title \"Proof\" and body \"notify works\"; ask \"Pear or plum?\" with options Pear and Plum. Then reply with one word: done."}],"from":"cli"}
 {"seq":2,"t":1796291267286,"type":"thread.started","harness":"claude","model":"claude-opus-5-5","cwd":"/tmp/v2-proof","session":"0a1b2c3d-0000-4000-8000-00000000006f","version":"2.1.335"}
-{"seq":3,"t":1796291268950,"type":"tool.started","id":"toolu_000000000000000000Fake71","name":"mcp__imperfect__show","title":"mcp__imperfect__show","input":{"path":"dot.png"}}
+{"seq":3,"t":1796291268950,"type":"tool.started","id":"toolu_000000000000000000Fake71","name":"mcp__blank__show","title":"mcp__blank__show","input":{"path":"dot.png"}}
 {"seq":4,"t":1796291268962,"type":"shown","path":"/tmp/v2-proof/dot.png","kind":"image","title":null}
 {"seq":5,"t":1796291268969,"type":"tool.ended","id":"toolu_000000000000000000Fake71","status":"ok","output":"shown"}
-{"seq":6,"t":1796291269446,"type":"tool.started","id":"toolu_000000000000000000Fake72","name":"mcp__imperfect__notify","title":"mcp__imperfect__notify","input":{"title":"Proof","body":"notify works"}}
+{"seq":6,"t":1796291269446,"type":"tool.started","id":"toolu_000000000000000000Fake72","name":"mcp__blank__notify","title":"mcp__blank__notify","input":{"title":"Proof","body":"notify works"}}
 {"seq":7,"t":1796291269448,"type":"notify","title":"Proof","body":"notify works"}
 {"seq":8,"t":1796291269452,"type":"tool.ended","id":"toolu_000000000000000000Fake72","status":"ok","output":"sent"}
-{"seq":9,"t":1796291269932,"type":"tool.started","id":"toolu_000000000000000000Fake73","name":"mcp__imperfect__ask","title":"mcp__imperfect__ask","input":{"question":"Pear or plum?","options":[{"label":"Pear"},{"label":"Plum"}]}}
+{"seq":9,"t":1796291269932,"type":"tool.started","id":"toolu_000000000000000000Fake73","name":"mcp__blank__ask","title":"mcp__blank__ask","input":{"question":"Pear or plum?","options":[{"label":"Pear"},{"label":"Plum"}]}}
 {"seq":10,"t":1796291269935,"type":"question.asked","id":"0a1b2c3d-0000-4000-8000-000000000070","questions":[{"question":"Pear or plum?","options":[{"label":"Pear"},{"label":"Plum"}]}],"by":"agent"}
 {"seq":11,"t":1796291269938,"type":"tool.ended","id":"toolu_000000000000000000Fake73","status":"ok","output":"asked; carry on, the answer will arrive as a message"}
 {"seq":12,"t":1796291270654,"type":"message","role":"assistant","text":"done"}
@@ -17,8 +17,8 @@
 {"seq":17,"t":1796291343631,"type":"message","role":"assistant","text":"Got it, you picked Pear. So all three tools work: show, notify and ask, and your answer came back."}
 {"seq":18,"t":1796291343647,"type":"usage","context":{"used":12521,"size":1000000}}
 {"seq":19,"t":1796291343647,"type":"turn.ended","reason":"done"}
-{"seq":20,"t":1796291424732,"type":"prompt","blocks":[{"type":"text","text":"In one short line: what colour is the picture, and what path were you given for the text file?"},{"type":"image","mimeType":"image/png","path":"/home/person/.imperfect/v2/threads/f1e20074/uploads/f1e20075-dot.png"},{"type":"text","text":"[uploaded: /home/person/.imperfect/v2/threads/f1e20074/uploads/f1e20076-note.txt]"}],"from":"cli","files":["/home/person/.imperfect/v2/threads/f1e20074/uploads/f1e20075-dot.png","/home/person/.imperfect/v2/threads/f1e20074/uploads/f1e20076-note.txt"]}
+{"seq":20,"t":1796291424732,"type":"prompt","blocks":[{"type":"text","text":"In one short line: what colour is the picture, and what path were you given for the text file?"},{"type":"image","mimeType":"image/png","path":"/home/person/.blank/threads/f1e20074/uploads/f1e20075-dot.png"},{"type":"text","text":"[uploaded: /home/person/.blank/threads/f1e20074/uploads/f1e20076-note.txt]"}],"from":"cli","files":["/home/person/.blank/threads/f1e20074/uploads/f1e20075-dot.png","/home/person/.blank/threads/f1e20074/uploads/f1e20076-note.txt"]}
 {"seq":21,"t":1796291425057,"type":"thread.started","harness":"claude","model":"claude-opus-5-5","cwd":"/tmp/v2-proof","session":"0a1b2c3d-0000-4000-8000-00000000006f","version":"2.1.335","resumed":true}
-{"seq":22,"t":1796291426529,"type":"message","role":"assistant","text":"The picture is solid red, and the text file's path is /home/person/.imperfect/v2/threads/f1e20074/uploads/f1e20076-note.txt"}
+{"seq":22,"t":1796291426529,"type":"message","role":"assistant","text":"The picture is solid red, and the text file's path is /home/person/.blank/threads/f1e20074/uploads/f1e20076-note.txt"}
 {"seq":23,"t":1796291426549,"type":"usage","context":{"used":12708,"size":1000000}}
 {"seq":24,"t":1796291426550,"type":"turn.ended","reason":"done"}

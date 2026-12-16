@@ -66,10 +66,10 @@ function fixture(port = 0) {
 
 let server;
 if (!['real', 'welcome', 'browse', 'typing', 'agent', 'apps'].includes(scenario)) {
-  process.env.IMPERFECT_HOME = tmp;
+  process.env.BLANK_HOME = tmp;
   if (scenario !== 'unreachable') server = await fixture();
   const port = server?.address().port ?? 5999;
-  process.env.IMPERFECT_V2_PORT = String(port);
+  process.env.BLANK_PORT = String(port);
   if (scenario !== 'pair') writeFileSync(join(tmp, 'secret'), SECRET);
 }
 // A size kept from before, to see it come back.
@@ -88,7 +88,7 @@ try {
     const w = await until('the window', () => main()?.webContents.getURL().startsWith('http') && main());
     w.setContentSize(1280, 800);
     await settled(w.webContents); await wait(3000);
-    check(await w.webContents.executeJavaScript('JSON.stringify(window.imperfectShell)') === '{"kind":"electron"}', 'the page sees imperfectShell {kind: electron}');
+    check(await w.webContents.executeJavaScript('JSON.stringify(window.blankShell)') === '{"kind":"electron"}', 'the page sees blankShell {kind: electron}');
     await shot(w, 'page.png');
     // The page's own browser in the floating panel, if this page makes the <webview> yet.
     await w.webContents.executeJavaScript('document.getElementById("browser")?.click()'); await wait(2000);
@@ -96,7 +96,7 @@ try {
     const g = await until('the page\'s web view', guest, 10000).catch(() => null);
     if (g) {
       await settled(g); await wait(2500);
-      check(g.session === session.fromPartition('persist:imperfect'), `the page made a <webview> (${g.getURL()}), in persist:imperfect`);
+      check(g.session === session.fromPartition('persist:blank'), `the page made a <webview> (${g.getURL()}), in persist:blank`);
       await shot(w, 'page-browser.png');
     } else console.log('the page made no <webview> yet');
   }
@@ -109,9 +109,9 @@ try {
     const used = () => w.webContents.executeJavaScript('dispatchEvent(new PointerEvent("pointerdown")); true');
     await used();
     if (scenario === 'agent') { console.log('connected: waiting for an agent'); await wait(130000); throw new Error('done waiting'); }
-    const secret = readFileSync(join(process.env.IMPERFECT_HOME ?? join(process.env.HOME, '.imperfect/v2'), 'secret'), 'utf8').trim();
+    const secret = readFileSync(join(process.env.BLANK_HOME ?? join(process.env.HOME, '.blank'), 'secret'), 'utf8').trim();
     const browse = async (action, picture) => {
-      const asked = fetch(`http://127.0.0.1:${process.env.IMPERFECT_V2_PORT ?? 5070}/browse`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(action) }).then(r => r.json());
+      const asked = fetch(`http://127.0.0.1:${process.env.BLANK_PORT ?? 5070}/browse`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(action) }).then(r => r.json());
       if (picture) { // while the request is still being carried out, once its page has loaded: the quiet line shows
         await until('the page under the quiet line', async () => !guest()?.isLoading() && guest()?.getURL().includes(picture.at) &&
           await w.webContents.executeJavaScript('!document.getElementById("panel-agent").hidden'), 15000).catch(e => console.log(e.message));
@@ -186,14 +186,14 @@ try {
     check(/example\.com/.test(r.result), `back: ${r.result}`);
     r = await browse({ action: 'open', url: 'https://html.duckduckgo.com/html/' });
     const field = ref(r.result, /(text|search) field/);
-    r = await browse({ action: 'type', ref: field, text: 'imperfect computer', submit: true }, { at: 'duckduckgo', name: 'browse-search.png' });
-    check(/imperfect computer at DuckDuckGo/.test(r.result), `type [${field}] with submit: searched (${r.result})`);
+    r = await browse({ action: 'type', ref: field, text: 'blank computer', submit: true }, { at: 'duckduckgo', name: 'browse-search.png' });
+    check(/blank computer at DuckDuckGo/.test(r.result), `type [${field}] with submit: searched (${r.result})`);
     r = await browse({ action: 'look' });
-    check(/imperfect/i.test(r.result) && r.result.length > 500, 'look: the results page, read');
+    check(/blank/i.test(r.result) && r.result.length > 500, 'look: the results page, read');
     r = await browse({ action: 'back' });
-    check(/duckduckgo/.test(r.result) && !/imperfect computer/.test(r.result), `back: ${r.result}`);
+    check(/duckduckgo/.test(r.result) && !/blank computer/.test(r.result), `back: ${r.result}`);
     // upload: two pictures' worth of bytes into a field hidden behind its button, no picker; named for the desk.
-    const pick = await fixture(), files = mkdtempSync(join(process.env.HOME, '.cache', 'imperfect-upload-'));
+    const pick = await fixture(), files = mkdtempSync(join(process.env.HOME, '.cache', 'blank-upload-'));
     const made = ['one.png', 'two.png'].map((name, i) => { const b = Buffer.alloc(1_500_000 + i, 0); for (let n = 0; n < b.length; n++) b[n] = (n * 7 + i) & 255; writeFileSync(join(files, name), b); return `${name} ${b.length} image/png ${b.reduce((s, x) => (s + x) % 65536, 0)}`; });
     r = await browse({ action: 'open', url: `http://127.0.0.1:${pick.address().port}/pick`, window: 'desk' });
     const button = ref(r.result, /button "Select from computer"/);
@@ -211,8 +211,8 @@ try {
     w.setContentSize(1280, 800);
     const g = await until('the web view', guest);
     await settled(g); await wait(1500);
-    check(g.session === session.fromPartition('persist:imperfect'), 'partition enforced: the tag asked for persist:other, the guest is in persist:imperfect');
-    check(await g.executeJavaScript('typeof require + typeof process + typeof imperfectShell') === 'undefinedundefinedundefined', 'no node, no preload, no seam inside the web view');
+    check(g.session === session.fromPartition('persist:blank'), 'partition enforced: the tag asked for persist:other, the guest is in persist:blank');
+    check(await g.executeJavaScript('typeof require + typeof process + typeof blankShell') === 'undefinedundefinedundefined', 'no node, no preload, no seam inside the web view');
     if (scenario === 'web') {
       await shot(w, 'webview.png');
       await g.loadURL(`${origin}/echo`);
@@ -282,7 +282,7 @@ try {
       console.log('google says:', (await g.executeJavaScript('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 400));
       // A made-up address, only to reach the step where Google judges the browser.
       await g.executeJavaScript('(() => { const i = document.querySelector("#identifierId, input[type=email]"); i.focus(); return true; })()', true);
-      g.insertText('imperfect.desk.check.000@gmail.com');
+      g.insertText('blank.desk.check.000@gmail.com');
       await g.executeJavaScript('(() => { const n = [...document.querySelectorAll("button")].find(b => /next/i.test(b.innerText)); n?.click(); return !!n; })()', true);
       await wait(6000);
       await shot(w, 'google-next.png');
@@ -300,13 +300,13 @@ try {
     const signIn = async (c, name) => {
       await c.loadURL('https://accounts.google.com/signin'); await settled(c); await wait(2500);
       await c.executeJavaScript('document.querySelector("#identifierId, input[type=email]").focus(); true', true);
-      c.insertText('imperfect.desk.check.000@gmail.com');
+      c.insertText('blank.desk.check.000@gmail.com');
       await c.executeJavaScript('[...document.querySelectorAll("button")].find(b => /next/i.test(b.innerText))?.click(); true', true);
       await wait(6000);
       await shot(w, name);
       console.log(`${name}:`, (await c.executeJavaScript('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 220));
     };
-    for (const [name, prefs] of [['google-view-desk.png', { partition: 'persist:imperfect' }], ['google-view-v1.png', { session: fresh }]]) {
+    for (const [name, prefs] of [['google-view-desk.png', { partition: 'persist:blank' }], ['google-view-v1.png', { session: fresh }]]) {
       const v = new WebContentsView({ webPreferences: { ...prefs, sandbox: true, contextIsolation: true } });
       w.contentView.addChildView(v); v.setBounds({ x: 504, y: 16, width: 760, height: 768 });
       await signIn(v.webContents, name);
@@ -316,13 +316,13 @@ try {
     g.setUserAgent(fresh.getUserAgent());
     await signIn(g, 'google-webview-v1ua.png');
     // (d) the <webview> with Electron's user agent but no app name in it.
-    g.setUserAgent(fresh.getUserAgent().replace(/ imperfect\/\S+/, ''));
+    g.setUserAgent(fresh.getUserAgent().replace(/ blank\/\S+/, ''));
     console.log('without the app name:', g.getUserAgent());
     await signIn(g, 'google-webview-electron.png');
   }
 
   if (scenario === 'welcome') {
-    // A server (a trial one, by IMPERFECT_V2_PORT and IMPERFECT_HOME) whose harnesses are none signed in: the first screen.
+    // A server (a trial one, by BLANK_PORT and BLANK_HOME) whose harnesses are none signed in: the first screen.
     const w = await until('the window', () => main()?.webContents.getURL().startsWith('http') && main());
     w.setContentSize(1280, 800);
     await settled(w.webContents);

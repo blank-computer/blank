@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 
-const home = mkdtempSync(join(tmpdir(), 'imperfect-server-'));
+const home = mkdtempSync(join(tmpdir(), 'blank-server-'));
 const code = new URL('..', import.meta.url).pathname;
 let server, base, secret;
 const auth = { authorization: '' };
@@ -42,8 +42,8 @@ before(async () => {
   // A thread whose summary says busy, with no process: interrupted.
   mkdirSync(join(home, 'threads', 'gone1'), { recursive: true });
   writeFileSync(join(home, 'threads', 'gone1', 'meta.json'), JSON.stringify({ harness: 'codex', cwd: dir, created: 0, busy: true, doing: { text: 'x' } }));
-  server = spawn(process.execPath, [join(code, 'server.mjs')], { env: { ...process.env, HOME: home, IMPERFECT_HOME: home, IMPERFECT_V2_PORT: '0', IMPERFECT_MODELS: join(home, 'no-models'),
-    IMPERFECT_ADAPTER: join(code, 'tools/fake-claude.mjs'), IMPERFECT_LAUNCHER: '', IMPERFECT_IDLE_MS: '1000', IMPERFECT_BROWSE_MS: '1500' } });
+  server = spawn(process.execPath, [join(code, 'server.mjs')], { env: { ...process.env, HOME: home, BLANK_HOME: home, BLANK_PORT: '0', BLANK_MODELS: join(home, 'no-models'),
+    BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000', BLANK_BROWSE_MS: '1500' } });
   const line = await new Promise(resolve => server.stdout.once('data', d => resolve(String(d))));
   base = /http:\/\/(127\.0\.0\.1:\d+)/.exec(line)[1];
   assert.match(line, /voice off/);
@@ -89,7 +89,7 @@ test('a shown file, whole and in a range; nothing that was not shown', async () 
   assert.equal(part.status, 206);
   assert.equal(part.headers.get('content-range'), 'bytes 4-7/16');
   assert.equal(await part.text(), '4567');
-  assert.equal((await fetch(`http://${base}/file?thread=shown1&seq=2`, { headers: { cookie: `imperfect=${secret}`, range: 'bytes=-3' } }).then(r => r.text())), 'def');
+  assert.equal((await fetch(`http://${base}/file?thread=shown1&seq=2`, { headers: { cookie: `blank=${secret}`, range: 'bytes=-3' } }).then(r => r.text())), 'def');
   assert.equal((await fetch(`http://${base}/file?thread=shown1&seq=1`, { headers: auth })).status, 404);
   assert.equal((await fetch(`http://${base}/file?thread=shown1&upload=../meta.json`, { headers: auth })).status, 404);
   // A shown file whose original path moved or disappeared still serves from its kept copy under its original name.
@@ -189,7 +189,7 @@ test('the agent\'s browser: to the device named, else local PC desk, else remote
   const tab = await shellWindow(false, 'tab');
   const none = await browse({ action: 'look' });
   assert.equal(none.status, 503);
-  assert.match(none.error, /No imperfect window with a browser is open/);
+  assert.match(none.error, /No blank window with a browser is open/);
   const desk = await shellWindow('desk', 'desk', { local: true }), phone = await shellWindow('phone', 'phone', { local: false });
   assert.equal((await browse({ action: 'look' })).result, 'desk did look', 'defaults to PC desk even when phone opened later');
   await phone.used();
@@ -272,15 +272,15 @@ test('the phone app\'s update: 404 until published, then its version and the APK
   assert.equal(await fetch(`http://${base}/app/android.apk`, { headers: auth }).then(r => r.text()), 'not really an apk');
 });
 
-test('imperfect\'s own MCP (outside.mjs): only with the secret in the header; threads, read, prompt with its reply, search', async () => {
+test('blank\'s own MCP (outside.mjs): only with the secret in the header; threads, read, prompt with its reply, search', async () => {
   const mcp = (msg, headers = auth) => fetch(`http://${base}/mcp`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', ...msg }) });
   const tool = async (name, args) => (await mcp({ id: 9, method: 'tools/call', params: { name, arguments: args } }).then(r => r.json())).result;
   assert.equal((await mcp({ id: 1, method: 'tools/list' }, {})).status, 401);
   assert.equal((await mcp({ id: 1, method: 'tools/list' }, { authorization: 'Bearer wrong' })).status, 401);
-  assert.equal((await mcp({ id: 1, method: 'tools/list' }, { cookie: `imperfect=${secret}` })).status, 401, 'the page\'s cookie is not enough');
+  assert.equal((await mcp({ id: 1, method: 'tools/list' }, { cookie: `blank=${secret}` })).status, 401, 'the page\'s cookie is not enough');
   assert.equal((await fetch(`http://${base}/mcp`, { headers: auth })).status, 405);
   const init = await mcp({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }).then(r => r.json());
-  assert.match(init.result.instructions, /imperfect/);
+  assert.match(init.result.instructions, /blank/);
   assert.equal((await mcp({ method: 'notifications/initialized' })).status, 202);
   const { tools } = (await mcp({ id: 2, method: 'tools/list' }).then(r => r.json())).result;
   assert.deepEqual(tools.map(t => t.name), ['threads', 'read', 'prompt', 'answer', 'search']);
@@ -393,7 +393,7 @@ test('an update that changed a core page file they have their own version of: li
   assert.deepEqual(await notices(), []);
   writeFileSync(join(home, 'page-updates'), 'aaa111 bbb222 page/style.css\nbbb222 ccc333 page/style.css\naaa111 bbb222 page/gone.js\nnot a line\n');
   assert.deepEqual((await notices()).map(n => /your own version of (.*?)\. Yours/.exec(n)[1]), ['page/style.css']); // gone.js is no longer theirs: nothing to merge
-  const prompt = execFileSync(process.execPath, ['-e', 'import("./harness/instructions.mjs").then(m => console.log(m.openingPrompt()))'], { cwd: code, env: { ...process.env, IMPERFECT_HOME: home }, encoding: 'utf8' });
+  const prompt = execFileSync(process.execPath, ['-e', 'import("./harness/instructions.mjs").then(m => console.log(m.openingPrompt()))'], { cwd: code, env: { ...process.env, BLANK_HOME: home }, encoding: 'utf8' });
   assert.ok(prompt.includes(`diff aaa111 ccc333 -- page/style.css`), prompt);
   assert.ok(prompt.includes(join(home, 'page', 'style.css')) && prompt.includes(`${join(home, 'page')}/<path>`));
   assert.doesNotMatch(prompt, /gone\.js/);

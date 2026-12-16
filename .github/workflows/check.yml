@@ -14,6 +14,6 @@ jobs:
       - run: npm ci && npm test
       - name: install.sh, from this commit
         # install.sh follows a branch by name: this commit is given one, whichever branch or pull request it came from.
-        run: git branch -f this-commit HEAD && IMPERFECT_BRANCH=this-commit IMPERFECT_REPO="$GITHUB_WORKSPACE" IMPERFECT_DIR="$RUNNER_TEMP/imperfect" sh install.sh
+        run: git branch -f this-commit HEAD && BLANK_BRANCH=this-commit BLANK_REPO="$GITHUB_WORKSPACE" BLANK_DIR="$RUNNER_TEMP/blank" sh install.sh
       - name: the page answers
         run: curl -fs http://127.0.0.1:5070/ | grep -q '<html'

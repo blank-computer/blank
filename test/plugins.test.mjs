@@ -1,4 +1,4 @@
-// Plugins ($IMPERFECT_HOME/plugins): the example one whole (a route, a tool through the stdio MCP server, a prompt, an
+// Plugins ($BLANK_HOME/plugins): the example one whole (a route, a tool through the stdio MCP server, a prompt, an
 // event, a page file), and broken ones that are said and left out while the server and its threads carry on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test';
 
 // The data folder is reached through a symlink, as a Mac's temporary folder is and many a home folder: a plugin must
 // reload whole there too.
-const real = mkdtempSync(join(tmpdir(), 'imperfect-plugins-')), home = real + '-link';
+const real = mkdtempSync(join(tmpdir(), 'blank-plugins-')), home = real + '-link';
 symlinkSync(real, home);
 const code = new URL('..', import.meta.url).pathname;
 let server, base, auth, env;
@@ -26,13 +26,13 @@ before(async () => {
   writeFileSync(join(home, 'plugins', 'broken', 'page', 'broken.txt'), 'not served');
   writeFileSync(join(home, 'plugins', 'sloppy', 'page', 'style.css'), 'body { color: plum }');
   mkdirSync(join(home, 'plugins', 'empty'));        // no plugin.mjs: not a plugin
-  env = { ...process.env, HOME: home, IMPERFECT_HOME: home, IMPERFECT_V2_PORT: '0', IMPERFECT_MODELS: join(home, 'no-models'),
-    IMPERFECT_ADAPTER: join(code, 'tools/fake-claude.mjs'), IMPERFECT_LAUNCHER: '', IMPERFECT_IDLE_MS: '1000' };
+  env = { ...process.env, HOME: home, BLANK_HOME: home, BLANK_PORT: '0', BLANK_MODELS: join(home, 'no-models'),
+    BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000' };
   server = spawn(process.execPath, [join(code, 'server.mjs')], { env });
   server.stderr.on('data', d => { server.said = (server.said ?? '') + d; });
   const line = await new Promise(resolve => server.stdout.once('data', d => resolve(String(d))));
   base = /http:\/\/(127\.0\.0\.1:\d+)/.exec(line)[1];
-  env.IMPERFECT_V2_PORT = base.split(':')[1];
+  env.BLANK_PORT = base.split(':')[1];
   auth = { authorization: `Bearer ${readFileSync(join(home, 'secret'), 'utf8').trim()}` };
 });
 after(() => server?.kill());
@@ -106,8 +106,8 @@ test('a plugin\'s life: started where it runs, reloaded whole without a restart,
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'answer.mjs'), `export default ${JSON.stringify(answer)};`);
     writeFileSync(join(dir, 'plugin.mjs'), `import { appendFileSync } from 'node:fs';\nimport answer from './answer.mjs';\n${extra}
-      export default imperfect => { const say = (what, { where, reason }) => appendFileSync(imperfect.home + '/life.log', what + ' ' + where + ' ' + reason + ' ' + answer + '\\n');
-        return { start: a => say('start', a), stop: a => say('stop', a), routes: { 'GET /life': () => answer }, prompt: t => t.meta.cwd === imperfect.home ? 'life is ' + answer : null }; };`);
+      export default blank => { const say = (what, { where, reason }) => appendFileSync(blank.home + '/life.log', what + ' ' + where + ' ' + reason + ' ' + answer + '\\n');
+        return { start: a => say('start', a), stop: a => say('stop', a), routes: { 'GET /life': () => answer }, prompt: t => t.meta.cwd === blank.home ? 'life is ' + answer : null }; };`);
   };
   write('one');
   assert.equal((await fetch(`http://${base}/plugins`)).status, 401);
@@ -152,7 +152,7 @@ test('a plugin\'s life: started where it runs, reloaded whole without a restart,
 });
 
 test('sharing: install fetches a plugin from a folder or a git address and leaves it disabled until it is enabled', async () => {
-  const from = join(home, 'shared', 'imperfect-plugin-greet');
+  const from = join(home, 'shared', 'blank-plugin-greet');
   mkdirSync(join(from, 'node_modules', 'x'), { recursive: true });
   writeFileSync(join(from, 'plugin.mjs'), `export default { routes: { 'GET /greet': () => 'hi' } }`);
   const first = await cli('install', from);

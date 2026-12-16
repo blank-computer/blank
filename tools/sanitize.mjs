@@ -1,4 +1,4 @@
-// Turns a raw recording (IMPERFECT_RECORD_DIR) into a fixture fit to commit:
+// Turns a raw recording (BLANK_RECORD_DIR) into a fixture fit to commit:
 // no instructions, no account details, no sockets, no noise frames.
 //   node tools/sanitize.mjs <raw.jsonl> <fixture.jsonl>
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ for (const line of readFileSync(from, 'utf8').split('\n').filter(Boolean)) {
   const msg = rec.in ?? rec.out ?? rec;
   if (rec.in && DROP.test(msg.method ?? '')) continue;
   if (msg.params?.developerInstructions) msg.params.developerInstructions = '(opening prompt)';
-  // ACP: its list of the person's commands and skills, this computer's names, and where imperfect lives.
+  // ACP: its list of the person's commands and skills, this computer's names, and where blank lives.
   if (['available_commands_update', 'session_info_update'].includes(msg.params?.update?.sessionUpdate)) continue;
   if (msg.params?._meta?.rules) msg.params._meta.rules = '(opening prompt)';
   if (msg.params?.mcpServers) msg.params.mcpServers = msg.params.mcpServers.map(s => ({ name: s.name }));

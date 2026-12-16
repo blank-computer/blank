@@ -42,9 +42,9 @@ try { await bind(); } catch (e) {
 chmodSync(sockPath(id), 0o600);
 
 // Each thread records its harness's raw stream to a file of its own (fixtures).
-if (process.env.IMPERFECT_RECORD_DIR) process.env.IMPERFECT_RECORD = `${process.env.IMPERFECT_RECORD_DIR}/${id}.jsonl`;
-const IDLE_MS = Number(process.env.IMPERFECT_IDLE_MS) || 10 * 60_000;
-const LIMIT_MARGIN_MS = Number(process.env.IMPERFECT_LIMIT_MARGIN_MS) || 30_000;
+if (process.env.BLANK_RECORD_DIR) process.env.BLANK_RECORD = `${process.env.BLANK_RECORD_DIR}/${id}.jsonl`;
+const IDLE_MS = Number(process.env.BLANK_IDLE_MS) || 10 * 60_000;
+const LIMIT_MARGIN_MS = Number(process.env.BLANK_LIMIT_MARGIN_MS) || 30_000;
 const meta = readMeta(id);
 // What a plugin is handed: this thread, its summary (kept when it calls save), nothing else.
 const self = { id, meta, save: () => writeMeta(id, meta) };
@@ -52,12 +52,12 @@ await loadPlugins('thread');
 // Asked to load them again (the server's POST /plugins) or recycle after a code update: now if idle, else after this turn.
 const startedVersion = codeVersion();
 let reloadPlugins = false, recycle = false;
-// A harness imperfect no longer has (Grok Build, removed 15 Dec 2026): its thread still opens and reads as history; a new
-// message says so, and Switch agent carries the thread on with another.
+// A thread whose harness is not one of these still opens and reads as history; a new message says so, and Switch
+// agent carries the thread on with another.
 const HARNESSES = ['claude', 'codex', 'antigravity'];
-const retired = harness => ({ open: ({ emit }) => ({ busy: () => false, interrupt() {}, respond() {}, set() {}, close() {},
-  prompt() { queueMicrotask(() => emit({ type: 'turn.ended', reason: 'error', error: `${harness === 'grok' ? 'Grok Build' : harness} is no longer part of imperfect. Use ⋯ → Switch agent to carry this thread on with another agent.` })); } }) });
-const loadAdapter = async harness => HARNESSES.includes(harness) ? import(process.env.IMPERFECT_ADAPTER || `./harness/${harness}.mjs`) : retired(harness);
+const absent = harness => ({ open: ({ emit }) => ({ busy: () => false, interrupt() {}, respond() {}, set() {}, close() {},
+  prompt() { queueMicrotask(() => emit({ type: 'turn.ended', reason: 'error', error: `${harness} is not a harness blank has. Use ⋯ → Switch agent to carry this thread on with another agent.` })); } }) });
+const loadAdapter = async harness => HARNESSES.includes(harness) ? import(process.env.BLANK_ADAPTER || `./harness/${harness}.mjs`) : absent(harness);
 let adapter = await loadAdapter(meta.harness);
 
 // The log: one event a line, seq = its line number. A read that fails throws: the
@@ -75,7 +75,7 @@ let log, fd;
 // A log it cannot read is left exactly as it is, and the thread says so instead of starting.
 try { log = readLog(); fd = openSync(logPath(id), 'a+'); } catch (e) {
   const error = `Could not read this thread's log (${e.code ?? e.message}); it was left untouched.`;
-  console.error(`imperfect thread ${id}: ${error}`);
+  console.error(`blank thread ${id}: ${error}`);
   meta.blocked = { kind: 'failed', error };
   writeMeta(id, meta);
   process.exit(1);
@@ -242,12 +242,12 @@ function openSession() {
       }
       emit(event);
     },
-    mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { IMPERFECT_HOME: root, IMPERFECT_V2_PORT: process.env.IMPERFECT_V2_PORT || '5070' } },
+    mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { BLANK_HOME: root, BLANK_PORT: process.env.BLANK_PORT || '5070' } },
     // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;
       const missing = ['show', 'ask', 'notify', 'browser', 'title', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
-      if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load imperfect's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
+      if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load blank's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
     },
   });
   return own;

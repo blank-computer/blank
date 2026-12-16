@@ -11,10 +11,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
 
-const home = process.env.IMPERFECT_HOME = mkdtempSync(join(tmpdir(), 'imperfect-thread-'));
+const home = process.env.BLANK_HOME = mkdtempSync(join(tmpdir(), 'blank-thread-'));
 const { alive, readMeta, sockPath, threadDir, writeMeta } = await import('../home.mjs');
 const code = new URL('..', import.meta.url).pathname;
-const env = { ...process.env, IMPERFECT_HOME: home, IMPERFECT_ADAPTER: join(code, 'tools/fake-claude.mjs'), IMPERFECT_LIMIT_MARGIN_MS: '50' };
+const env = { ...process.env, BLANK_HOME: home, BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LIMIT_MARGIN_MS: '50' };
 const cwd = join(home, 'work');
 mkdirSync(cwd);
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -70,7 +70,7 @@ test('a prompt, its title and its last message', async () => {
 });
 
 test('the thread says when the harness did not load all kernel tools', async () => {
-  assert.match((await event('notice', e => /kernel|imperfect's/.test(e.text))).text, /imperfect's notify, browser, title tools/);
+  assert.match((await event('notice', e => /kernel|blank's/.test(e.text))).text, /blank's notify, browser, title tools/);
 });
 
 test('the working line: what it is doing, since his prompt, its agents and jobs; then nothing', async () => {
@@ -183,7 +183,7 @@ test('read: log lines from..to in one answer, or the last ones', async () => {
 
 // What a harness does: starts the MCP server and speaks JSON-RPC to it.
 function mcp(more = {}) {
-  const child = spawn(process.execPath, [join(code, 'tools/mcp.mjs'), id], { env: { PATH: process.env.PATH, IMPERFECT_HOME: home, ...more } });
+  const child = spawn(process.execPath, [join(code, 'tools/mcp.mjs'), id], { env: { PATH: process.env.PATH, BLANK_HOME: home, ...more } });
   processes.push(child);
   const replies = new Map();
   createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); replies.set(m.id, m); check(); });
@@ -193,7 +193,7 @@ function mcp(more = {}) {
 
 test('the kernel tools through the stdio MCP server', async () => {
   const call = mcp();
-  assert.equal((await call('initialize', { protocolVersion: '2025-06-18' })).result.serverInfo.name, 'imperfect');
+  assert.equal((await call('initialize', { protocolVersion: '2025-06-18' })).result.serverInfo.name, 'blank');
   assert.deepEqual((await call('tools/list')).result.tools.map(t => t.name), ['show', 'ask', 'notify', 'browser', 'title']);
   assert.equal((await call('tools/call', { name: 'title', arguments: {} })).result.content[0].text, 'tools first, please');
   assert.equal((await call('tools/call', { name: 'title', arguments: { title: 'Shift phone reel' } })).result.content[0].text, 'titled: Shift phone reel');
@@ -235,7 +235,7 @@ test('the browser through the MCP server: see answers with the picture as an ima
     res.end(JSON.stringify({ result: { text: 'What the browser shows. Now at x.', image: PNG.toString('base64') } }));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const call = mcp({ IMPERFECT_V2_PORT: String(server.address().port) });
+  const call = mcp({ BLANK_PORT: String(server.address().port) });
   const seen = await call('tools/call', { name: 'browser', arguments: { action: 'see', ref: 4 } });
   server.close();
   assert.deepEqual(asked, [{ auth: 'Bearer test-secret', path: '/browse', action: { action: 'see', ref: 4 } }]);
@@ -346,15 +346,15 @@ test('a fresh start carries nothing earlier, now or in a later handoff, and wait
   s.destroy();
 });
 
-test('a thread from a removed harness (Grok Build) still reads; a message says so, and Switch agent carries it on', async () => {
-  const target = 'oldgrok';
+test('a thread whose harness blank does not have still reads; a message says so, and Switch agent carries it on', async () => {
+  const target = 'otherharness';
   mkdirSync(threadDir(target));
   writeFileSync(join(threadDir(target), 'log.jsonl'), [
     { seq: 1, t: 1, type: 'prompt', blocks: [{ type: 'text', text: 'plan a hike' }], from: 'page' },
     { seq: 2, t: 2, type: 'message', role: 'assistant', text: 'the coastal loop' },
     { seq: 3, t: 3, type: 'turn.ended', reason: 'done' },
   ].map(e => JSON.stringify(e)).join('\n') + '\n');
-  writeMeta(target, { harness: 'grok', cwd, session: 'old-grok-session', created: Date.now() });
+  writeMeta(target, { harness: 'other', cwd, session: 'other-session', created: Date.now() });
   processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
   for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
   const s = connect(sockPath(target)), got = [];
@@ -363,8 +363,8 @@ test('a thread from a removed harness (Grok Build) still reads; a message says s
   post({ op: 'sub' });
   post({ op: 'prompt', text: 'and now?' });
   const ended = await until(() => got.find(e => e.type === 'turn.ended' && e.reason === 'error'));
-  assert.match(ended.error, /Grok Build is no longer part of imperfect.*Switch agent/);
-  post({ op: 'switch', harness: 'grok' });
+  assert.match(ended.error, /other is not a harness blank has.*Switch agent/);
+  post({ op: 'switch', harness: 'other' });
   await until(() => got.find(e => e.op === 'error' && /Unknown harness/.test(e.message)));
   post({ op: 'switch', harness: 'claude' });
   await until(() => got.find(e => e.op === 'switched'));

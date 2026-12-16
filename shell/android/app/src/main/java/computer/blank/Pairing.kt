@@ -1,4 +1,4 @@
-package computer.imperfect
+package computer.blank
 
 import android.content.Context
 import android.content.Intent
@@ -26,10 +26,10 @@ object Pairing {
     return Link(if (uri.path.isNullOrEmpty()) "$page/" else page, secret)
   }
 
-  /** `imperfect://pair?link=<url-encoded pairing link>`, from a tap anywhere. */
+  /** `blank://pair?link=<url-encoded pairing link>`, from a tap anywhere. */
   fun fromIntent(intent: Intent?): Link? {
     val data = intent?.data ?: return null
-    if (data.scheme != "imperfect" || data.host != "pair") return null
+    if (data.scheme != "blank" || data.host != "pair") return null
     return data.getQueryParameter("link")?.let(::parse)
   }
 

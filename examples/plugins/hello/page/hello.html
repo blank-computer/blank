@@ -6,5 +6,5 @@
 <p id="out">…</p>
 <script type="module">
 const r = await fetch('/hello?name=you', { headers: { authorization: `Bearer ${localStorage.secret ?? ''}` } });
-out.textContent = r.ok ? JSON.stringify(await r.json()) : 'Pair this browser with imperfect first.';
+out.textContent = r.ok ? JSON.stringify(await r.json()) : 'Pair this browser with blank first.';
 </script>

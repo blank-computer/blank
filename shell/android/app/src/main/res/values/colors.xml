@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- imperfect's one look (his word, 4 Dec): the page's grey ground, ink and pink, for the bars, the moment before
-       the page loads and the pairing screen; the launcher icon is a plain white tile. -->
+  <!-- blank's one look: the page's grey ground, ink and blue, for the bars, the moment before the page loads and
+       the pairing screen; the launcher icon is the outline tile on its light ground. -->
   <color name="ground">#BFBDBD</color>
   <color name="ink">#121212</color>
   <color name="muted">#3D3B3B</color>
-  <color name="accent">#FB0248</color>
+  <color name="accent">#5A78FF</color>
   <color name="accent_ink">#000000</color>
-  <color name="icon_ground">#FFFFFF</color>
+  <color name="icon_ground">#D8DADC</color>
 </resources>

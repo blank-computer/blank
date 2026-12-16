@@ -1,5 +1,5 @@
 // Google Antigravity through its own CLI's ACP server, `agy acp`, unmodified. Google's terms allow exactly this
-// (a third-party UI over the Agent Client Protocol); imperfect never touches its sign-in or its tokens.
+// (a third-party UI over the Agent Client Protocol); blank never touches its sign-in or its tokens.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ export async function detect() {
   return { installed: Boolean(version), version, can: { steer: false, images: true, subagents: false, limits: true } };
 }
 
-// Signing in (Settings): Antigravity's own sign-in, started and shown; imperfect never reads a credential.
+// Signing in (Settings): Antigravity's own sign-in, started and shown; blank never reads a credential.
 export const install = 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
 const cli = args => new Promise(done => execFile('agy', args, { timeout: 30_000 }, (e, out, err) => done(`${out ?? ''}${err ?? ''}`)));
 const planOf = a => [a?.tier, a?.plan, a?.subscription, a?.userTier].find(v => typeof v === 'string' && v) ?? a?.tier?.name ?? null;
@@ -94,10 +94,10 @@ export function signIn({ start = () => spawn('agy', ['acp', '--login'], { stdio:
   });
 }
 
-// Antigravity's own built-in tools overlap with imperfect's kernel; keep one mental model.
-const RECONCILE = 'In imperfect, prefer imperfect\'s `ask` and `show` tools over `ask_question`, artifacts, or `update_steps`, and write plain paths instead of `file://` links.';
+// Antigravity's own built-in tools overlap with blank's kernel; keep one mental model.
+const RECONCILE = 'In blank, prefer blank\'s `ask` and `show` tools over `ask_question`, artifacts, or `update_steps`, and write plain paths instead of `file://` links.';
 
-const USAGE_POLL_MS = Number(process.env.IMPERFECT_USAGE_POLL_MS) || 10 * 60_000;
+const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
 function pollUsage(ctx, emit, fetchUsage) {
   if (!fetchUsage) return;
   Promise.resolve().then(fetchUsage).then(out => {
@@ -113,7 +113,7 @@ function pollUsage(ctx, emit, fetchUsage) {
 function makeHarness(fetchUsage) {
   return {
     id, name: 'Antigravity', server: acpServer('Antigravity', 'agy', ['acp', '--disable-telemetry']), autoAllow: true,
-    // The folder, the kernel tools, and imperfect's prompt (with the person's instruction files above the project, which
+    // The folder, the kernel tools, and blank's prompt (with the person's instruction files above the project, which
     // Antigravity does not read itself) appended to its own system prompt.
     session: ({ cwd, mcp }) => ({ cwd, mcpServers: mcpServers(mcp), _meta: { antigravity: { systemPrompt: {
       append: [openingPrompt(), RECONCILE, personInstructions([

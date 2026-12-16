@@ -4,7 +4,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 // The one script put into the web view: it reads the page and presses and types. Synchronous: Android's
 // evaluateJavascript cannot wait for a promise. What it numbered is remembered on the page's own window.
 function hand(a) {
-  const refs = window.__imperfectRefs ?? [], line = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const refs = window.__blankRefs ?? [], line = s => String(s ?? '').replace(/\s+/g, ' ').trim();
   const now = () => `Now at ${document.title ? `"${line(document.title)}" ` : ''}${location.href}.`;
   if (a.action === 'look') {
     const PRESS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],[role=searchbox],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]';
@@ -40,7 +40,7 @@ function hand(a) {
       if (block) out.push('\n');
     };
     walk(document.body ?? document.documentElement);
-    window.__imperfectRefs = list;
+    window.__blankRefs = list;
     const text = out.join(' ').replace(/ *\n[\s]*/g, '\n').trim(), cut = text.length > 15000;
     return { ok: `Address: ${location.href}\nTitle: ${line(document.title)}\n\n${cut ? text.slice(0, 15000) + '\n[The page goes on: cut here at 15,000 characters. Scroll and look again for more.]' : text}` };
   }
@@ -62,10 +62,10 @@ function hand(a) {
   };
   // upload: the files arrive first in pieces (put), as one call into Android's web view takes a string; then they are
   // set on the file field the ref is, or holds, or is nearest to (a site often hides it behind a button), no picker.
-  if (a.action === 'put') { const p = a.fresh ? window.__imperfectPut = [] : window.__imperfectPut ?? []; p[a.i] = (p[a.i] ?? '') + a.data; return { ok: '' }; }
+  if (a.action === 'put') { const p = a.fresh ? window.__blankPut = [] : window.__blankPut ?? []; p[a.i] = (p[a.i] ?? '') + a.data; return { ok: '' }; }
   if (a.action === 'upload') {
-    const parts = window.__imperfectPut ?? [], at = refs[Number(a.ref) - 1], file = e => e?.matches?.('input[type=file]') ? e : null;
-    delete window.__imperfectPut;
+    const parts = window.__blankPut ?? [], at = refs[Number(a.ref) - 1], file = e => e?.matches?.('input[type=file]') ? e : null;
+    delete window.__blankPut;
     if (a.ref != null && !at?.isConnected) return { error: `There is no ref ${a.ref} on this page now: look again.` };
     if (a.files.some((f, i) => (parts[i] ?? '').length !== f.length)) return { error: 'The page changed while the files were being sent: try again.' };
     const dt = new DataTransfer();
@@ -153,9 +153,9 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
   let usedAt = 0;
   for (const e of ['pointerdown', 'keydown', 'focus']) addEventListener(e, () => { if (shell && (e === 'focus' || Date.now() - usedAt > 3000) && send({ op: 'used' })) usedAt = Date.now(); }, true);
 
-  // Into the web view: Electron's <webview> runs it itself; the Android shell answers through imperfectViewResult.
+  // Into the web view: Electron's <webview> runs it itself; the Android shell answers through blankViewResult.
   const evals = new Map();
-  globalThis.imperfectViewResult = (id, json) => { evals.get(id)?.(json); evals.delete(id); };
+  globalThis.blankViewResult = (id, json) => { evals.get(id)?.(json); evals.delete(id); };
   // A page that stops answering (a hung script, a dialog) is reloaded rather than waited on, so the next look works.
   async function inView(a) {
     const js = `(${hand})(${JSON.stringify(a)})`, id = String(Math.random()).slice(2);

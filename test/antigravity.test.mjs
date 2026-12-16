@@ -31,16 +31,16 @@ function standIn(answers, play = []) {
 const hello = fixture('antigravity.initialize.json')[0];
 const turn = fixture('antigravity.turn.jsonl');
 
-test('antigravity: a new session gets the folder, the kernel tools and imperfect\'s prompt; a turn becomes the log\'s events', async () => {
+test('antigravity: a new session gets the folder, the kernel tools and blank\'s prompt; a turn becomes the log\'s events', async () => {
   const agy = standIn({ initialize: hello, 'session/new': { sessionId: 'agy-session-1', models: { currentModelId: 'gemini-test' } }, 'session/prompt': { stopReason: 'end_turn' } }, turn);
   const events = [];
-  const session = open({ cwd: '/tmp', mode: 'auto', emit: e => events.push(e), server: agy.server, mcp: { command: 'node', args: ['mcp.mjs', 't1'], env: { IMPERFECT_HOME: '/h' } } });
+  const session = open({ cwd: '/tmp', mode: 'auto', emit: e => events.push(e), server: agy.server, mcp: { command: 'node', args: ['mcp.mjs', 't1'], env: { BLANK_HOME: '/h' } } });
   session.prompt(text('Show me the plan.'));
   await idle(session);
   const [, [, made]] = agy.asked;
   assert.deepEqual(agy.asked.map(([m]) => m), ['initialize', 'session/new', 'session/prompt']); // no authenticate: the sign-in Antigravity holds
-  assert.deepEqual(made.mcpServers, [{ name: 'imperfect', command: 'node', args: ['mcp.mjs', 't1'], env: [{ name: 'IMPERFECT_HOME', value: '/h' }] }]);
-  assert.match(made._meta.antigravity.systemPrompt.append, /imperfect/);
+  assert.deepEqual(made.mcpServers, [{ name: 'blank', command: 'node', args: ['mcp.mjs', 't1'], env: [{ name: 'BLANK_HOME', value: '/h' }] }]);
+  assert.match(made._meta.antigravity.systemPrompt.append, /blank/);
   assert.match(made._meta.antigravity.systemPrompt.append, /ask_question/);
   assert.deepEqual(events.map(e => [e.type, e.text ?? e.name ?? e.status ?? e.reason ?? e.context?.used ?? null]), [
     ['thread.started', null], ['thinking', 'Looking for the plan first.'], ['tool.started', 'show'], ['tool.ended', 'ok'],
@@ -48,7 +48,7 @@ test('antigravity: a new session gets the folder, the kernel tools and imperfect
   assert.equal(events[0].harness, 'antigravity');
   assert.equal('input' in events.find(e => e.type === 'tool.started'), false);
   assert.equal('output' in events.find(e => e.type === 'tool.ended'), false);
-  // In mode auto imperfect answers Antigravity's permission request itself, with its allow option.
+  // In mode auto blank answers Antigravity's permission request itself, with its allow option.
   assert.deepEqual(agy.replies, [[7, { outcome: { outcome: 'selected', optionId: 'allow-once' } }]]);
 });
 
@@ -162,7 +162,7 @@ test('antigravity: signOut clears cached plan and calls ACP logout', async () =>
 
 test('instructions: ~/.agents/AGENTS.md is delivered without symlinks and deduplicated when symlinked', () => {
   const prevHome = process.env.HOME;
-  const fake = mkdtempSync(join(tmpdir(), 'imperfect-agents-'));
+  const fake = mkdtempSync(join(tmpdir(), 'blank-agents-'));
   try {
     process.env.HOME = fake;
     mkdirSync(join(fake, '.agents'), { recursive: true });
@@ -183,8 +183,8 @@ test('instructions: ~/.agents/AGENTS.md is delivered without symlinks and dedupl
 });
 
 test('antigravity: refreshes usage meters mid-turn during long runs', async () => {
-  const prev = process.env.IMPERFECT_USAGE_POLL_MS;
-  process.env.IMPERFECT_USAGE_POLL_MS = '30';
+  const prev = process.env.BLANK_USAGE_POLL_MS;
+  process.env.BLANK_USAGE_POLL_MS = '30';
   let calls = 0, release;
   const hold = new Promise(r => { release = r; });
   const events = [];
@@ -214,6 +214,6 @@ test('antigravity: refreshes usage meters mid-turn during long runs', async () =
     await idle(session);
   } finally {
     await session.close();
-    if (prev === undefined) delete process.env.IMPERFECT_USAGE_POLL_MS; else process.env.IMPERFECT_USAGE_POLL_MS = prev;
+    if (prev === undefined) delete process.env.BLANK_USAGE_POLL_MS; else process.env.BLANK_USAGE_POLL_MS = prev;
   }
 });

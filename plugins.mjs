@@ -1,9 +1,9 @@
-// Plugins: the person's own additions to imperfect, one folder each in $IMPERFECT_HOME/plugins/, never in this code,
+// Plugins: the person's own additions to blank, one folder each in $BLANK_HOME/plugins/, never in this code,
 // so updates leave them alone. PLUGINS.md says what a plugin is; this is all of the loading.
 //
 // Each process that uses them loads them for itself: the server (routes, page files), every thread (prompt, tools,
 // events) and a thread's tool server (which tools to name). One that fails, loading or later, is said and left out:
-// the rest of imperfect carries on. A folder holding a file named `disabled` is not loaded.
+// the rest of blank carries on. A folder holding a file named `disabled` is not loaded.
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import module from 'node:module';
 import { join } from 'node:path';
@@ -12,8 +12,8 @@ import { code, root } from './home.mjs';
 
 export const dir = join(root, 'plugins');
 // What a plugin is given: where things are, and the server, asked with the secret (its own routes are there).
-const imperfect = { home: root, code,
-  server: (path, init = {}) => fetch(`http://127.0.0.1:${process.env.IMPERFECT_V2_PORT || 5070}${path}`,
+const blank = { home: root, code,
+  server: (path, init = {}) => fetch(`http://127.0.0.1:${process.env.BLANK_PORT || 5070}${path}`,
     { ...init, headers: { ...init.headers, authorization: `Bearer ${readFileSync(join(root, 'secret'), 'utf8').trim()}` } }) };
 
 // A reload imports plugin.mjs anew under the next generation (?v=N); this hook hands the same generation to the
@@ -32,7 +32,7 @@ try {
 export const plugins = [], failed = [];
 const fail = (name, what, e) => {
   const error = `${what}: ${e?.message ?? e}`;
-  console.error(`imperfect: the plugin "${name}" ${error}`);
+  console.error(`blank: the plugin "${name}" ${error}`);
   if (!failed.some(f => f.name === name && f.error === error)) failed.push({ name, error });
 };
 const folders = () => { try { return readdirSync(dir).filter(n => /^[\w-]+$/.test(n) && existsSync(join(dir, n, 'plugin.mjs'))).sort(); } catch { return []; } };
@@ -51,7 +51,7 @@ export async function load(where, reason = 'startup') {
   for (const name of folders().filter(n => !off(n))) {
     try {
       const made = (await import(`${pathToFileURL(join(dir, name, 'plugin.mjs')).href}?v=${v}`)).default;
-      const plugin = typeof made === 'function' ? await made(imperfect) : made;
+      const plugin = typeof made === 'function' ? await made(blank) : made;
       if (!plugin || typeof plugin !== 'object') throw new Error('plugin.mjs has no default export');
       next.push({ ...plugin, name });
     } catch (e) {

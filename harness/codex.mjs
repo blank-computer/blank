@@ -14,7 +14,7 @@ export async function detect() {
   return { installed: Boolean(version), version, can: { steer: true, images: true, subagents: true, limits: true } };
 }
 
-// Signing in (Settings): Codex's own sign-in through its app server; imperfect never reads a credential.
+// Signing in (Settings): Codex's own sign-in through its app server; blank never reads a credential.
 export const install = 'npm install -g @openai/codex';
 export function signedIn(r) {
   const a = r?.account;
@@ -63,9 +63,9 @@ export async function signIn({ server = appServer } = {}) {
 }
 
 // The app server, started for one thread. Every line in and out is recorded
-// when IMPERFECT_RECORD names a file (the replay tests' fixtures).
+// when BLANK_RECORD names a file (the replay tests' fixtures).
 export function appServer({ onMessage, onExit }) {
-  const record = process.env.IMPERFECT_RECORD ? f => appendFileSync(process.env.IMPERFECT_RECORD, JSON.stringify(f) + '\n') : () => {};
+  const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
   const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let seq = 0, buffer = '', ended = null;
@@ -102,7 +102,7 @@ export function appServer({ onMessage, onExit }) {
     waiting.set(rpc, { resolve, reject });
     write({ id: rpc, method, params });
   });
-  const ready = call('initialize', { clientInfo: { name: 'imperfect', title: 'imperfect', version: '2' }, capabilities: { experimentalApi: true } })
+  const ready = call('initialize', { clientInfo: { name: 'blank', title: 'blank', version: '2' }, capabilities: { experimentalApi: true } })
     .then(r => { write({ method: 'initialized' }); return r; });
   ready.catch(() => {});
   return {
@@ -208,7 +208,7 @@ export function codexLimits(snapshots, ctx) {
   ctx.limits = key; ctx.limitsAt = now;
   return [{ type: 'usage', limits, ...(plan ? { plan } : {}) }];
 }
-const USAGE_POLL_MS = Number(process.env.IMPERFECT_USAGE_POLL_MS) || 10 * 60_000;
+const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
 
 function rateLimits(r, ctx) {
   const byId = Object.values(r?.rateLimitsByLimitId ?? {});
@@ -251,7 +251,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
         ...instructionFiles(aboveGitRoot(cwd), ['AGENTS.override.md', 'AGENTS.md']),
       ])].filter(Boolean).join('\n\n');
       // The kernel tools; a call may take a day.
-      const tools = mcp ? { mcp_servers: { imperfect: { ...mcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 } } } : {};
+      const tools = mcp ? { mcp_servers: { blank: { ...mcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 } } } : {};
       const params = { cwd, ...policy(), config: { features: FEATURES, skills: { bundled: { enabled: false } }, suppress_unstable_features_warning: true, ...tools }, developerInstructions, ...(model ? { model } : {}) };
       const r = threadId
         ? await current.request('thread/resume', { threadId, ...params, excludeTurns: true })
@@ -272,7 +272,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
   function absorb(msg) {
     const p = msg.params ?? {};
     if (msg.id != null) return ask(msg);
-    if (msg.method === 'mcpServer/startupStatus/updated' && p.name === 'imperfect') return check(p);
+    if (msg.method === 'mcpServer/startupStatus/updated' && p.name === 'blank') return check(p);
     // A sub-agent's thread reports through the same app server (v1 :311).
     if (p.threadId && p.threadId !== threadId) return;
     if (msg.method === 'turn/started') turnId = p.turn?.id ?? turnId;
@@ -280,13 +280,13 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
     for (const e of codexEvents(msg, ctx)) emit(e);
   }
 
-  // Which kernel tools Codex loaded, once its imperfect server is up (or failed).
+  // Which kernel tools Codex loaded, once its blank server is up (or failed).
   function check(p) {
     if (ctx.checked || !['ready', 'failed'].includes(p.status)) return;
     ctx.checked = true;
     if (p.status === 'failed') return loaded([]);
-    server?.request('mcpServerStatus/list', { threadId: p.threadId ?? threadId, serverName: 'imperfect', detail: 'toolsAndAuthOnly' })
-      .then(r => loaded(Object.keys(r?.data?.find(s => s.name === 'imperfect')?.tools ?? {}).map(n => n.replace(/^.*__/, ''))))
+    server?.request('mcpServerStatus/list', { threadId: p.threadId ?? threadId, serverName: 'blank', detail: 'toolsAndAuthOnly' })
+      .then(r => loaded(Object.keys(r?.data?.find(s => s.name === 'blank')?.tools ?? {}).map(n => n.replace(/^.*__/, ''))))
       .catch(() => {});
   }
 
@@ -308,7 +308,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
       waiting.set(qid, answer => server?.respond(rpc, { decision: answer === 'allow' ? 'accept' : 'decline' }));
       return emit({ type: 'permission.asked', id: qid, title: params.command ? `Run ${params.command}?` : 'Let Codex change these files?', options: ['allow', 'deny'] });
     }
-    server?.refuse(rpc, `imperfect does not answer ${method}`);
+    server?.refuse(rpc, `blank does not answer ${method}`);
   }
 
   // One prompt after another: mid-turn it steers the turn, else starts one.

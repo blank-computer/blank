@@ -18,14 +18,14 @@ const TOOLS = [
       options: { type: 'array', items: { type: 'object', required: ['label'], properties: { label: { type: 'string' }, description: { type: 'string' } } } } } } },
   { name: 'notify', description: 'Reach the person\'s phone with a short notification. Rarely: only what they asked to hear about, or what needs them soon.',
     inputSchema: { type: 'object', required: ['title', 'body'], properties: { title: { type: 'string' }, body: { type: 'string' } } } },
-  { name: 'browser', description: 'Work the browser in the person\'s own imperfect window, signed in where they are. '
+  { name: 'browser', description: 'Work the browser in the person\'s own blank window, signed in where they are. '
       + 'Runs quietly in the background when the browser panel is closed; pass `show: true` (or use `action: "show"`) ONLY when the person needs to see or act on the page (such as signing in, a security check, or something they asked to watch). '
       + '`open` an address (or plain words, for a Google search) and get what `look` gives: the page\'s address, title and text, with a numbered ref on everything that can be pressed or typed into. '
       + '`see` gives a picture of what the browser shows (its pictures, a preview, the layout), or of one element with `ref`. '
       + 'Refs hold only for that page: look again after it changes. `type` replaces what is in the field (`submit` presses Enter after). '
       + '`upload` puts files from this computer (`path`, or `paths` for several) into the page\'s file field, no picker: `ref` is the field or the button that would open the picker. '
       + 'If the person named a browser (desk/PC, laptop, or phone), pass it as `window`; otherwise leave it out (always prefers the local PC desk when open, then laptop, then phone). '
-      + 'Ask the person before sending, buying, posting or deleting anything. If no imperfect window is open it says so: tell them.',
+      + 'Ask the person before sending, buying, posting or deleting anything. If no blank window is open it says so: tell them.',
     inputSchema: { type: 'object', required: ['action'], properties: {
       action: { type: 'string', enum: ['open', 'look', 'see', 'click', 'type', 'key', 'scroll', 'back', 'forward', 'upload', 'show'] },
       show: { type: 'boolean', description: 'bring the browser into view in front of the person (only when they need to see or act on it, e.g. sign-in); leave out to work quietly in the background' },
@@ -38,7 +38,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
 ];
 
-// Plugins' tools for this thread ($IMPERFECT_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
+// Plugins' tools for this thread ($BLANK_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
 await loadPlugins('tools');
 try { TOOLS.push(...toolsFor({ id, meta: readMeta(id), save() {} }).filter(t => !TOOLS.some(c => c.name === t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema: inputSchema ?? { type: 'object', properties: {} } }))); } catch {}
 
@@ -48,11 +48,11 @@ async function browser(args) {
     const secret = readFileSync(join(root, 'secret'), 'utf8').trim();
     if (typeof args.path === 'string') args.path = resolve(args.path); // a relative path is from the thread's folder
     if (Array.isArray(args.paths)) args.paths = args.paths.map(p => resolve(String(p)));
-    const r = await fetch(`http://127.0.0.1:${process.env.IMPERFECT_V2_PORT ?? 5070}/browse`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(args) });
+    const r = await fetch(`http://127.0.0.1:${process.env.BLANK_PORT ?? 5070}/browse`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(args) });
     const a = await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
     if (a.result?.image) return { text: a.result.text, image: a.result.image }; // see: a picture, PNG
     return a.error ? { text: a.error, error: true } : { text: typeof a.result === 'string' ? a.result : JSON.stringify(a.result) };
-  } catch (e) { return { text: `imperfect's server could not be reached (${e.message})`, error: true }; }
+  } catch (e) { return { text: `blank's server could not be reached (${e.message})`, error: true }; }
 }
 
 const out = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
@@ -80,7 +80,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
   try { msg = JSON.parse(line); } catch { return out({ id: null, error: { code: -32700, message: 'Parse error' } }); }
   const { id: rpc, method, params = {} } = msg;
   if (rpc === undefined) return; // notifications need no answer
-  if (method === 'initialize') return out({ id: rpc, result: { protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'imperfect', version: '2' } } });
+  if (method === 'initialize') return out({ id: rpc, result: { protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'blank', version: '2' } } });
   if (method === 'ping') return out({ id: rpc, result: {} });
   if (method === 'tools/list') return out({ id: rpc, result: { tools: TOOLS } });
   if (method !== 'tools/call') return out({ id: rpc, error: { code: -32601, message: `No method ${method}` } });

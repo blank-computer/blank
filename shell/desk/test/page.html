@@ -16,7 +16,7 @@
   <a id="out" href="https://example.org/">an outside link</a>
 </aside>
 <script>
-  document.getElementById('shell').textContent = 'imperfectShell: ' + JSON.stringify(globalThis.imperfectShell);
+  document.getElementById('shell').textContent = 'blankShell: ' + JSON.stringify(globalThis.blankShell);
   const v = document.createElement('webview');
   v.setAttribute('partition', 'persist:other');
   v.setAttribute('nodeintegration', '');

@@ -6,24 +6,24 @@ plugins {
 }
 
 // The release key is a credential and is never here: a properties file named by
-// IMPERFECT_ANDROID_SIGNING (storeFile, storePassword, keyAlias, keyPassword), by default
-// ~/.imperfect/credentials/android-release.properties.
-val releaseSigning: Properties? = (System.getenv("IMPERFECT_ANDROID_SIGNING")?.takeIf { it.isNotBlank() }
-  ?: "${System.getProperty("user.home")}/.imperfect/credentials/android-release.properties")
+// BLANK_ANDROID_SIGNING (storeFile, storePassword, keyAlias, keyPassword), by default
+// ~/.blank/credentials/android-release.properties.
+val releaseSigning: Properties? = (System.getenv("BLANK_ANDROID_SIGNING")?.takeIf { it.isNotBlank() }
+  ?: "${System.getProperty("user.home")}/.blank/credentials/android-release.properties")
   ?.let { file(it) }
   ?.takeIf { it.isFile }
   ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
-  namespace = "computer.imperfect"
+  namespace = "computer.blank"
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "computer.imperfect"
+    applicationId = "computer.blank"
     minSdk = 28
     targetSdk = 36
     // Every build is newer than the last without anyone keeping a number: minutes since 2026, unless one is given.
-    versionCode = System.getenv("IMPERFECT_VERSION_CODE")?.toIntOrNull() ?: ((System.currentTimeMillis() - 1767225600000L) / 60_000).toInt()
+    versionCode = System.getenv("BLANK_VERSION_CODE")?.toIntOrNull() ?: ((System.currentTimeMillis() - 1767225600000L) / 60_000).toInt()
     versionName = "2.0.$versionCode"
   }
 

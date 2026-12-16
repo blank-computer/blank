@@ -1,7 +1,7 @@
-// hello: the smallest whole imperfect plugin, one of each thing a plugin can do. PLUGINS.md explains them.
-// To try it: copy this folder to $IMPERFECT_HOME/plugins/hello (usually ~/.imperfect/v2/plugins/hello) and restart
-// imperfect. Then open /hello.html, or start a thread by saying "say hello".
-export default imperfect => ({
+// hello: the smallest whole blank plugin, one of each thing a plugin can do. PLUGINS.md explains them.
+// To try it: copy this folder to $BLANK_HOME/plugins/hello (usually ~/.blank/plugins/hello) and restart
+// blank. Then open /hello.html, or start a thread by saying "say hello".
+export default blank => ({
   // Words put before every message of the threads you choose (here: those with "hello" in their title). Never in the log.
   prompt: thread => /hello/i.test(thread.meta.title ?? '') ? 'The hello plugin is on in this thread: you have a `turns` tool.' : null,
 
@@ -17,6 +17,6 @@ export default imperfect => ({
 
   // A route of the server, behind the pairing secret. What it returns is sent as JSON.
   routes: {
-    'GET /hello': async ({ url, threads }) => ({ hello: url.searchParams.get('name') ?? 'world', threads: (await threads()).length, home: imperfect.home }),
+    'GET /hello': async ({ url, threads }) => ({ hello: url.searchParams.get('name') ?? 'world', threads: (await threads()).length, home: blank.home }),
   },
 });

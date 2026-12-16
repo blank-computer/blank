@@ -1,4 +1,4 @@
-// imperfect's page: one owner of the connection; the dashboard (Waiting on
+// blank's page: one owner of the connection; the dashboard (Waiting on
 // you, Working, Threads) and the thread entered from it, in the main panel; the
 // working line, the composer and its mic; the floating panel; settings. The log is the truth: what he sends shows as "sending" until
 // it comes back from the log, and what is not known is not drawn.
@@ -18,7 +18,7 @@ const wide = () => innerWidth >= 900;
 // The secret arrives once in the link's fragment, then lives on this device.
 if (location.hash.length > 1) { localStorage.secret = location.hash.slice(1); history.replaceState(null, '', location.pathname); }
 const secret = localStorage.secret ?? '';
-document.cookie = `imperfect=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
+document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
 const state = { threads: [], voice: null, online: false, view: null, showAway: false, stuck: true, gaps: 0, dashTop: 0 };
@@ -29,7 +29,7 @@ const seen = store.get('seen', {});
 // mid-upload loses nothing; the next start sends them again.
 const kept = (() => {
   let db;
-  const open = () => db ??= new Promise((ok, no) => { const r = indexedDB.open('imperfect-kept', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const open = () => db ??= new Promise((ok, no) => { const r = indexedDB.open('blank-kept', 1); r.onupgradeneeded = () => r.result.createObjectStore('blobs'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const tx = async (mode, fn) => { const d = await open(); return new Promise((ok, no) => { const t = d.transaction('blobs', mode), r = fn(t.objectStore('blobs')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); }); };
   return { put: (k, b) => tx('readwrite', s => s.put(b, k)), get: k => tx('readonly', s => s.get(k)), keys: () => tx('readonly', s => s.getAllKeys()), del: k => tx('readwrite', s => s.delete(k)) };
 })();
@@ -65,7 +65,7 @@ let ws = null, heard = 0, retry = 0, retryTimer = null, offlineTimer = null;
 function connect() {
   clearTimeout(retryTimer);
   const sock = ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
-  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, deltas: true, shell: globalThis.imperfectShell?.kind === 'electron' ? 'desk' : globalThis.imperfectShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
+  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, deltas: true, shell: globalThis.blankShell?.kind === 'electron' ? 'desk' : globalThis.blankShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
   sock.onmessage = m => { if (ws === sock) { heard = Date.now(); receive(JSON.parse(m.data)); } };
   sock.onclose = ev => {
     if (ws !== sock) return;
@@ -861,11 +861,11 @@ $('panel-grip').onpointerdown = e => {
   g.onpointerup = () => { g.onpointermove = g.onpointerup = null; if (!moved) restore(); };
 };
 // The phone: its shell drags its own view and says where it was left, or that it was tapped.
-globalThis.imperfectViewMini = at => at ? moveMini(at.x, at.y) : restore();
+globalThis.blankViewMini = at => at ? moveMini(at.x, at.y) : restore();
 
 // The browser: an address line, back, forward, reload. Its page comes from webView() alone: a frame here,
 // Electron's <webview> in the desk shell, a placeholder the phone shell lays its own web view over.
-const shell = globalThis.imperfectShell, web = { el: null, list: [], at: -1, bg: false };
+const shell = globalThis.blankShell, web = { el: null, list: [], at: -1, bg: false };
 function syncBg() {
   const bg = Boolean(web.bg);
   $('app').classList.toggle('bg-browser', bg);
@@ -875,9 +875,9 @@ function syncBg() {
 function webView(src) {
   if (shell?.kind === 'electron') {
     const v = document.createElement('webview');
-    v.setAttribute('partition', 'persist:imperfect');
+    v.setAttribute('partition', 'persist:blank');
     v.setAttribute('allowpopups', '');
-    const said = () => v.ready && globalThis.imperfectView({ url: v.getURL(), title: v.getTitle(), canBack: v.canGoBack(), canForward: v.canGoForward(), loading: v.isLoading() });
+    const said = () => v.ready && globalThis.blankView({ url: v.getURL(), title: v.getTitle(), canBack: v.canGoBack(), canForward: v.canGoForward(), loading: v.isLoading() });
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) v.addEventListener(e, said);
     v.src = src || 'about:blank';
     // Its methods throw until the guest's first dom-ready: an address typed before it waits for it.
@@ -919,7 +919,7 @@ function place() {
   shell.view(JSON.stringify({ ...(url ? { url } : {}), rect, radius, mini: Boolean(web.mini), ...(web.mini && { full: { w: web.mini.w, h: web.mini.h } }) }));
 }
 // What the shell's web view says: the address line and the three icons follow it.
-globalThis.imperfectView = ({ url, title, canBack, canForward, loading }) => {
+globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
   Object.assign(web, { url, title, loading: Boolean(loading) });
   // (The browser fills the window on the phone; on the desk it floats beside the chat, his word 4 Dec.)
   // Only the browser's own page is remembered as the browser's last; an app's address stays the app's (4 Dec).
@@ -1172,7 +1172,7 @@ function seg(key, fallback, values, apply) {
 // Corners: rounded or square (his word, 4 Dec); index.html sets it before the first paint.
 const corners = () => { document.documentElement.dataset.corners = store.get('corners', 'rounded'); place(); };
 corners();
-const APK_URL = 'https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk';
+const APK_URL = 'https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk';
 const isLocal = () => ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
 function drawPair(wrap, info) {
   const origin = info?.origin || (!isLocal() ? location.origin : null);
@@ -1251,7 +1251,7 @@ function openSettings() {
   });
 }
 // Harnesses (his word, 4 Dec): each one signed in or not, and its own sign-in started here: its link, and its code to
-// type there or a field for the code its page shows. imperfect never sees a password or a token.
+// type there or a field for the code its page shows. blank never sees a password or a token.
 async function harnesses(box, list) {
   list ??= await fetch('/harnesses', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
   if (!box.isConnected) return;
@@ -1334,7 +1334,7 @@ async function welcome(asked) {
   };
   const col = h('div', 'settings');
   col.append(h('h1', null, 'Sign in to your agents'),
-    h('p', 'hint', 'imperfect works through the coding agents on this computer, each with your own subscription. Sign in to at least one to start. imperfect never sees a password or a token.'),
+    h('p', 'hint', 'blank works through the coding agents on this computer, each with your own subscription. Sign in to at least one to start. blank never sees a password or a token.'),
     box, go, h('p', 'hint', 'Settings, Harnesses brings this back.'));
   $('welcome').replaceChildren(col);
   $('welcome').hidden = false;
@@ -1588,9 +1588,9 @@ const fitViewport = () => {
 };
 if (vv) { vv.addEventListener('resize', fitViewport); vv.addEventListener('scroll', fitViewport); fitViewport(); }
 
-globalThis.imperfect = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
+globalThis.blank = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
 // A tapped notification (the phone's shell) enters its thread; the threads may not have arrived yet.
-globalThis.imperfectOpen = id => openThread(id);
+globalThis.blankOpen = id => openThread(id);
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
 if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }

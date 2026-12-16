@@ -1,5 +1,5 @@
 // Unifies past conversations from Claude Code, Codex, and Antigravity into
-// plain verbatim ground truth under $IMPERFECT_HOME/record/, so search.mjs
+// plain verbatim ground truth under $BLANK_HOME/record/, so search.mjs
 // searches them chronologically alongside threads/ without cluttering the dashboard.
 //   node import.mjs [--dry-run] [--source claude|codex|antigravity]
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { recordDir, threadsDir } from './home.mjs';
 const USAGE = `usage: node import.mjs [--dry-run] [--source claude|codex|antigravity]
 
 Imports verbatim user prompts and assistant replies from local harness sessions
-into $IMPERFECT_HOME/record/<harness>-<session>/log.jsonl (idempotent; skips
+into $BLANK_HOME/record/<harness>-<session>/log.jsonl (idempotent; skips
 sessions already in record/ or owned by threads/).
 
 To import another harness (Pi, OpenCode, Cursor, Grok Build, web exports),

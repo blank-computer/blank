@@ -1,5 +1,5 @@
 import { mask } from './mask.mjs';
-// imperfect's own MCP, for agents outside it (Antigravity, Codex,
+// blank's own MCP, for agents outside it (Antigravity, Codex,
 // Claude Code on any machine of the tailnet): POST /mcp, Streamable HTTP with
 // plain JSON answers and no session, behind the pairing secret as a bearer
 // header (the server checks it). Hand-written like tools/mcp.mjs, which is the
@@ -12,9 +12,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { code, ensureThread, logPath, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
-const WAIT_MS = Number(process.env.IMPERFECT_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
+const WAIT_MS = Number(process.env.BLANK_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
 
-const INSTRUCTIONS = 'This is imperfect, a person\'s workspace on their desktop computer. Each thread is one conversation with an agent '
+const INSTRUCTIONS = 'This is blank, a person\'s workspace on their desktop computer. Each thread is one conversation with an agent '
   + '(Claude Code, Codex…) that works on that computer with full access to it. You are working it from outside, for the same person. '
   + '`threads` shows what is there, what is working and what waits on the person; `read` gives a thread\'s conversation; '
   + '`prompt` says something to a thread, or starts a new one, and gives back its reply; `answer` answers a question a thread is waiting on, '
@@ -32,7 +32,7 @@ const TOOLS = [
       harness: str('a new thread\'s harness, one `threads` names (default the first)'), cwd: str('a new thread\'s folder (default the home folder)') } } },
   { name: 'answer', description: 'Answer a question or permission a thread is waiting on (`threads` lists them with their ids). Only with the person\'s own answer.',
     inputSchema: { type: 'object', required: ['thread', 'question', 'answer'], properties: { thread: str('the thread\'s id'), question: str('the question\'s id'), answer: str('the answer, or an option\'s label') } } },
-  { name: 'search', description: 'Search everything said in imperfect, before and now: the person\'s words first, then agents\', newest first, each with where it was said. Each word matches the start of a word; "quoted words" are a phrase.',
+  { name: 'search', description: 'Search everything said in blank, before and now: the person\'s words first, then agents\', newest first, each with where it was said. Each word matches the start of a word; "quoted words" are a phrase.',
     inputSchema: { type: 'object', required: ['words'], properties: { words: str('the words to find') } } },
 ];
 
@@ -139,7 +139,7 @@ export async function rpc(msg, context) {
   if (id === undefined) return null;
   const answer = body => ({ jsonrpc: '2.0', id, ...body });
   if (method === 'initialize') return answer({ result: { protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
-    serverInfo: { name: 'imperfect', version: '2' }, instructions: INSTRUCTIONS } });
+    serverInfo: { name: 'blank', version: '2' }, instructions: INSTRUCTIONS } });
   if (method === 'ping') return answer({ result: {} });
   if (method === 'tools/list') return answer({ result: { tools: TOOLS } });
   if (method !== 'tools/call') return answer({ error: { code: -32601, message: `No method ${method}` } });

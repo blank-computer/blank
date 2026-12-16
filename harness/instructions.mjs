@@ -1,5 +1,5 @@
-// What every harness is told when a thread opens: imperfect's prompt.md and the person's own addition to it
-// ($IMPERFECT_HOME/prompt.md), then the person's instruction files the harness would not read by itself
+// What every harness is told when a thread opens: blank's prompt.md and the person's own addition to it
+// ($BLANK_HOME/prompt.md), then the person's instruction files the harness would not read by itself
 // (including ~/.agents/AGENTS.md when the harness's own global file does not already point to it).
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -13,8 +13,8 @@ export function openingPrompt() {
   return text.replaceAll('{memory}', root).replaceAll('{search}', join(code, 'search.mjs')).replaceAll('{plugins}', join(code, 'PLUGINS.md')) + mergeNote();
 }
 
-// Core page files an update changed while the person has their own version, in $IMPERFECT_HOME/page or a plugin's
-// page/: install.sh adds a line "<old commit> <new commit> <their file>" to $IMPERFECT_HOME/page-updates; the agent
+// Core page files an update changed while the person has their own version, in $BLANK_HOME/page or a plugin's
+// page/: install.sh adds a line "<old commit> <new commit> <their file>" to $BLANK_HOME/page-updates; the agent
 // that merges one removes it.
 export function pageUpdates() {
   let lines = [];
@@ -29,7 +29,7 @@ export function pageUpdates() {
 function mergeNote() {
   const list = pageUpdates();
   if (!list.length) return '';
-  return `\n\nAn update of imperfect changed page files they have their own version of. Their versions still run, without the update:\n${
+  return `\n\nAn update of blank changed page files they have their own version of. Their versions still run, without the update:\n${
     list.map(u => `- \`${join(root, u.file)}\`: what changed in the core is \`git -C ${code} diff ${u.from} ${u.to} -- ${u.file.replace(/^plugins\/[\w-]+\//, '')}\``).join('\n')}\n` +
     `Tell them, then merge each core change into their version, keeping what they changed (or delete their version if nothing of theirs is left in it), ` +
     `check the page still works, and remove that file's lines from \`${join(root, 'page-updates')}\`.`;

@@ -1,7 +1,7 @@
 {
-  "name": "imperfect-desk",
+  "name": "blank-desk",
   "version": "2.0.0",
-  "description": "imperfect's desk app: one window around the page",
+  "description": "blank's desk app: one window around the page",
   "private": true,
   "type": "module",
   "main": "main.mjs",

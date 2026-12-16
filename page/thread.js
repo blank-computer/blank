@@ -119,7 +119,7 @@ function drawPrompt(e, ctx) {
   if (e.from === 'agent') return h('p', 'sys', `From an agent · ${text}`);
   if (e.from === 'limit') return h('p', 'sys', 'Continued by itself after the usage limit.');
   if (e.from === 'carry') return h('p', 'sys', 'Carried on.');
-  if (e.from === 'welcome') return h('p', 'sys', 'Welcome to imperfect.');
+  if (e.from === 'welcome') return h('p', 'sys', 'Welcome to blank.');
   if (e.from === 'answer') return h('p', 'sys', text);
   return mine(text, (e.files ?? []).map(path => ({ name: path.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), src: upload(ctx.thread, path), image: /\.(png|jpe?g|gif|webp|avif)$/i.test(path) })), ctx, null);
 }

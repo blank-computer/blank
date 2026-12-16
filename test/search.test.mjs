@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-const home = mkdtempSync(join(tmpdir(), 'imperfect-search-'));
-const fakeUserHome = mkdtempSync(join(tmpdir(), 'imperfect-userhome-'));
+const home = mkdtempSync(join(tmpdir(), 'blank-search-'));
+const fakeUserHome = mkdtempSync(join(tmpdir(), 'blank-userhome-'));
 const code = new URL('..', import.meta.url).pathname;
-const run = (...args) => execFileSync(process.execPath, [join(code, 'search.mjs'), ...args], { env: { ...process.env, IMPERFECT_HOME: home, HOME: fakeUserHome }, encoding: 'utf8' });
+const run = (...args) => execFileSync(process.execPath, [join(code, 'search.mjs'), ...args], { env: { ...process.env, BLANK_HOME: home, HOME: fakeUserHome }, encoding: 'utf8' });
 
 const now = Date.now(), day = 864e5;
 mkdirSync(join(home, 'threads', 't1'), { recursive: true });
@@ -96,14 +96,14 @@ test('search: resolves old-machine and tidy-archived paths without altering verb
 });
 
 test('a malformed line skips only itself, in every mode, and is reported', () => {
-  const bad = mkdtempSync(join(tmpdir(), 'imperfect-search-bad-'));
+  const bad = mkdtempSync(join(tmpdir(), 'blank-search-bad-'));
   mkdirSync(join(bad, 'threads', 'b1'), { recursive: true });
   writeFileSync(join(bad, 'threads', 'b1', 'log.jsonl'), [
     JSON.stringify({ seq: 1, t: now - 60e3, type: 'prompt', blocks: [{ type: 'text', text: 'Paint the lighthouse before' }] }),
     '{"seq":2,"t":1,"type":"message" this line was mangled lighthouse',
     JSON.stringify({ seq: 3, t: now - 30e3, type: 'message', role: 'assistant', text: 'The lighthouse after the bad line.' }),
   ].join('\n') + '\n');
-  const go = (...args) => spawnSync(process.execPath, [join(code, 'search.mjs'), ...args], { env: { ...process.env, IMPERFECT_HOME: bad, HOME: fakeUserHome }, encoding: 'utf8' });
+  const go = (...args) => spawnSync(process.execPath, [join(code, 'search.mjs'), ...args], { env: { ...process.env, BLANK_HOME: bad, HOME: fakeUserHome }, encoding: 'utf8' });
   for (const args of [['lighthouse'], ['--thread', 'b1'], ['--since', '24h']]) {
     const { stdout, stderr, status } = go(...args);
     assert.equal(status, 0, args.join(' '));

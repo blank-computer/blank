@@ -2,20 +2,20 @@
 
 Nothing here runs. The iPhone app comes after the first release; this is what it has to do.
 
-The iPhone's window around imperfect's page, the twin of `shell/android`. Read `shell/android/README.md` first: it is
+The iPhone's window around blank's page, the twin of `shell/android`. Read `shell/android/README.md` first: it is
 the contract. The page and the server do not change for iOS; the shell owns only what a page cannot do on a phone.
 
 ## What it must do (same as Android)
 
 - **Pairing.** Ask once for the pairing link `https://your-computer/#<secret>`; also accept
-  `imperfect://pair?link=<url-encoded link>`. Keep address and secret in the Keychain.
-- **The page** in one `WKWebView`, edge to edge, with `window.imperfectShell = {kind: 'ios', view, viewDo, viewEval,
+  `blank://pair?link=<url-encoded link>`. Keep address and secret in the Keychain.
+- **The page** in one `WKWebView`, edge to edge, with `window.blankShell = {kind: 'ios', view, viewDo, viewEval,
   edges}` injected before the page's script runs (a `WKUserScript` at document start). `edges()` and
-  `window.imperfectEdges(e)` give the safe-area and keyboard sizes in CSS pixels.
+  `window.blankEdges(e)` give the safe-area and keyboard sizes in CSS pixels.
 - **The floating panel's web view.** `view({url?, rect, radius})` places a second `WKWebView` over the page, with its
   own lasting cookies (a persistent `WKWebsiteDataStore`); `viewDo('back'|'forward'|'reload'|'close')`;
-  `viewEval(id, js)` answers through `window.imperfectViewResult(id, json)`; the shell calls
-  `window.imperfectView({url, title, canBack, canForward, loading})` as the view changes.
+  `viewEval(id, js)` answers through `window.blankViewResult(id, json)`; the shell calls
+  `window.blankView({url, title, canBack, canForward, loading})` as the view changes.
 - **Mic, uploads, downloads.** Ask for the mic when the page does; the file input offers the camera; downloads go to
   Files.
 
@@ -34,4 +34,4 @@ the contract. The page and the server do not change for iOS; the shell owns only
 Use it the way a person would: pair, open a thread, speak, send, open the browser panel and sign in to a site, let
 the agent's browser `look` at it, then close and reopen the app and check the sign-in held.
 
-App id `computer.imperfect`.
+App id `computer.blank`.

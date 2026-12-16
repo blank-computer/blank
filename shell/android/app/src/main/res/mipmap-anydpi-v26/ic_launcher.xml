@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A plain white tile until the person makes their own (the page shows their chosen icon; the launcher icon is fixed
-     at build time). Empty foreground and monochrome layers on white. -->
+<!-- The blank outline tile (the page shows the person's chosen icon; the launcher icon is fixed at build time): the
+     outline as foreground and monochrome layers, on the light ground. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@color/icon_ground" />
   <foreground android:drawable="@drawable/ic_launcher_foreground" />

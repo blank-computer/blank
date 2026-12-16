@@ -48,10 +48,10 @@ test('parsers: extract verbatim user prompts and assistant replies, stripping bo
 });
 
 test('importSessions: discovers all three harnesses, dedupes against threads/ and record/, and search.mjs finds them chronologically', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'imperfect-import-'));
+  const dir = mkdtempSync(join(tmpdir(), 'blank-import-'));
   try {
     const fakeHome = join(dir, 'home');
-    const impHome = join(dir, 'imperfect');
+    const impHome = join(dir, 'blank');
     const recDir = join(impHome, 'record');
     const thrDir = join(impHome, 'threads');
     mkdirSync(join(fakeHome, '.claude', 'projects', 'p1'), { recursive: true });
@@ -98,7 +98,7 @@ test('importSessions: discovers all three harnesses, dedupes against threads/ an
     // search.mjs finds all three newest-first by keyword, and chronologically with --since.
     const byKeyword = execFileSync(process.execPath, ['search.mjs', 'ceramic'], {
       cwd: process.cwd(),
-      env: { ...process.env, IMPERFECT_HOME: impHome },
+      env: { ...process.env, BLANK_HOME: impHome },
       encoding: 'utf8',
     });
     const g = byKeyword.indexOf('Gamma ceramic'), b = byKeyword.indexOf('Beta ceramic'), a = byKeyword.indexOf('Alpha ceramic');
@@ -106,7 +106,7 @@ test('importSessions: discovers all three harnesses, dedupes against threads/ an
 
     const chrono = execFileSync(process.execPath, ['search.mjs', '--since', '2026-12-09', '--until', '2026-12-13'], {
       cwd: process.cwd(),
-      env: { ...process.env, IMPERFECT_HOME: impHome },
+      env: { ...process.env, BLANK_HOME: impHome },
       encoding: 'utf8',
     });
     const ca = chrono.indexOf('Alpha ceramic'), cb = chrono.indexOf('Beta ceramic'), cg = chrono.indexOf('Gamma ceramic');

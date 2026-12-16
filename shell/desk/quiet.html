@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <meta name="color-scheme" content="light">
-<title>imperfect</title>
+<title>blank</title>
 <!-- The desk app's only page of its own: the pairing question, or the line that says the page cannot be reached. -->
 <style>
   :root { --ground: #BFBDBD; --ink: #121212; --muted: #3D3B3B; --edge: rgb(0 0 0 / 0.16); }
@@ -17,11 +17,11 @@
   [hidden] { display: none !important; }
 </style>
 <main id="pair" hidden>
-  <p id="say">Paste the pairing link from imperfect.</p>
+  <p id="say">Paste the pairing link from blank.</p>
   <form><input id="link" autofocus spellcheck="false" placeholder="https://…/#…" aria-label="Pairing link"></form>
 </main>
 <main id="unreachable" hidden>
-  <p>imperfect cannot be reached. Trying again…</p>
+  <p>blank cannot be reached. Trying again…</p>
   <button id="retry">Retry</button>
 </main>
 <script>

@@ -81,7 +81,7 @@ test('claude: a backgrounded shell command is a job, a foreground one only its t
 test('claude: which kernel tools Claude Code loaded, from its first frame', async () => {
   const loaded = [], events = [], applied = [];
   const query = ({ prompt }) => Object.assign((async function* () {
-    yield { type: 'system', subtype: 'init', session_id: 's', tools: ['Bash', 'mcp__imperfect__show', 'mcp__imperfect__ask', 'mcp__other__x'] };
+    yield { type: 'system', subtype: 'init', session_id: 's', tools: ['Bash', 'mcp__blank__show', 'mcp__blank__ask', 'mcp__other__x'] };
     for await (const _ of prompt) yield { type: 'result', subtype: 'success', usage: {}, session_id: 's' };
   })(), {
     accountInfo: async () => undefined,
@@ -149,7 +149,7 @@ test('signed in or not, and the plan, from claude auth status', async () => {
   const { signedIn } = await import('../harness/claude.mjs');
   assert.deepEqual(signedIn({ loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' }), { signedIn: false, plan: null });
   assert.deepEqual(signedIn({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max', email: 'x@y' }), { signedIn: true, plan: 'Max' });
-  assert.equal(signedIn({ loggedIn: true, authMethod: 'api_key' }).note, 'Not with a Claude subscription: imperfect will not use it.');
+  assert.equal(signedIn({ loggedIn: true, authMethod: 'api_key' }).note, 'Not with a Claude subscription: blank will not use it.');
 });
 
 test('sign-in: the link to open, then the pasted code (code#state) handed to Claude Code', async () => {

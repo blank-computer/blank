@@ -1,6 +1,6 @@
 // Voice into words, on this computer (from v1's system/transcribe.mjs):
 // ffmpeg turns whatever arrives into 16 kHz mono samples, and Parakeet
-// (sherpa-onnx, the model in ~/.imperfect/models) turns those into words in a
+// (sherpa-onnx, the model in ~/.blank/models) turns those into words in a
 // child process. Loaded it holds about a gigabyte, so it starts with the first
 // request and exits a minute after the last. Optional: available() says
 // whether its package, ffmpeg and the model are all here.
@@ -12,11 +12,11 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-const MODEL = join(process.env.IMPERFECT_MODELS || join(homedir(), '.imperfect', 'models'), 'parakeet-tdt-0.6b-v2-int8');
+const MODEL = join(process.env.BLANK_MODELS || join(homedir(), '.blank', 'models'), 'parakeet-tdt-0.6b-v2-int8');
 const RATE = 16000;
 
 function ffmpeg() {
-  for (const file of [process.env.IMPERFECT_FFMPEG, ...(process.env.PATH ?? '').split(delimiter).map(dir => join(dir, 'ffmpeg'))].filter(Boolean)) {
+  for (const file of [process.env.BLANK_FFMPEG, ...(process.env.PATH ?? '').split(delimiter).map(dir => join(dir, 'ffmpeg'))].filter(Boolean)) {
     try { accessSync(file, constants.X_OK); return file; } catch {}
   }
   return null;
@@ -64,7 +64,7 @@ function decode(file) {
   });
 }
 
-const IDLE_MS = Number(process.env.IMPERFECT_VOICE_IDLE_MS) || 15 * 60_000;
+const IDLE_MS = Number(process.env.BLANK_VOICE_IDLE_MS) || 15 * 60_000;
 let worker = null, idle = null, next = 0;
 const waiting = new Map();
 function transcriber() {
@@ -89,7 +89,7 @@ function transcriber() {
 export async function hear(audio) {
   // Start warming the Parakeet worker immediately so cold model load overlaps with stream upload and ffmpeg decode.
   const w = transcriber();
-  const dir = await mkdtemp(join(tmpdir(), 'imperfect-voice-'));
+  const dir = await mkdtemp(join(tmpdir(), 'blank-voice-'));
   let samples;
   try { await pipeline(audio, createWriteStream(join(dir, 'audio'))); samples = await decode(join(dir, 'audio')); }
   finally { await rm(dir, { recursive: true, force: true }); }

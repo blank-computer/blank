@@ -1,4 +1,4 @@
-package computer.imperfect
+package computer.blank
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -25,7 +25,7 @@ import java.io.ByteArrayOutputStream
 
 /**
  * The floating panel's web view: one real WebView over the page, placed by the
- * page (`imperfectShell.view`) and reporting back to it (`window.imperfectView`).
+ * page (`blankShell.view`) and reporting back to it (`window.blankView`).
  * Slack, Gmail, Instagram sign in here and stay signed in: its own cookie
  * profile where the WebView has profiles, kept on disk.
  */
@@ -76,7 +76,7 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
         if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > 8 * d) moved = true
         if (moved) { v.translationX = fromX + e.rawX - downX; v.translationY = fromY + e.rawY - downY }
       }
-      MotionEvent.ACTION_UP -> p.evaluateJavascript("window.imperfectViewMini && imperfectViewMini(" +
+      MotionEvent.ACTION_UP -> p.evaluateJavascript("window.blankViewMini && blankViewMini(" +
         (if (moved) "{x:${(v.translationX - p.x) / d},y:${(v.translationY - p.y) / d}}" else "") + ")", null)
     }
     return true
@@ -93,13 +93,13 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     tell(v)
   }
 
-  /** The agent's browser: `js` run in this view, its value handed back to the page as `imperfectViewResult(id, json)`. */
+  /** The agent's browser: `js` run in this view, its value handed back to the page as `blankViewResult(id, json)`. */
   fun eval(id: String, js: String) {
     val v = view ?: return answer(id, "{\"error\":\"The browser is not open.\"}")
     v.evaluateJavascript(js) { answer(id, it) }
   }
   private fun answer(id: String, json: String?) {
-    page()?.evaluateJavascript("window.imperfectViewResult && window.imperfectViewResult(${JSONObject.quote(id)}, ${JSONObject.quote(json ?: "null")})", null)
+    page()?.evaluateJavascript("window.blankViewResult && window.blankViewResult(${JSONObject.quote(id)}, ${JSONObject.quote(json ?: "null")})", null)
   }
 
   /**
@@ -163,7 +163,7 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     val state = JSONObject()
       .put("url", v.url ?: "").put("title", v.title ?: "")
       .put("canBack", v.canGoBack()).put("canForward", v.canGoForward()).put("loading", loading)
-    p.evaluateJavascript("window.imperfectView && window.imperfectView($state)", null)
+    p.evaluateJavascript("window.blankView && window.blankView($state)", null)
   }
 
   @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -192,7 +192,7 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
       override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { loading = true; tell(view) }
       override fun onPageFinished(view: WebView, url: String) { loading = false; tell(view) }
       override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = tell(view)
-      // Links the web can't open (imperfect://pair, intent:, mailto:, an app's own link) go to the phone, as in a browser.
+      // Links the web can't open (blank://pair, intent:, mailto:, an app's own link) go to the phone, as in a browser.
       override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
         if (request.url.scheme in setOf("http", "https", "about", "data", "blob", "javascript")) return false
         runCatching { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
@@ -201,7 +201,7 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
       override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
         val was = view.url
         destroy()
-        page()?.evaluateJavascript("window.imperfectView && window.imperfectView({url:${JSONObject.quote(was ?: "")},title:'',canBack:false,canForward:false,loading:false,gone:true})", null)
+        page()?.evaluateJavascript("window.blankView && window.blankView({url:${JSONObject.quote(was ?: "")},title:'',canBack:false,canForward:false,loading:false,gone:true})", null)
         return true
       }
     }

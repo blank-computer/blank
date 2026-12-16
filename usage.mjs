@@ -1,5 +1,5 @@
 // Token and API-equivalent USD usage across local harness logs (~/.claude/projects,
-// ~/.codex/sessions) and imperfect's own threads/ (for harnesses without local token
+// ~/.codex/sessions) and blank's own threads/ (for harnesses without local token
 // logs, like Antigravity). Caches per-file hourly rollups in <home>/usage-cache.json
 // keyed by (mtimeMs, size) so warm refreshes only parse files that actually changed.
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';

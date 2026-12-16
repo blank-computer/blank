@@ -82,7 +82,7 @@ for (const name of ['codex', 'codex.tools']) test(`codex: the recorded stream gi
   assert.deepEqual(essence(events), essence(live));
   assert.equal(events.filter(e => e.type === 'thread.started').length, 1);
   assert.equal(session.busy(), false);
-  // Once its imperfect server was ready, the adapter asked which tools it loaded.
+  // Once its blank server was ready, the adapter asked which tools it loaded.
   if (stream.some(r => r.in?.params?.status === 'ready')) assert.deepEqual(loaded, [['show', 'ask', 'notify']]);
 });
 

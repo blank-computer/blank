@@ -5,11 +5,11 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
-// The harness's ACP server, started for one thread. Every line in and out is recorded when IMPERFECT_RECORD names a
+// The harness's ACP server, started for one thread. Every line in and out is recorded when BLANK_RECORD names a
 // file (the replay tests' fixtures).
 export function acpServer(name, command, args) {
   return ({ onMessage, onExit }) => {
-    const record = process.env.IMPERFECT_RECORD ? f => appendFileSync(process.env.IMPERFECT_RECORD, JSON.stringify(f) + '\n') : () => {};
+    const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
     const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
     const waiting = new Map();
     let seq = 0, buffer = '', ended = null;
@@ -105,9 +105,9 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
 }
 
 const toAcp = b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, data: b.data } : { type: 'text', text: String(b.text ?? '') };
-export const mcpServers = mcp => mcp ? [{ name: 'imperfect', command: mcp.command, args: mcp.args ?? [], env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }] : [];
+export const mcpServers = mcp => mcp ? [{ name: 'blank', command: mcp.command, args: mcp.args ?? [], env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }] : [];
 
-// One thread's session in the harness, behind imperfect's adapter contract. `h` is what the harness has of its own:
+// One thread's session in the harness, behind blank's adapter contract. `h` is what the harness has of its own:
 //   id, name, server            its id, the name it is called in notices, its ACP server (acpServer(...))
 //   authenticate(current, hello) the sign-in it already holds, or nothing
 //   session({cwd, mode, mcp})   the params of session/new and session/resume
@@ -115,10 +115,10 @@ export const mcpServers = mcp => mcp ? [{ name: 'imperfect', command: mcp.comman
 //   methods                     the notification methods that carry its updates (beyond session/update)
 //   asks                        its own requests to the client: method -> (params, reply) -> event | undefined
 //   settle(current, sessionId, want, set, emit) model, effort and mode, where they changed
-//   autoAllow                   permission requests are answered "allow" by imperfect itself in mode auto
+//   autoAllow                   permission requests are answered "allow" by blank itself in mode auto
 export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emit, server: makeServer = h.server }) {
   const ctx = {}, shape = { started: h.started, more: h.more };
-  const USAGE_POLL_MS = Number(process.env.IMPERFECT_USAGE_POLL_MS) || 10 * 60_000;
+  const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
   let server = null, sessionId = resume ?? null, opened = null, chain = Promise.resolve(), sending = 0, models = [], set = {};
   const usageTimer = h.afterTurn ? setInterval(() => { if (sending > 0) h.afterTurn(ctx, emit); }, USAGE_POLL_MS) : null;
   usageTimer?.unref?.();
@@ -141,7 +141,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
   function thread() {
     return opened ??= (async () => {
       const current = connect();
-      const hello = await current.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'imperfect', title: 'imperfect', version: '2' } });
+      const hello = await current.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'blank', title: 'blank', version: '2' } });
       await h.authenticate?.(current, hello);
       const params = h.session({ cwd, mode, mcp });
       const r = sessionId ? await current.request('session/resume', { sessionId, ...params }) : await current.request('session/new', params);
@@ -181,7 +181,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
     }
     const own = h.asks?.[method];
     if (own) { const event = own(params, answerIt => waiting.set(qid, answerIt), result => server?.respond(rpc, result)); if (event) return emit({ ...event, id: qid }); }
-    server?.refuse(rpc, `imperfect does not answer ${method}`);
+    server?.refuse(rpc, `blank does not answer ${method}`);
   }
 
   // One prompt after another: a later one waits its turn (neither harness takes one mid-turn).
@@ -225,7 +225,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
       emit({ type: 'answered', id: qid, answer });
       answerIt(answer);
     },
-    // Model and effort are settled with the next prompt (settle says what it could not set); the mode is imperfect's
+    // Model and effort are settled with the next prompt (settle says what it could not set); the mode is blank's
     // own here (whether it answers permission requests itself), in force at once.
     set(change) {
       if (change.model) model = change.model;

@@ -1,4 +1,4 @@
-// Where imperfect keeps everything, and how a thread process is started.
+// Where blank keeps everything, and how a thread process is started.
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, openSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -6,9 +6,9 @@ import { homedir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const root = process.env.IMPERFECT_HOME || join(homedir(), '.imperfect', 'v2');
+export const root = process.env.BLANK_HOME || join(homedir(), '.blank');
 export const threadsDir = join(root, 'threads');
-// Conversations from before imperfect, in the threads' own log shape: searched with threads/, never listed.
+// Conversations from before blank, in the threads' own log shape: searched with threads/, never listed.
 export const recordDir = join(root, 'record');
 export const runDir = join(root, 'run');
 export const threadDir = id => join(threadsDir, id);
@@ -51,9 +51,9 @@ export const kindOf = path => /^(image|video|audio)\//.exec(mimeOf(path))?.[1] ?
 function defaultLauncher() {
   if (process.platform !== 'linux') return '';
   try { execFileSync('systemd-run', ['--version'], { stdio: 'ignore' }); } catch { return ''; }
-  return 'systemd-run --user --scope --quiet --collect --slice=imperfectthreads.slice';
+  return 'systemd-run --user --scope --quiet --collect --slice=blankthreads.slice';
 }
-export const launcher = (process.env.IMPERFECT_LAUNCHER ?? defaultLauncher()).split(' ').filter(Boolean);
+export const launcher = (process.env.BLANK_LAUNCHER ?? defaultLauncher()).split(' ').filter(Boolean);
 
 // Whether a thread process answers on its socket.
 export function alive(id, timeout = 1000) {

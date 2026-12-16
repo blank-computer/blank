@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-process.env.IMPERFECT_HOME = mkdtempSync(join(tmpdir(), 'imperfect-test-'));
-delete process.env.IMPERFECT_RECORD;
+process.env.BLANK_HOME = mkdtempSync(join(tmpdir(), 'blank-test-'));
+delete process.env.BLANK_RECORD;
 
 export const fixture = name => readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
 

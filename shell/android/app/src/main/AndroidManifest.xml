@@ -30,7 +30,7 @@
       android:label="@string/app_name"
       android:supportsRtl="true"
       android:networkSecurityConfig="@xml/network"
-      android:theme="@style/Theme.Imperfect">
+      android:theme="@style/Theme.Blank">
     <activity
         android:name=".MainActivity"
         android:exported="true"
@@ -41,12 +41,12 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- imperfect://pair?link=<the pairing link, url-encoded> -->
+      <!-- blank://pair?link=<the pairing link, url-encoded> -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="imperfect" android:host="pair" />
+        <data android:scheme="blank" android:host="pair" />
       </intent-filter>
     </activity>
 

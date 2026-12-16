@@ -1,6 +1,6 @@
 // A command-line window, for the proofs:
 //   node tools/client.mjs new <harness> [cwd]
-//   node tools/client.mjs prompt <thread> <text>      (IMPERFECT_FILES=path,path attaches uploads)
+//   node tools/client.mjs prompt <thread> <text>      (BLANK_FILES=path,path attaches uploads)
 //   node tools/client.mjs upload <thread> <file>
 //   node tools/client.mjs threads
 //   node tools/client.mjs respond <thread> <question id> <answer>
@@ -13,7 +13,7 @@ import { root } from '../home.mjs';
 
 const [cmd, thread, ...rest] = process.argv.slice(2);
 const secret = readFileSync(join(root, 'secret'), 'utf8').trim();
-const base = `127.0.0.1:${process.env.IMPERFECT_V2_PORT ?? 5070}`;
+const base = `127.0.0.1:${process.env.BLANK_PORT ?? 5070}`;
 if (cmd === 'upload') {
   const r = await fetch(`http://${base}/upload?thread=${thread}&name=${encodeURIComponent(basename(rest[0]))}`, { method: 'PUT', body: readFileSync(rest[0]), headers: { authorization: `Bearer ${secret}` } });
   console.log((await r.json()).path ?? r.status);
@@ -27,7 +27,7 @@ ws.on('open', () => {
   send({ op: 'hello', secret });
   if (cmd === 'threads') send({ op: 'threads' });
   if (cmd === 'new') send({ op: 'new', harness: thread, cwd: rest[0] });
-  if (cmd === 'prompt') send({ op: 'prompt', thread, blocks: [{ type: 'text', text: rest.join(' ') }], files: process.env.IMPERFECT_FILES?.split(',') ?? [], from: 'cli' });
+  if (cmd === 'prompt') send({ op: 'prompt', thread, blocks: [{ type: 'text', text: rest.join(' ') }], files: process.env.BLANK_FILES?.split(',') ?? [], from: 'cli' });
   if (cmd === 'respond') send({ op: 'respond', thread, id: rest[0], answer: rest.slice(1).join(' ') });
   if (cmd === 'interrupt') send({ op: 'interrupt', thread });
   if (cmd === 'watch') send({ op: 'sub', thread, after: Number(rest[0]) || 0 });

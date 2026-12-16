@@ -1,6 +1,6 @@
 // Builds and offers the phone app in one step: `node tools/publish-android.mjs` runs Gradle's assembleRelease (Java
 // from JAVA_HOME, else mise's temurin-21; the key from the default in app/build.gradle.kts), or, given an APK, offers
-// that one. Copies it to $IMPERFECT_HOME/app/android.apk and writes android.json beside it from the version Gradle
+// that one. Copies it to $BLANK_HOME/app/android.apk and writes android.json beside it from the version Gradle
 // wrote next to the APK; the server serves both at /app/ behind the secret, and the app offers it when it is newer.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -12,10 +12,7 @@ let apk = process.argv[2];
 if (!apk) {
   const env = { ...process.env };
   env.JAVA_HOME ||= execFileSync('mise', ['where', 'java@temurin-21'], { encoding: 'utf8' }).trim();
-  // Niced in the workers' slice: this PC serves his sites.
-  execFileSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '--slice=imperfect-workers.slice', '-E', 'JAVA_HOME',
-    ...(env.IMPERFECT_ANDROID_SIGNING ? ['-E', 'IMPERFECT_ANDROID_SIGNING'] : []), 'nice', '-n', '10', './gradlew', '-q', 'assembleRelease'],
-    { cwd: android, env, stdio: 'inherit' });
+  execFileSync('nice', ['-n', '10', './gradlew', '-q', 'assembleRelease'], { cwd: android, env, stdio: 'inherit' });
   apk = join(android, 'app/build/outputs/apk/release/app-release.apk');
 }
 const { versionCode, versionName } = JSON.parse(readFileSync(join(dirname(apk), 'output-metadata.json'), 'utf8')).elements[0];

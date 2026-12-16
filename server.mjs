@@ -18,18 +18,18 @@ import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pag
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 import { createUsageTracker } from './usage.mjs';
 
-const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
+const PORT = Number(process.env.BLANK_PORT ?? 5070);
 const HARNESSES = ['claude', 'codex', 'antigravity'];
 // The harnesses installed on this computer, once at start: the page offers only these for a new thread.
 const detected = (await Promise.all(HARNESSES.map(h => import(`./harness/${h}.mjs`).then(m => m.detect()).then(d => d.installed && h).catch(() => null)))).filter(Boolean);
 
 // Settings, Harnesses: each one's state and its own sign-in, started here and shown in the page (one at a time per
-// harness, 15 minutes at most). imperfect never reads or keeps a credential: the harness does all of it.
+// harness, 15 minutes at most). blank never reads or keeps a credential: the harness does all of it.
 const signins = new Map(); // harness -> { url, code, paste, error, flow }
-// Apps: the person's own, listed in $IMPERFECT_HOME/apps.json, never in this code:
+// Apps: the person's own, listed in $BLANK_HOME/apps.json, never in this code:
 //   [{"name": "Mail", "url": "https://…", "icon": "mail.png"}, {"name": "Steam", "command": ["/path/to/steam"], "icon": "steam.png"}]
 // A url opens in the floating panel; a command runs on this computer, started by name only (never a command from the
-// page). Icons live beside it, in $IMPERFECT_HOME/apps/.
+// page). Icons live beside it, in $BLANK_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };
 // The person's own name and icon for their system: `name` and `icon.png` or `icon.svg` in the data folder, written
 // from Settings or by an agent. Neutral until they choose: "blank" and a blank tile.
@@ -106,7 +106,7 @@ const paired = given => same(given, secret);
 // HTTP sends the secret in a header; a <video> or <img> cannot, so the page's
 // own SameSite cookie stands in for it there.
 const authorized = req => paired(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1])
-  || paired(/(?:^|;\s*)imperfect=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]);
+  || paired(/(?:^|;\s*)blank=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]);
 
 // Voice is optional and checked live: once an agent installs the model and ffmpeg, it works without a restart.
 let voiceMod = null;
@@ -296,7 +296,7 @@ function imageThumb(thread, seq, file) {
 }
 
 // A file's bytes, the range asked for or whole: film plays and seeks.
-// Served files never run as imperfect's own page; a shown page's scripts run sandboxed.
+// Served files never run as blank's own page; a shown page's scripts run sandboxed.
 function sendFile(req, res, path, policy = 'sandbox', name = null, cacheControl = 'no-store') {
   const st = statSync(path), size = st.size;
   const etag = cacheControl !== 'no-store' ? `W/"${size}-${Math.trunc(st.mtimeMs)}"` : null;
@@ -324,7 +324,7 @@ function sendFile(req, res, path, policy = 'sandbox', name = null, cacheControl 
 // The agent's browser: a request is handed to one window and waited for: the device he named (`window`:
 // desk, laptop or phone), else the local PC desk when open, else a remote desk (laptop), else phone;
 // within the same tier, the one used last, else newest. Nothing is kept but the requests in flight.
-const BROWSE_MS = Number(process.env.IMPERFECT_BROWSE_MS) || 45_000;
+const BROWSE_MS = Number(process.env.BLANK_BROWSE_MS) || 45_000;
 const shells = new Map(); // a shell window's send -> {kind: desk|phone, local, used, since}: when he last used it, the order it came in
 let hellos = 0;
 const browsing = new Map(); // request id -> {to, done}
@@ -333,7 +333,7 @@ function browse({ window: kind, ...action }) {
   if (kind !== undefined && !['desk', 'laptop', 'phone'].includes(kind)) return Promise.resolve({ status: 400, error: 'window is desk, laptop or phone' });
   const match = s => !kind || (kind === 'laptop' ? s.kind === 'desk' && !s.local : s.kind === kind);
   const [to] = [...shells].filter(([, s]) => match(s)).sort(([, a], [, b]) => shellRank(b) - shellRank(a) || b.used - a.used || b.since - a.since)[0] ?? [];
-  if (!to) return Promise.resolve({ status: 503, error: kind ? `No ${kind} window of imperfect with a browser is open: the ${kind === 'phone' ? 'phone' : 'desk'} app must be open${kind === 'laptop' ? ' on that device' : ''}.` : 'No imperfect window with a browser is open: the desk app or the phone app must be open.' });
+  if (!to) return Promise.resolve({ status: 503, error: kind ? `No ${kind} window of blank with a browser is open: the ${kind === 'phone' ? 'phone' : 'desk'} app must be open${kind === 'laptop' ? ' on that device' : ''}.` : 'No blank window with a browser is open: the desk app or the phone app must be open.' });
   const id = randomUUID();
   return new Promise(resolve => {
     const timer = setTimeout(() => done({ status: 504, error: `The window did not answer within ${Math.round(BROWSE_MS / 1000)} seconds.` }), BROWSE_MS);
@@ -417,7 +417,7 @@ const http = createServer(async (req, res) => {
     const file = await shownBeside(path).catch(() => null);
     return file ? sendFile(req, res, file, 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads') : res.writeHead(404).end();
   }
-  // imperfect's own MCP, for agents outside it (outside.mjs): the secret in the header only, never the page's cookie.
+  // blank's own MCP, for agents outside it (outside.mjs): the secret in the header only, never the page's cookie.
   if (path === '/mcp') {
     if (!paired(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1])) return res.writeHead(401).end();
     if (req.method !== 'POST') return res.writeHead(405, { allow: 'POST' }).end(); // no stream to open: every answer is plain JSON
@@ -530,15 +530,15 @@ const http = createServer(async (req, res) => {
     if (path === '/voice' && req.method === 'GET') return json(res, 200, { available: Boolean(await voice()) });
     if (path === '/transcribe' && req.method === 'POST') {
       const v = await voice();
-      if (!v) return json(res, 501, { error: 'voice is not installed on this computer (sherpa-onnx-node, ffmpeg and the model in ~/.imperfect/models)' });
+      if (!v) return json(res, 501, { error: 'voice is not installed on this computer (sherpa-onnx-node, ffmpeg and the model in ~/.blank/models)' });
       return json(res, 200, await v.hear(req));
     }
     // What the dashboard should say by itself (page/updates.js): a plugin that failed, and core page files an update
     // changed while they have their own version.
     if (path === '/notices' && req.method === 'GET') {
       const files = pageUpdates().map(u => u.file);
-      return json(res, 200, [...failed.map(f => `The plugin "${f.name}" ${f.error}. The rest of imperfect carries on without it; ask an agent to fix ${join(root, 'plugins', f.name)}.`),
-        ...(files.length ? [`imperfect was updated, and you have your own version of ${files.join(', ')}. Yours still runs, without the update. Start a thread and ask its agent to merge the update into yours.`] : [])]);
+      return json(res, 200, [...failed.map(f => `The plugin "${f.name}" ${f.error}. The rest of blank carries on without it; ask an agent to fix ${join(root, 'plugins', f.name)}.`),
+        ...(files.length ? [`blank was updated, and you have your own version of ${files.join(', ')}. Yours still runs, without the update. Start a thread and ask its agent to merge the update into yours.`] : [])]);
     }
     // The plugins there are, and one change to them: { name, enabled } turns one on or off (a file named `disabled`
     // in its folder), anything else only loads them again. The server takes the new ones at once, each running
@@ -562,7 +562,7 @@ const http = createServer(async (req, res) => {
     if (route) {
       let value;
       try { value = await route({ req, res, url, threads, harnesses: detected, body: () => body(req), sendFile: (file, name) => sendFile(req, res, file, 'sandbox', name) }); }
-      catch (e) { console.error(`imperfect: a plugin's ${req.method} ${path} failed: ${e.stack ?? e}`); throw e; }
+      catch (e) { console.error(`blank: a plugin's ${req.method} ${path} failed: ${e.stack ?? e}`); throw e; }
       return res.headersSent ? undefined : value === undefined ? res.writeHead(204).end() : json(res, 200, value);
     }
     res.writeHead(404).end();
@@ -677,7 +677,7 @@ http.on('upgrade', (req, sock, head) => {
 });
 await loadPlugins('server');
 // What a plugin leaves running by itself (a timer, a promise nobody waits for) may fail without taking the server down.
-process.on('unhandledRejection', e => console.error(`imperfect: unhandled: ${e?.stack ?? e}`));
+process.on('unhandledRejection', e => console.error(`blank: unhandled: ${e?.stack ?? e}`));
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stopPlugins(); process.exit(0); });
 // The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
 // After a restart onto newer code, ask stale thread processes to exit cleanly (now if idle, else once their turn ends).
@@ -691,7 +691,7 @@ async function recycleStale() {
   }
 }
 http.listen(PORT, '127.0.0.1', async () => {
-  console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
+  console.log((process.env.BLANK_PORT = String(http.address().port)) && `blank on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
   recycleStale().catch(() => {});
   harnessCache.warm();
   usageStatsCache.warm();

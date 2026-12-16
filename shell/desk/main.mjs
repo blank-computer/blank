@@ -1,4 +1,4 @@
-// imperfect's desk app: one window around the page and nothing more. The page is all you
+// blank's desk app: one window around the page and nothing more. The page is all you
 // see; this owns only what a page cannot do: finding the page, a real signed-in web view for the floating panel,
 // the mic, downloads, and links that leave for the system's browser.
 import { app, BrowserWindow, Menu, WebContentsView, dialog, screen, session, shell } from 'electron';
@@ -8,16 +8,16 @@ import { homedir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 
 const HERE = import.meta.dirname;
-const HOME = process.env.IMPERFECT_HOME || join(homedir(), '.imperfect', 'v2');
-const PORT = Number(process.env.IMPERFECT_V2_PORT) || 5070;
-const WEB = 'persist:imperfect'; // the web view's own session: its sign-ins last and stay apart from the page
+const HOME = process.env.BLANK_HOME || join(homedir(), '.blank');
+const PORT = Number(process.env.BLANK_PORT) || 5070;
+const WEB = 'persist:blank'; // the web view's own session: its sign-ins last and stay apart from the page
 const MAC = process.platform === 'darwin';
 const web = url => /^https?:\/\//i.test(String(url));
 const read = file => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
 const list = dir => { try { return readdirSync(dir); } catch { return []; } };
 
-app.setName('imperfect');
-if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'imperfect', 'desk'));
+app.setName('blank');
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'blank', 'desk'));
 const DATA = app.getPath('userData');
 const keep = (name, value) => { mkdirSync(DATA, { recursive: true }); writeFileSync(join(DATA, name), value, { mode: 0o600 }); };
 
@@ -44,7 +44,7 @@ function amdWithRadv(env = process.env) {
     ...(env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':'), '/usr/local/share', '/usr/share'];
   if (dirs.some(dir => list(join(dir, 'vulkan/icd.d')).some(n => RADV.test(n)))) return true;
   const nix = '/run/opengl-driver/share/vulkan/icd.d', radv = list(nix).find(n => RADV.test(n));
-  if (radv) console.error(`imperfect: WebGL may crash on radeonsi; start with VK_ADD_DRIVER_FILES=${join(nix, radv)} to draw through Vulkan`);
+  if (radv) console.error(`blank: WebGL may crash on radeonsi; start with VK_ADD_DRIVER_FILES=${join(nix, radv)} to draw through Vulkan`);
   return false;
 }
 if (process.platform === 'linux' && !['use-angle', 'use-gl', 'disable-gpu'].some(s => app.commandLine.hasSwitch(s)) && amdWithRadv())

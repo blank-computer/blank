@@ -1,4 +1,4 @@
-package computer.imperfect
+package computer.blank
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -148,15 +148,15 @@ class MainActivity : AppCompatActivity() {
     w.settings.domStorageEnabled = true
     w.settings.mediaPlaybackRequiresUserGesture = false
     w.setBackgroundColor(getColor(R.color.ground))
-    // The seam: window.imperfectShell before the page's script runs.
-    w.addJavascriptInterface(Shell(), "imperfectAndroid")
-    val seam = "window.imperfectShell={kind:'android',version:'${packageManager.getPackageInfo(packageName, 0).versionName}'," +
-      "view:function(o){imperfectAndroid.view(typeof o==='string'?o:JSON.stringify(o))}," +
-      "viewDo:function(a){imperfectAndroid.viewDo(String(a))}," +
-      "viewEval:function(i,j){imperfectAndroid.viewEval(String(i),String(j))}," +
-      "viewShot:function(i,a){imperfectAndroid.viewShot(String(i),String(a))}," +
-      "viewType:function(t){imperfectAndroid.viewType(String(t))},viewKey:function(k){imperfectAndroid.viewKey(String(k))}," +
-      "edges:function(){return JSON.parse(imperfectAndroid.edges())}};"
+    // The seam: window.blankShell before the page's script runs.
+    w.addJavascriptInterface(Shell(), "blankAndroid")
+    val seam = "window.blankShell={kind:'android',version:'${packageManager.getPackageInfo(packageName, 0).versionName}'," +
+      "view:function(o){blankAndroid.view(typeof o==='string'?o:JSON.stringify(o))}," +
+      "viewDo:function(a){blankAndroid.viewDo(String(a))}," +
+      "viewEval:function(i,j){blankAndroid.viewEval(String(i),String(j))}," +
+      "viewShot:function(i,a){blankAndroid.viewShot(String(i),String(a))}," +
+      "viewType:function(t){blankAndroid.viewType(String(t))},viewKey:function(k){blankAndroid.viewKey(String(k))}," +
+      "edges:function(){return JSON.parse(blankAndroid.edges())}};"
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
       WebViewCompat.addDocumentStartJavaScript(w, seam, setOf(link!!.origin))
     w.webViewClient = object : WebViewClient() {
@@ -167,7 +167,7 @@ class MainActivity : AppCompatActivity() {
       override fun onPageFinished(view: WebView, url: String) {
         if (failed || url == "about:blank") return
         loaded = true
-        view.evaluateJavascript("window.imperfectEdges&&imperfectEdges($edgesNow)", null)
+        view.evaluateJavascript("window.blankEdges&&blankEdges($edgesNow)", null)
         hideCover()
         openWhenLoaded?.let { openWhenLoaded = null; openThread(it) }
       }
@@ -228,13 +228,13 @@ class MainActivity : AppCompatActivity() {
     val lp = w.layoutParams as FrameLayout.LayoutParams
     if (lp.bottomMargin != keys || lp.topMargin != 0 || lp.leftMargin != 0 || lp.rightMargin != 0)
       w.layoutParams = lp.apply { setMargins(0, 0, 0, keys) }
-    w.evaluateJavascript("window.imperfectEdges&&imperfectEdges($edgesNow)", null)
+    w.evaluateJavascript("window.blankEdges&&blankEdges($edgesNow)", null)
   }
 
   /** A WebView already placed clear of the bars and the keys: it is told of no inset, so none shrinks it twice. */
   fun noInsets(v: View) = ViewCompat.setOnApplyWindowInsetsListener(v) { _, _ -> WindowInsetsCompat.CONSUMED }
 
-  /** What the page calls: `imperfectShell.view(json)` and `imperfectShell.viewDo(what)`. */
+  /** What the page calls: `blankShell.view(json)` and `blankShell.viewDo(what)`. */
   inner class Shell {
     @JavascriptInterface fun view(json: String) = runOnUiThread { panel.place(json) }
     @JavascriptInterface fun viewDo(what: String) = runOnUiThread { panel.act(what) }
@@ -250,8 +250,8 @@ class MainActivity : AppCompatActivity() {
   fun openThread(id: String) {
     val w = web
     if (w == null || !loaded) { openWhenLoaded = id; return }
-    // The page defines imperfectOpen; give it a few seconds to finish starting.
-    w.evaluateJavascript("(function t(n){if(typeof imperfectOpen==='function')imperfectOpen(${JSONObject.quote(id)});" +
+    // The page defines blankOpen; give it a few seconds to finish starting.
+    w.evaluateJavascript("(function t(n){if(typeof blankOpen==='function')blankOpen(${JSONObject.quote(id)});" +
       "else if(n<50)setTimeout(function(){t(n+1)},200)})(0)", null)
   }
 

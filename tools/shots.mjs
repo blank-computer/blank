@@ -6,7 +6,7 @@
 // its capital height) against the row's, and the insets of its end buttons. Off by more than 1 px is marked !!.
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright-core');
 import { readFileSync, existsSync } from 'node:fs';
-const secret = readFileSync(`${process.env.HOME}/.imperfect/v2/secret`, 'utf8').trim();
+const secret = readFileSync(`${process.env.HOME}/.blank/secret`, 'utf8').trim();
 const out = new URL(`../shots/${process.argv[2] ?? '1b-2'}/`, import.meta.url).pathname;
 import('node:fs').then(fs => fs.mkdirSync(out, { recursive: true }));
 // A fulfilled page counts as off the machine, so Chromium's local network checks would refuse its socket.
@@ -128,7 +128,7 @@ function measure() {
 }
 const away = async p => { if (await p.locator('#show-away').isVisible()) { await p.locator('#show-away').click(); await p.waitForTimeout(300); } };
 const enter = title => async p => { await p.getByText(title, { exact: false }).first().click(); await p.waitForTimeout(600); };
-const openPage = async p => { await enter('Using your imperfect tools: show dot')(p); };
+const openPage = async p => { await enter('Using your blank tools: show dot')(p); };
 await shot('phone-dashboard', PHONE, { touch: true });
 await shot('phone-dashboard-empty', PHONE, { touch: true, mut: 'empty' });
 await shot('phone-dashboard-ask', PHONE, { touch: true, mut: 'ask' });
@@ -149,8 +149,8 @@ await shot('phone-thread-mic-readying', PHONE, { touch: true, act: async p => { 
 await shot('crop-phone-mic-readying', PHONE, { touch: true, scale: 3, crop: '#composer', act: async p => { await thr(p); await readying(p); await p.locator('#mic').click(); } });
 await shot('crop-phone-ask-mic-readying', PHONE, { touch: true, scale: 3, mut: 'ask', crop: '#waiting .ask', act: async p => { await readying(p); await p.locator('#waiting .mic-icon').first().click(); } });
 await shot('phone-thread-mic-refused', PHONE, { touch: true, act: async p => { await thr(p); await p.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })); }); await p.locator('#mic').click(); } });
-await shot('phone-thread-ask', PHONE, { touch: true, act: async p => { await away(p); await p.locator('.row').filter({ hasText: 'Small test of imperfect; keep replies' }).first().click(); await p.waitForTimeout(900); } });
-const shownPage = async p => { await p.evaluate(() => history.replaceState(null, '')); await away(p); await p.locator('.row').filter({ hasText: 'Small test of imperfect; keep replies' }).first().click(); await p.waitForTimeout(900);
+await shot('phone-thread-ask', PHONE, { touch: true, act: async p => { await away(p); await p.locator('.row').filter({ hasText: 'Small test of blank; keep replies' }).first().click(); await p.waitForTimeout(900); } });
+const shownPage = async p => { await p.evaluate(() => history.replaceState(null, '')); await away(p); await p.locator('.row').filter({ hasText: 'Small test of blank; keep replies' }).first().click(); await p.waitForTimeout(900);
   if (!await p.evaluate(() => { const b = [...document.querySelectorAll('.shown .open')].pop(); b?.click(); return Boolean(b); })) console.log('no page card'); await p.waitForTimeout(600); };
 await shot('desk-1280-thread-panel', DESK, { act: shownPage });
 await shot('desk-1920-thread-panel', BIG, { act: shownPage });

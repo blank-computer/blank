@@ -1,4 +1,4 @@
-package computer.imperfect
+package computer.blank
 
 import android.app.Activity
 import android.content.Intent
@@ -13,7 +13,7 @@ import java.net.URL
  * The app updates itself from the paired server (as v1's Update.kt). Coming to the front, at most every five
  * minutes, it asks `/app/android.json`; a higher versionCode than its own is offered in one small dialog. Update
  * downloads `/app/android.apk` into the cache with a progress line and hands it to Android's installer, which asks
- * the person (and the first time, to allow installs from imperfect). "Later" holds for that version until the app is
+ * the person (and the first time, to allow installs from blank). "Later" holds for that version until the app is
  * opened fresh. A server with nothing published, or a failed download, says nothing and changes nothing.
  */
 object Update {
@@ -61,7 +61,7 @@ object Update {
 
   private fun download(activity: Activity, link: Pairing.Link, size: Long, progress: (Int) -> Unit): File {
     val dir = File(activity.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-    val apk = File(dir, "imperfect.apk")
+    val apk = File(dir, "blank.apk")
     get(link, "/app/android.apk").use { input ->
       apk.outputStream().use { output ->
         val buffer = ByteArray(64 shl 10)
@@ -81,7 +81,7 @@ object Update {
     return apk
   }
 
-  /** Android's installer asks the person; the first time it also asks to allow installs from imperfect. */
+  /** Android's installer asks the person; the first time it also asks to allow installs from blank. */
   private fun install(activity: Activity, apk: File) {
     // The first time Android sends him to its "allow from this source" switch; back from it, it is offered again.
     if (!activity.packageManager.canRequestPackageInstalls()) lastAsked = 0L

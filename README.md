@@ -1,30 +1,28 @@
 <p align="left">
-  <img src="brand/mark.svg" width="44" height="44" alt="imperfect">
+  <img src="brand/mark.svg" width="44" height="44" alt="blank">
 </p>
 
-# imperfect
+# blank
 
-[![check](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+[![check](https://github.com/blank-computer/blank/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/blank-computer/blank/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 
 **Every harness. One malleable interface.**
 
-**Imperfect is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
+**blank is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
 
-Most apps are set in concrete. You adapt to them. Imperfect is made of clay. It adapts to you: every AI harness plugs in underneath, your own words sit in plain files on your disk, and you can reshape the interface or build new tools just by talking to it.
+Most apps are set in concrete. You adapt to them. blank is made of clay. It adapts to you: every AI harness plugs in underneath, your own words sit in plain files on your disk, and you can reshape the interface or build new tools just by talking to it.
 
 ```sh
-curl -fsSL https://imperfect.computer/install.sh | sh
+curl -fsSL https://blank.computer/install.sh | sh
 ```
 
-Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and let it assemble Imperfect like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
+Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and let it assemble blank like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
 
-Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [imperfect.computer](https://imperfect.computer) · [What is a meta harness?](https://imperfect.computer/meta-harness)
+Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [blank.computer](https://blank.computer) · [What is a meta harness?](https://blank.computer/meta-harness)
 
-![imperfect on desk and phone](brand/preview.png)
+## Why blank
 
-## Why imperfect
-
-- **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.imperfect/v2`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. Any agent, from any lab, searches it with one plain script (`node ~/imperfect/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using imperfect, and the memory stays readable.
+- **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.blank`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. Any agent, from any lab, searches it with one plain script (`node ~/blank/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using blank, and the memory stays readable.
 - **Make it yours without forking.** Say what you want changed and the agent you are talking to writes it into your own files, outside the code, where updates never touch them:
   - the system's name and icon (`name`, `icon.png` or `icon.svg`)
   - a theme (`theme.css`, loaded after the built-in styles, so it can restyle any part of the interface)
@@ -35,7 +33,7 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
 
   You keep taking updates and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
 - **Phone and desk as equals.** The same threads and the same interface on both: a web page, a desk app and an Android app, all talking to the server on your computer, privately over Tailscale. Speak instead of type (optional offline speech-to-text), and get a notification only when an agent needs you.
-- **Each lab's own runtime, signed in with your own account.** imperfect drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; imperfect never reads or stores a credential.
+- **Each lab's own runtime, signed in with your own account.** blank drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; blank never reads or stores a credential.
 - **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
 - **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives up to the latest 48,000 characters of the conversation and is told how to search the rest (see [what carries over](#switch-agents-in-a-thread)).
 - **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch) and `title`.
@@ -44,21 +42,21 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
 
 There are many good tools for running coding agents; [awesome-agent-orchestrators](https://github.com/andyrewlee/awesome-agent-orchestrators) lists dozens. Briefly and fairly:
 
-- **[T3 Code](https://github.com/pingdotgg/t3code)** is a polished control surface for coding agents on web, desktop and mobile, and supports more harnesses than imperfect (Cursor and OpenCode too). Choose it if you want a dedicated coding GUI across the most harnesses. imperfect is narrower in harnesses and broader in purpose: a personal system for any work, not only code, built around one verbatim memory you own and an interface you reshape by asking.
-- **[Happier](https://github.com/happier-dev/happier), [Happy](https://github.com/slopus/happy), [Gerdr](https://github.com/gerdr-dev/gerdr)** and similar apps reach agents on your machines from phone, desktop and web, some with end-to-end encryption or chat integrations. imperfect keeps everything on your computer and your tailnet, with no relay of ours, and adds the shared ground-truth memory.
-- **Terminal multiplexers and worktree runners** (claude-squad, herdr and the like) are the better fit for many parallel agents on git branches with diff review. imperfect has no worktree manager or diff view; it is one conversation per thread.
-- **Editor integrations** (Zed via ACP, GitHub Agent HQ) put agents inside an editor or a forge. imperfect sits outside any editor, on your whole computer.
+- **[T3 Code](https://github.com/pingdotgg/t3code)** is a polished control surface for coding agents on web, desktop and mobile, and supports more harnesses than blank (Cursor and OpenCode too). Choose it if you want a dedicated coding GUI across the most harnesses. blank is narrower in harnesses and broader in purpose: a personal system for any work, not only code, built around one verbatim memory you own and an interface you reshape by asking.
+- **[Happier](https://github.com/happier-dev/happier), [Happy](https://github.com/slopus/happy), [Gerdr](https://github.com/gerdr-dev/gerdr)** and similar apps reach agents on your machines from phone, desktop and web, some with end-to-end encryption or chat integrations. blank keeps everything on your computer and your tailnet, with no relay of ours, and adds the shared ground-truth memory.
+- **Terminal multiplexers and worktree runners** (claude-squad, herdr and the like) are the better fit for many parallel agents on git branches with diff review. blank has no worktree manager or diff view; it is one conversation per thread.
+- **Editor integrations** (Zed via ACP, GitHub Agent HQ) put agents inside an editor or a forge. blank sits outside any editor, on your whole computer.
 
-What imperfect does not do yet: no native iPhone app (Safari works, with a home-screen icon), no Cursor or OpenCode harness, no team or multi-user mode (it is built for one person), no hosted version.
+What blank does not do yet: no native iPhone app (Safari works, with a home-screen icon), no Cursor or OpenCode harness, no team or multi-user mode (it is built for one person), no hosted version.
 
 ## What you need
 
 The whole flat-pack checklist before you start. Only the first two lines are required; the rest depend on what you want to use.
 
-- **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64; autostart on WSL needs systemd turned on). Your computer runs Imperfect and has to stay awake while you use it from your phone.
+- **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64; autostart on WSL needs systemd turned on). Your computer runs blank and has to stay awake while you use it from your phone.
 - **Your own AI subscription:** at least one of Claude Code, Codex or Antigravity, signed in by you.
 - **Phone access (Android and iPhone):** a free [Tailscale](https://tailscale.com) account on both your computer and your phone, with HTTPS turned on (`tailscale serve`). See [Use it from your phone](#use-it-from-your-phone).
-- **Android:** use the prebuilt APK from [GitHub Releases](https://github.com/imperfect-computer/imperfect/releases/latest), or have your agent build `shell/android` with your own name and icon.
+- **Android:** use the prebuilt APK from [GitHub Releases](https://github.com/blank-computer/blank/releases/latest), or have your agent build `shell/android` with your own name and icon.
 - **iPhone:** works today in Safari over Tailscale (use Share, then **Add to Home Screen**; no background push notifications yet). Building a native iOS app from [shell/ios/README.md](shell/ios/README.md) requires a Mac with Xcode and a paid Apple Developer account (US$99/yr) for background notifications (APNs) and builds that do not expire every 7 days.
 - **Optional extras:** local offline speech-to-text (`ffmpeg` plus a ~480 MB model download) and the Electron desk app (`shell/desk`).
 
@@ -69,19 +67,19 @@ Two ways, same installer.
 ### Run it yourself
 
 ```sh
-curl -fsSL https://imperfect.computer/install.sh | sh
+curl -fsSL https://blank.computer/install.sh | sh
 ```
 
-Prefer to read it first? `curl -fsSL https://imperfect.computer/install.sh -o install.sh`, read `install.sh`, then `sh install.sh`.
+Prefer to read it first? `curl -fsSL https://blank.computer/install.sh -o install.sh`, read `install.sh`, then `sh install.sh`.
 
-Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `main` branch. What you changed lives in your data folder, so an update never refuses to run because of it and never overwrites it.
+Installs into `~/blank`, installs Node.js 22 under `~/.blank/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `main` branch. What you changed lives in your data folder, so an update never refuses to run because of it and never overwrites it.
 
 ### Or let your agent set it up
 
 If you already use Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode, paste this into it:
 
 ```text
-Set up imperfect for me by following https://raw.githubusercontent.com/imperfect-computer/imperfect/main/INSTALL.md
+Set up blank for me by following https://raw.githubusercontent.com/blank-computer/blank/main/INSTALL.md
 (read README.md and install.sh first and tell me in a few lines what will change before running anything).
 ```
 
@@ -90,20 +88,20 @@ Your existing agent runs the installer, offers to unify your past sessions into 
 ## Security & privacy
 
 - **New threads start in automatic mode:** agents run commands and edit files on your computer without asking first. To have a thread ask, open **⋯** in the thread and set **Mode** to **Asks before acting**.
-- **Your local link is a key.** Anyone with `http://127.0.0.1:5070/#<secret>` or your phone pairing link can use imperfect as you. Keep it to yourself; reach it from your phone only over your private tailnet.
+- **Your local link is a key.** Anyone with `http://127.0.0.1:5070/#<secret>` or your phone pairing link can use blank as you. Keep it to yourself; reach it from your phone only over your private tailnet.
 - **Masking is best-effort.** When a thread switches harness, recognisable keys and passwords are masked in the history passed on, but not every secret is recognisable.
 - **Providers receive what you send them.** Each lab gets the conversation you have with its agent (and, after a switch, the history passed on) under its own terms.
-- **Your memory is plain files on one disk.** Back up `~/.imperfect/v2`; nothing of yours is kept anywhere else.
+- **Your memory is plain files on one disk.** Back up `~/.blank`; nothing of yours is kept anywhere else.
 
 ## Make it yours
 
-It starts as **blank** with a blank tile for an icon. Name it and give it an icon by asking your agent: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The prebuilt Android APK keeps a plain tile and "blank", unless you have your agent build `shell/android` with your own name and icon.
+It starts as **blank** with an outline tile for an icon. Name it and give it an icon by asking your agent: the name lives in `~/.blank/name`, and the icon is a square `~/.blank/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.blank/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The prebuilt Android APK keeps a plain tile and "blank", unless you have your agent build `shell/android` with your own name and icon.
 
-**The interface itself.** Anything deeper than a theme goes in `~/.imperfect/v2/page/`. A file there is served instead of imperfect's own page file of the same name (copy the core file, edit the copy), and a file only you have is served too, so a small module of your own often does it. Nobody edits the code folder, so there is no fork. When an update changes a core file you have your own version of, yours keeps running, the dashboard says so, and your next agent is handed the upstream diff to merge into yours. Edits found in the code folder's `page/` are moved into yours by `install.sh` rather than stopping the update. Page files are served before pairing, like imperfect's own: put nothing private in them.
+**The interface itself.** Anything deeper than a theme goes in `~/.blank/page/`. A file there is served instead of blank's own page file of the same name (copy the core file, edit the copy), and a file only you have is served too, so a small module of your own often does it. Nobody edits the code folder, so there is no fork. When an update changes a core file you have your own version of, yours keeps running, the dashboard says so, and your next agent is handed the upstream diff to merge into yours. Edits found in the code folder's `page/` are moved into yours by `install.sh` rather than stopping the update. Page files are served before pairing, like blank's own: put nothing private in them.
 
 ## Plugins
 
-What the page alone cannot do goes in a plugin: a folder in `~/.imperfect/v2/plugins/<name>/` with one file, `plugin.mjs`. A plugin can:
+What the page alone cannot do goes in a plugin: a folder in `~/.blank/plugins/<name>/` with one file, `plugin.mjs`. A plugin can:
 
 - add routes to the server, always behind the pairing secret
 - give agents new tools, in the threads it chooses
@@ -112,17 +110,17 @@ What the page alone cannot do goes in a plugin: a folder in `~/.imperfect/v2/plu
 - ship its own page files, through the same `page/` layer
 - start and stop something that runs by itself
 
-Updates never touch a plugin. If a plugin fails to load, Imperfect skips it, shows the error on your dashboard, and keeps everything else running. `node ~/imperfect/tools/plugins.mjs` lists them, reloads them without a restart (no conversation ends), and turns one off or on.
+Updates never touch a plugin. If a plugin fails to load, blank skips it, shows the error on your dashboard, and keeps everything else running. `node ~/blank/tools/plugins.mjs` lists them, reloads them without a restart (no conversation ends), and turns one off or on.
 
-Sharing is the folder: put it in a git repository and anyone can `node ~/imperfect/tools/plugins.mjs install <address>`. It arrives **disabled**, because a plugin is code that runs as you, with everything you can reach: read it, or have an agent read it to you, then enable it.
+Sharing is the folder: put it in a git repository and anyone can `node ~/blank/tools/plugins.mjs install <address>`. It arrives **disabled**, because a plugin is code that runs as you, with everything you can reach: read it, or have an agent read it to you, then enable it.
 
 [PLUGINS.md](PLUGINS.md) is the whole API, and [`examples/plugins/hello`](examples/plugins/hello) is a whole plugin in thirty lines. Or just ask the agent you are talking to: every agent is told where plugins live and how they are written.
 
 ## Getting started
 
-1. **Open imperfect** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/imperfect/shell/desk && npm install && npm start`).
+1. **Open blank** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/blank/shell/desk && npm install && npm start`).
 2. **Sign in to at least one agent** on the opening screen (Claude Code, Codex or Antigravity), using your own subscription.
-3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.imperfect/models/`), the desk app, phone pairing, or additional harnesses.
+3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.blank/models/`), the desk app, phone pairing, or additional harnesses.
 
 ### Switch agents in a thread
 
@@ -144,25 +142,25 @@ tailscale serve --bg http://127.0.0.1:5070
 
 Open **Settings → Pair your phone** to copy your private pairing link:
 
-- **Android:** install [`imperfect-android.apk`](https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk) and paste your pairing link, or ask your agent to build `shell/android` with your own name and icon.
+- **Android:** install [`blank-android.apk`](https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk) and paste your pairing link, or ask your agent to build `shell/android` with your own name and icon.
 - **iPhone:** open your pairing link in Safari, tap Share, and choose **Add to Home Screen**. For a native iOS app with background notifications, see [shell/ios/README.md](shell/ios/README.md) (requires a Mac with Xcode and a paid US$99/yr Apple Developer account).
 
 ## Ground-truth memory
 
 Hand-crafted memory systems (custom extraction pipelines, lossy summaries, proprietary schemas) bake in today's limits and quietly drift from what you actually said as models improve.
 
-imperfect keeps **ground truth**, verbatim, in `~/.imperfect/v2`:
+blank keeps **ground truth**, verbatim, in `~/.blank`:
 
 - `threads/`: every thread's log, uploads, and kept `shown/` artifacts (copied in so they stay durable even if a working folder moves). Ephemeral tool-call exhaust is left out.
-- `record/`: optional imported conversation history (`node ~/imperfect/import.mjs --dry-run` previews local Claude Code, Codex, and Antigravity sessions; `node ~/imperfect/import.mjs` brings them in; `node ~/imperfect/import.mjs --help` shows the 3-line JSONL shape for importing any other harness such as Pi, OpenCode, or Cursor).
+- `record/`: optional imported conversation history (`node ~/blank/import.mjs --dry-run` previews local Claude Code, Codex, and Antigravity sessions; `node ~/blank/import.mjs` brings them in; `node ~/blank/import.mjs --help` shows the 3-line JSONL shape for importing any other harness such as Pi, OpenCode, or Cursor).
 - `apps.json` and `prompt.md`: your Apps drawer entries and standing instructions appended to every agent.
 
 Every agent queries the record directly with `search.mjs`:
 
 ```sh
-node ~/imperfect/search.mjs <words…>        # your words first, then shown artifacts and agents', newest first
-node ~/imperfect/search.mjs --thread <id>   # one thread's clean ground truth
-node ~/imperfect/search.mjs --since 7d      # chronological ground truth (24h, 7d, 2w, or YYYY-MM-DD; optional --until)
+node ~/blank/search.mjs <words…>        # your words first, then shown artifacts and agents', newest first
+node ~/blank/search.mjs --thread <id>   # one thread's clean ground truth
+node ~/blank/search.mjs --since 7d      # chronological ground truth (24h, 7d, 2w, or YYYY-MM-DD; optional --until)
 ```
 
 ## How it is laid out
@@ -175,7 +173,7 @@ thread.mjs       one thread: runs a harness, writes its log, answers on a socket
 harness/         one adapter per harness, one contract (Antigravity speaks ACP through acp.mjs)
 tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title
 plugins.mjs      loads your plugins (PLUGINS.md; tools/plugins.mjs lists, reloads, installs them)
-outside.mjs      imperfect as an MCP server (/mcp), for agents elsewhere
+outside.mjs      blank as an MCP server (/mcp), for agents elsewhere
 search.mjs       ground-truth memory: keyword search, --thread <id>, --since/--until
 prompt.md        what every agent is told
 page/            the web UI, plain ES modules, no build step (browse.js handles the agent's browser)

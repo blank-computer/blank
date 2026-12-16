@@ -26,4 +26,4 @@ data=$(mktemp -d)
 exec systemd-run --user $slice --wait --collect --pipe -q -p RuntimeMaxSec=200 -E WAYLAND_DISPLAY=$display -E XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
   ${NIX_LD_LIBRARY_PATH:+-E NIX_LD_LIBRARY_PATH="$NIX_LD_LIBRARY_PATH"} -E HOME="$HOME" -E XDG_SESSION_TYPE=wayland \
   ${VK_ADD_DRIVER_FILES:+-E VK_ADD_DRIVER_FILES="$VK_ADD_DRIVER_FILES"} \
-  ${DESK_TRY_UA:+-E DESK_TRY_UA="$DESK_TRY_UA"} ${DESK_APP:+-E DESK_APP="$DESK_APP"} ${DESK_APP:+-E DESK_APP="$DESK_APP"} ${IMPERFECT_V2_PORT:+-E IMPERFECT_V2_PORT="$IMPERFECT_V2_PORT"} ${IMPERFECT_HOME:+-E IMPERFECT_HOME="$IMPERFECT_HOME"} "$electron" "$here/test/drive.mjs" "$1" --user-data-dir="$data"
+  ${DESK_TRY_UA:+-E DESK_TRY_UA="$DESK_TRY_UA"} ${DESK_APP:+-E DESK_APP="$DESK_APP"} ${DESK_APP:+-E DESK_APP="$DESK_APP"} ${BLANK_PORT:+-E BLANK_PORT="$BLANK_PORT"} ${BLANK_HOME:+-E BLANK_HOME="$BLANK_HOME"} "$electron" "$here/test/drive.mjs" "$1" --user-data-dir="$data"

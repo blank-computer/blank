@@ -1,6 +1,10 @@
 {
-  "name": "imperfect",
+  "name": "blank",
   "version": "2.0.0-stage0",
+  "description": "Every harness. One malleable interface.",
+  "homepage": "https://blank.computer",
+  "repository": "github:blank-computer/blank",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

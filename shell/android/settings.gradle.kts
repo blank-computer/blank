@@ -12,5 +12,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "imperfect"
+rootProject.name = "blank"
 include(":app")

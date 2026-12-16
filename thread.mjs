@@ -366,7 +366,7 @@ async function handle(socket, msg) {
       const from = Math.max(1, Number(msg.from) || to - 199);
       return reply({ op: 'read', from, to, last: lines.length, events: lines.slice(from - 1, to).map(parsed).filter(Boolean) });
     }
-    case 'interrupt': return session.interrupt();
+    case 'interrupt': clearTimeout(limit.timer); limit.timer = null; return session.interrupt();
     case 'respond': return respond(msg.id, msg.answer);
     case 'dismiss': return dismiss(String(msg.id));
     // A new native session, on this harness or another. With fresh, nothing earlier goes with it: the next

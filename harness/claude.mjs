@@ -342,10 +342,14 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
       return { queued: false };
     },
     interrupt() {
-      if (!turn && state === 'idle') return;
+      if (!turn && state === 'idle' && !background.size && !waiting.size) return;
       ctx.interrupted = true;
       for (const [qid, done] of waiting) { emit({ type: 'answered', id: qid, answer: null, cancelled: true }); done(null); }
-      q?.interrupt().catch(() => {});
+      for (const tid of [...background]) {
+        if (q?.stopTask) q.stopTask(tid).catch(() => { background.delete(tid); });
+        else background.delete(tid);
+      }
+      if (turn || state !== 'idle') q?.interrupt().catch(() => {});
     },
     respond(qid, answer) {
       const done = waiting.get(qid);

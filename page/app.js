@@ -106,25 +106,6 @@ function ownIdentity(id) {
   const src = `/icon?v=${id.icon}`;
   for (const rel of ['icon', 'apple-touch-icon']) document.querySelector(`link[rel="${rel}"]`)?.setAttribute('href', src);
 }
-async function changeIdentity(path, init) {
-  const r = await fetch(path, { ...init, headers: { ...auth, ...init.headers } }).then(r => r.json(), () => null);
-  if (!r || r.error) return flash(r?.error ?? 'Offline: try again once it is back.');
-  ownIdentity(r);
-}
-function identityFields() {
-  const name = Object.assign(h('input'), { value: state.identity?.name ?? '', placeholder: 'Your system' });
-  name.onchange = () => changeIdentity('/identity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value }) });
-  const pick = h('button', 'link', 'Choose a picture'), blank = h('button', 'link', 'Use a blank tile');
-  pick.onclick = () => {
-    const input = Object.assign(h('input'), { type: 'file', accept: 'image/png,image/svg+xml' });
-    input.onchange = () => input.files[0] && changeIdentity('/icon', { method: 'PUT', headers: { 'content-type': input.files[0].type }, body: input.files[0] });
-    input.click();
-  };
-  blank.onclick = () => changeIdentity('/icon', { method: 'DELETE' });
-  const icon = h('span', 'value');
-  icon.append(pick, ' · ', blank);
-  return [field('Name', name), field('Icon', icon)];
-}
 function receive(msg) {
   if (msg.op === 'hello') {
     // A different version on reconnect: reload once nothing he is writing or saying would be lost.
@@ -1143,27 +1124,24 @@ function drawPair(wrap, info) {
     b.onclick = () => navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1500); }, () => flash('Copy it by hand.'));
     return b;
   };
-  const showLink = h('button', 'link', 'Show the link');
+  const showLink = h('button', 'link', 'Show link');
   showLink.onclick = () => showLink.replaceWith(h('code', null, link));
-  const apk = Object.assign(h('a', 'link', 'Download Android app (APK)'), { href: APK_URL, target: '_blank', rel: 'noopener' });
   const parts = [];
   if (origin) {
-    parts.push(h('p', 'hint', 'Open this link on your phone or another computer. Anyone with it can use imperfect.'),
-      pairOf(showLink, copyOf(link)));
+    parts.push(pairOf(showLink, copyOf(link, 'Copy link')));
   } else {
     const cmd = `tailscale serve --bg http://127.0.0.1:${info?.port ?? 5070}`;
-    parts.push(h('p', 'hint', 'This computer is only reachable locally right now. To pair your phone, install Tailscale on both devices and run (or ask an agent to run):'),
-      pairOf(h('code', null, cmd), copyOf(cmd)),
-      pairOf(showLink, copyOf(link, 'Copy local link')));
+    parts.push(pairOf(h('code', null, cmd), copyOf(cmd)), pairOf(showLink, copyOf(link, 'Copy local')));
   }
-  parts.push(pairOf(apk),
-    h('p', 'hint', 'Android: download the APK on your phone, allow installing from your browser once, then paste the pairing link. iPhone: native app is not built yet (see shell/ios/README.md to build it); open the link in your browser in the meantime.'));
+  if (shell?.kind !== 'android') {
+    parts.push(pairOf(Object.assign(h('a', 'link', 'Android APK'), { href: APK_URL, target: '_blank', rel: 'noopener' })));
+  }
   wrap.replaceChildren(...parts);
 }
 
 const settingsCache = { harnesses: null, instructions: null, pair: null };
 function drawInstructions(instBox, files) {
-  if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet. Ask an agent to create ~/.agents/AGENTS.md.'));
+  if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet.'));
   instBox.replaceChildren(...files.map(f => {
     const el = h('details', 'instructions');
     el.append(h('summary', null, f.path), h('pre', null, f.text));
@@ -1173,22 +1151,25 @@ function drawInstructions(instBox, files) {
 function windowSettings() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
-  const box = h('div'), body = h('div', 'sheet-body settings'), again = h('button', 'link', 'Open the sign-in screen');
-  again.onclick = () => { closePanel(); welcome(true); };
-  const voiceVal = h('span', 'value', state.voice == null ? 'Not known while offline' : state.voice ? 'Installed' : 'Not installed (ask an agent to set up voice)');
+  const box = h('div'), body = h('div', 'sheet-body settings');
   const instBox = h('div');
   if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
   else instBox.append(h('p', 'hint', 'Loading…'));
+  const footer = h('p', 'hint');
+  const drawFooter = () => {
+    footer.textContent = [
+      state.voice == null ? null : state.voice ? 'Voice on' : 'Voice off',
+      state.version?.slice(0, 7) ?? null,
+      shell?.kind === 'android' ? `App ${shell.version ?? 'old'}` : null,
+    ].filter(Boolean).join(' · ');
+  };
+  drawFooter();
   body.append(
-    h('h3', null, 'Harnesses'), box, again,
-    h('h3', null, 'Look'), ...identityFields(), field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
+    h('h3', null, 'Harnesses'), box,
+    field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
     h('h3', null, 'Instructions'), instBox,
-    h('h3', null, 'Pair your phone or another device'), pairBox,
-    h('h3', null, 'This computer'),
-    field('Voice', voiceVal),
-    field('Version', h('span', 'value', state.version?.slice(0, 7) ?? 'Not known while offline')),
-    // The phone app's own build, so a stale one is plain (4 Dec); an app from before this says nothing of itself.
-    ...(shell?.kind === 'android' ? [h('h3', null, 'This phone'), field('App', h('span', 'value', shell.version ?? 'older than 2.0.4856'))] : []));
+    h('h3', null, 'Pair'), pairBox,
+    footer);
   // Settings fill the floating panel, not a sheet over everything (his word, 4 Dec); pressed again, they close.
   fill(body, { name: 'Settings' });
   if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
@@ -1207,9 +1188,9 @@ function windowSettings() {
     if (pairBox.isConnected && changed) drawPair(pairBox, d);
   });
   fetch('/voice', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d || !voiceVal.isConnected) return;
+    if (!d || !footer.isConnected) return;
     state.voice = Boolean(d.available);
-    voiceVal.textContent = state.voice ? 'Installed' : 'Not installed (ask an agent to set up voice)';
+    drawFooter();
   });
 }
 // Harnesses (his word, 4 Dec): each one signed in or not, and its own sign-in started here: its link, and its code to

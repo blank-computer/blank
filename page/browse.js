@@ -250,9 +250,14 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
       if (a.action === 'open' && !String(a.url ?? '').trim()) throw new Error('open needs a url');
       const src = a.action === 'open' ? address(String(a.url)) : undefined, moves = ['open', 'back', 'forward'].includes(a.action);
       if (src) { web.loading = true; web.url = null; store.set('browser', src); } // until the view says it loaded something: it may not have begun yet
-      if ($('panel').hidden) openBackgroundBrowser(src);
+      const wantVisible = a.action === 'show' || Boolean(a.show);
+      if (wantVisible) {
+        if ($('panel').hidden || web.bg || web.mini || !$('browser').classList.contains('in')) openBrowser(src);
+        else if (src) go(src);
+      } else if ($('panel').hidden) openBackgroundBrowser(src);
       else if (!$('browser').classList.contains('in')) openBrowser(src);
       else if (src) go(src);
+      if (a.action === 'show') { send({ op: 'browsed', id, result: `Brought the browser into view. ${at()}` }); return; }
       if (moves && a.action !== 'open') go(null, a.action === 'back' ? -1 : 1);
       await (moves ? settled() : (async () => { for (let n = 0; n < 40 && shell.kind === 'electron' && !web.el?.ready; n++) await pause(250); })());
       if (a.action === 'upload') { // the files go in a megabyte at a time; only their names and lengths with the upload itself

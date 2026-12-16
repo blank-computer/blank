@@ -11,7 +11,7 @@ export const detect = async () => ({ installed: true });
 const limit = readFileSync(new URL('../test/fixtures/claude.limit.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
 const frame = f => ({ session_id: 'fake-session', ...f });
 
-let opens = 0, staleAt = 0;
+let opens = 0, staleAt = 0, broken = false;
 function query({ prompt }) {
   const gen = ++opens;
   async function* play() {
@@ -20,6 +20,7 @@ function query({ prompt }) {
       const text = m.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
       const images = m.message.content.filter(b => b.type === 'image' && b.source.data).length;
       const said = m.message.content.filter(b => b.type === 'text').at(-1)?.text ?? ''; // the request itself, after any context
+      if (/^(break|mend) settings/.test(said)) broken = said.startsWith('break');
       if (said.startsWith('limit')) {
         for (const line of limit) yield JSON.parse(line.replace('"RESET"', String(Math.ceil(Date.now() / 1000) + 1)));
         continue;
@@ -53,7 +54,9 @@ function query({ prompt }) {
       yield frame({ type: 'result', subtype: 'success', usage: {} });
     }
   }
-  return Object.assign(play(), { accountInfo: async () => ({ subscriptionType: 'Claude Max', apiProvider: 'firstParty' }), interrupt: async () => {}, close() {} });
+  // "break settings" makes the session refuse every setting until "mend settings", as a Claude Code that fails to apply one.
+  const setting = async () => { if (broken) throw new Error('the session refused it'); };
+  return Object.assign(play(), { setModel: setting, applyFlagSettings: setting, setPermissionMode: setting, accountInfo: async () => ({ subscriptionType: 'Claude Max', apiProvider: 'firstParty' }), interrupt: async () => {}, close() {} });
 }
 
 export const open = options => claude({ ...options, query });

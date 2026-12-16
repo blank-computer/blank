@@ -332,11 +332,24 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
       emit({ type: 'answered', id: qid, answer });
       done(answer);
     },
-    set(change) {
-      if (change.model) { model = change.model; q?.setModel(model).catch(() => {}); }
-      if (change.effort) { effort = change.effort; q?.applyFlagSettings({ effortLevel: effort }).catch(() => {}); }
-      if (change.fast != null) { fast = change.fast; q?.applyFlagSettings({ fastMode: fast !== false }).catch(() => {}); }
-      if (change.mode) { mode = change.mode; q?.setPermissionMode(permission(mode)).catch(() => {}); }
+    // Each setting goes to the live session now (with none live, the next one starts with it). One the session
+    // refuses, or does not answer within ten seconds, is put back as it was and named in what this returns
+    // ({ mode: 'why' }): the thread then neither keeps nor reports it. Above all the mode: never "asks before acting"
+    // on the page while Claude Code still acts without asking, nor the other way round.
+    async set(change) {
+      const failed = {};
+      const live = async (key, undo, send) => {
+        if (!q) return;
+        let timer;
+        try { await Promise.race([send(q), new Promise((_, no) => { timer = setTimeout(() => no(new Error('Claude Code did not answer')), 10_000); })]); }
+        catch (e) { undo(); failed[key] = e?.message ?? String(e); }
+        finally { clearTimeout(timer); }
+      };
+      if (change.model) { const was = model; model = change.model; await live('model', () => { model = was; }, q => q.setModel(model)); }
+      if (change.effort) { const was = effort; effort = change.effort; await live('effort', () => { effort = was; }, q => q.applyFlagSettings({ effortLevel: effort })); }
+      if (change.fast != null) { const was = fast; fast = change.fast; await live('fast', () => { fast = was; }, q => q.applyFlagSettings({ fastMode: fast !== false })); }
+      if (change.mode) { const was = mode; mode = change.mode; await live('mode', () => { mode = was; }, q => q.setPermissionMode(permission(mode))); }
+      return failed;
     },
     busy: () => turn || pending.length > 0 || state !== 'idle' || background.size > 0 || waiting.size > 0,
     async close() { clearInterval(usageTimer); usageTimer = null; if (live) live.on = false; nudge(); const c = q; q = null; c?.close?.(); },

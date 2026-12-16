@@ -342,7 +342,8 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
       emit({ type: 'answered', id: qid, answer });
       answerIt(answer);
     },
-    // Taken with the next turn.
+    // Taken with the next turn (turn/start carries the model, effort and approval policy each time): nothing is
+    // applied here that could fail unseen. A turn Codex refuses to start with them ends in its own error.
     set(change) {
       if (change.model) model = change.model;
       if (change.effort) effort = change.effort;

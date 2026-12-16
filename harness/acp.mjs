@@ -212,6 +212,8 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
       emit({ type: 'answered', id: qid, answer });
       answerIt(answer);
     },
+    // Model and effort are settled with the next prompt (settle says what it could not set); the mode is imperfect's
+    // own here (whether it answers permission requests itself), in force at once.
     set(change) {
       if (change.model) model = change.model;
       if (change.effort) effort = change.effort;

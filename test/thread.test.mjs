@@ -144,6 +144,33 @@ test('a failed turn waits on him until he carries on or discards it', async () =
   await until(() => readMeta(id).blocked === null);
 });
 
+test('a setting the harness fails to apply is neither kept nor reported as set, and is said; the mode above all', async () => {
+  const notices = () => events.filter(e => e.type === 'notice').map(e => e.text), title = readMeta(id).title;
+  // Applied: kept and said, as before.
+  send({ op: 'set', mode: 'ask' });
+  await until(() => notices().includes('set {"mode":"ask"}'));
+  assert.equal(readMeta(id).mode, 'ask');
+  // The live session refuses: the summary still says what is in force, nothing claims otherwise, and the failure is plain.
+  send({ op: 'prompt', blocks: [{ type: 'text', text: 'break settings' }] });
+  await event('message', e => e.text === 'heard: break settings');
+  const before = notices().length;
+  send({ op: 'set', mode: 'auto', title: 'kept anyway' });
+  await until(() => notices().some(n => /^Could not set mode to "auto": the session refused it\. It stays "ask"\.$/.test(n)));
+  assert.deepEqual([readMeta(id).mode, readMeta(id).title], ['ask', 'kept anyway']);       // what did apply is not lost with it
+  assert.deepEqual(notices().slice(before).filter(n => n.startsWith('set ')), ['set {"title":"kept anyway"}']);
+  assert.equal(events.findLast(e => e.type === 'notice' && /Could not set mode/.test(e.text)).level, 'error');
+  const model = readMeta(id).model;
+  send({ op: 'set', model: 'other', effort: 'low' });
+  await until(() => notices().some(n => /Could not set effort to "low"/.test(n)));
+  assert.deepEqual([readMeta(id).model, readMeta(id).effort], [model, undefined]);
+  // Mended: it applies again, and the thread is put back as the other tests expect it.
+  send({ op: 'prompt', blocks: [{ type: 'text', text: 'mend settings' }] });
+  await event('message', e => e.text === 'heard: mend settings');
+  send({ op: 'set', mode: 'auto', title });
+  await until(() => readMeta(id).mode === 'auto');
+  assert.equal(notices().at(-1), `set ${JSON.stringify({ mode: 'auto', title })}`);
+});
+
 test('read: log lines from..to in one answer, or the last ones', async () => {
   send({ op: 'read', from: 2, to: 3 });
   const part = await until(() => answers.find(m => m.op === 'read' && m.from === 2));

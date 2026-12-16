@@ -390,10 +390,18 @@ async function handle(socket, msg) {
     }
     case 'set': {
       const change = {};
-      for (const key of ['model', 'effort', 'fast', 'mode', 'title', 'archived']) if (msg[key] != null) change[key] = meta[key] = msg[key];
+      for (const key of ['model', 'effort', 'fast', 'mode', 'title', 'archived']) if (msg[key] != null) change[key] = msg[key];
+      // The harness first: a setting it could not apply (it names each, with why) is neither kept nor said to be
+      // set. The summary and the page go on showing what is really in force, and the failure is said plainly.
+      let failed;
+      try { failed = await session.set(change) ?? {}; }
+      catch (e) { failed = Object.fromEntries(['model', 'effort', 'fast', 'mode'].filter(k => k in change).map(k => [k, e?.message ?? String(e)])); }
+      for (const key of Object.keys(change)) { if (key in failed) delete change[key]; else meta[key] = change[key]; }
       writeMeta(id, meta);
-      session.set(change);
-      return emit({ type: 'notice', level: 'info', text: `set ${JSON.stringify(change)}` });
+      if (Object.keys(change).length) emit({ type: 'notice', level: 'info', text: `set ${JSON.stringify(change)}` });
+      for (const [key, why] of Object.entries(failed))
+        emit({ type: 'notice', level: 'error', text: `Could not set ${key} to ${JSON.stringify(msg[key])}: ${why}. It stays ${JSON.stringify(meta[key] ?? (key === 'mode' ? 'auto' : 'default'))}.` });
+      return;
     }
     case 'tool': {
       // Not waited for here: a plugin's tool may take its time, and the next call on this socket is not held up by it.

@@ -3,13 +3,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 
-const home = mkdtempSync(join(tmpdir(), 'imperfect-plugins-'));
+// The data folder is reached through a symlink, as a Mac's temporary folder is and many a home folder: a plugin must
+// reload whole there too.
+const real = mkdtempSync(join(tmpdir(), 'imperfect-plugins-')), home = real + '-link';
+symlinkSync(real, home);
 const code = new URL('..', import.meta.url).pathname;
 let server, base, auth, env;
 const meta = id => JSON.parse(readFileSync(join(home, 'threads', id, 'meta.json'), 'utf8'));

@@ -4,7 +4,7 @@
 // Each process that uses them loads them for itself: the server (routes, page files), every thread (prompt, tools,
 // events) and a thread's tool server (which tools to name). One that fails, loading or later, is said and left out:
 // the rest of imperfect carries on. A folder holding a file named `disabled` is not loaded.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import module from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,14 +17,16 @@ const imperfect = { home: root, code,
     { ...init, headers: { ...init.headers, authorization: `Bearer ${readFileSync(join(root, 'secret'), 'utf8').trim()}` } }) };
 
 // A reload imports plugin.mjs anew under the next generation (?v=N); this hook hands the same generation to the
-// plugin's own modules, so the whole plugin is the new one, not only its first file.
-const prefix = pathToFileURL(dir).href + '/', again = /[?&](v=\d+)/;
-const fresh = (r, parent) => { const v = again.exec(parent ?? '')?.[1]; return v && r.url.startsWith(prefix) && !again.test(r.url) ? { ...r, url: `${r.url}?${v}` } : r; };
+// plugin's own modules (what it imports by a relative path), so the whole plugin is the new one, not only its first
+// file. By the path it asked for, not where the file turned out to be: a plugins folder is often behind a symlink.
+const core = (() => { try { return pathToFileURL(realpathSync(code)).href + '/'; } catch { return pathToFileURL(code).href + '/'; } })();
+const again = /[?&](v=\d+)/;
+const fresh = (specifier, r, parent) => { const v = again.exec(parent ?? '')?.[1]; return v && /^\.\.?\//.test(specifier) && r.url.startsWith('file:') && !r.url.startsWith(core) && !again.test(r.url) ? { ...r, url: `${r.url}?${v}` } : r; };
 try {
-  if (module.registerHooks) module.registerHooks({ resolve: (specifier, context, next) => fresh(next(specifier, context), context.parentURL) });
-  else module.register(`data:text/javascript,${encodeURIComponent(`let prefix; const again = /[?&](v=\\d+)/; export const initialize = d => { prefix = d; };
+  if (module.registerHooks) module.registerHooks({ resolve: (specifier, context, next) => fresh(specifier, next(specifier, context), context.parentURL) });
+  else module.register(`data:text/javascript,${encodeURIComponent(`let core; const again = /[?&](v=\\d+)/; export const initialize = d => { core = d; };
     export async function resolve(specifier, context, next) { const r = await next(specifier, context), v = again.exec(context.parentURL ?? '')?.[1];
-      return v && r.url.startsWith(prefix) && !again.test(r.url) ? { ...r, url: r.url + '?' + v } : r; }`)}`, { data: prefix });
+      return v && /^\\.\\.?\\//.test(specifier) && r.url.startsWith('file:') && !r.url.startsWith(core) && !again.test(r.url) ? { ...r, url: r.url + '?' + v } : r; }`)}`, { data: core });
 } catch {}
 
 export const plugins = [], failed = [];

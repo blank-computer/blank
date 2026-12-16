@@ -10,11 +10,12 @@ import { connect } from 'node:net';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
+import { gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
-import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
+import { alive, code, codeVersion, ensureThread, logPath, mimeOf, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -48,19 +49,36 @@ function launch(name) {
     child.once('spawn', () => { child.unref(); ok(); }).once('error', () => no(new Error(`${name} could not be opened.`)));
   });
 }
-async function harnessList() {
-  return Promise.all(HARNESSES.map(async id => {
-    const m = await import(`./harness/${id}.mjs`);
-    if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
-    if (!detected.includes(id)) return { id, installed: false, install: m.install };
-    const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
-    if (a.signedIn) endSignin(id);
-    const s = signins.get(id);
-    return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
-  }));
+// Small stale-while-revalidate cache for slow external CLI queries (/harnesses, /codex/models, /codex/usage).
+function cached(ttlMs, staleMs, load) {
+  let value = null, at = 0, inflight = null;
+  const refresh = () => inflight ??= Promise.resolve().then(load).then(v => { value = v; at = Date.now(); return v; }).finally(() => { inflight = null; });
+  return {
+    get(bypass = false) {
+      if (bypass) return refresh();
+      const age = Date.now() - at;
+      if (value != null && age < ttlMs) { if (age >= staleMs) refresh().catch(() => {}); return Promise.resolve(value); }
+      return refresh();
+    },
+    clear() { value = null; at = 0; },
+    warm() { if (!value && !inflight) refresh().catch(() => {}); },
+  };
 }
-function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); }
+const harnessCache = cached(60_000, 15_000, () => Promise.all(HARNESSES.map(async id => {
+  const m = await import(`./harness/${id}.mjs`);
+  if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
+  if (!detected.includes(id)) return { id, installed: false, install: m.install };
+  const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
+  if (a.signedIn) endSignin(id);
+  const s = signins.get(id);
+  return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
+})));
+const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
+const codexUsageCache = cached(30_000, 10_000, () => import('./harness/codex.mjs').then(m => m.usage()));
+function harnessList() { return harnessCache.get(signins.size > 0); }
+function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); }
 async function signin({ harness: id, op, code }) {
+  harnessCache.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await import(`./harness/${id}.mjs`);
   if (op === 'out') return m.signOut();
@@ -120,11 +138,26 @@ function readInstructions() {
 }
 
 // Every thread's summary (meta.json, kept by its thread process), newest activity first.
+// Cached per thread by (mtimeMs, size) so one thread's update does not re-read and re-parse every meta.json on disk.
+const metaCache = new Map();
+function readMetaCached(id) {
+  const file = join(threadDir(id), 'meta.json');
+  const st = statSync(file);
+  const stamp = `${st.mtimeMs}:${st.size}`;
+  const hit = metaCache.get(id);
+  if (hit?.stamp === stamp) return hit.meta;
+  const meta = JSON.parse(readFileSync(file, 'utf8'));
+  metaCache.set(id, { stamp, meta });
+  return meta;
+}
 // Busy in its summary with no live process: it was interrupted (a restart, a crash).
 async function threads() {
-  const all = await Promise.all(readdirSync(threadsDir).map(async id => {
+  const ids = readdirSync(threadsDir);
+  const present = new Set(ids);
+  for (const k of metaCache.keys()) if (!present.has(k)) metaCache.delete(k);
+  const all = await Promise.all(ids.map(async id => {
     try {
-      const m = readMeta(id), live = m.busy && await alive(id, 500);
+      const m = readMetaCached(id), live = m.busy && await alive(id, 500);
       // Every field the thread process writes passes through (notified, limits, the next one); these are settled here.
       return { ...m, id, title: m.title ?? null, busy: Boolean(live), doing: live ? m.doing ?? null : null,
         interrupted: Boolean(m.interrupted || (m.busy && !live)), blocked: m.blocked ?? null, asked: m.asked ?? [], last: m.last ?? null,
@@ -133,6 +166,24 @@ async function threads() {
     } catch { return null; }
   }));
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
+}
+
+// Reads lines from..to directly from a thread's append-only log without spawning a thread process.
+// Scans newline byte offsets in the raw Buffer so only the requested slice is decoded and parsed.
+function readLogSlice(id, reqFrom, reqTo) {
+  let bytes;
+  try { bytes = readFileSync(logPath(id)); } catch (e) { if (e.code === 'ENOENT') return { from: 1, to: 0, last: 0, events: [] }; throw e; }
+  const ends = [];
+  for (let i = bytes.indexOf(0x0a); i !== -1; i = bytes.indexOf(0x0a, i + 1)) ends.push(i);
+  const last = ends.length;
+  const to = Math.min(last, Number(reqTo) || last);
+  const from = Math.max(1, Number(reqFrom) || to - 199);
+  const events = [];
+  for (let n = from; n <= to; n++) {
+    const start = n === 1 ? 0 : ends[n - 2] + 1;
+    try { events.push(JSON.parse(bytes.subarray(start, ends[n - 1]).toString('utf8'))); } catch {}
+  }
+  return { from, to, last, events };
 }
 
 // The code's version, so pages and running thread processes know when they are out of date.
@@ -156,10 +207,20 @@ async function health() {
   return { busy: running.some(r => r?.busy) };
 }
 
-// The event at seq in a thread's log.
+// The event at seq in a thread's log (immutable once written, so cached in memory).
+const eventCache = new Map();
 async function eventAt(id, seq) {
+  const key = `${id}:${seq}`;
+  if (eventCache.has(key)) return eventCache.get(key);
   let n = 0;
-  for await (const line of createInterface({ input: createReadStream(logPath(id)) })) if (++n === seq) return JSON.parse(line);
+  for await (const line of createInterface({ input: createReadStream(logPath(id)) })) {
+    if (++n === seq) {
+      const ev = JSON.parse(line);
+      if (eventCache.size >= 500) eventCache.delete(eventCache.keys().next().value);
+      eventCache.set(key, ev);
+      return ev;
+    }
+  }
   return null;
 }
 
@@ -280,6 +341,25 @@ const tailscaleServe = () => new Promise(done => execFile('tailscale', ['serve',
 
 const json = (res, status, value) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
 
+// Static page assets: ETag for instant 304 reloads and cached gzip for fast mobile loads over Tailscale.
+const pageCache = new Map();
+function sendPage(req, res, file) {
+  const st = statSync(file), etag = `W/"${st.size}-${Math.trunc(st.mtimeMs)}"`;
+  const headers = { 'content-type': mimeOf(file), 'cache-control': 'no-cache', etag, vary: 'accept-encoding' };
+  if (req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
+  let hit = pageCache.get(file);
+  if (!hit || hit.etag !== etag) {
+    const raw = readFileSync(file);
+    const gz = raw.length > 1024 && /text\/|javascript|json|svg/.test(headers['content-type']) ? gzipSync(raw) : null;
+    if (pageCache.size >= 64) pageCache.delete(pageCache.keys().next().value);
+    pageCache.set(file, hit = { etag, raw, gz });
+  }
+  if (hit.gz && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+    return res.writeHead(200, { ...headers, 'content-encoding': 'gzip' }).end(hit.gz);
+  }
+  return res.writeHead(200, headers).end(hit.raw);
+}
+
 const http = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), path = url.pathname, thread = url.searchParams.get('thread');
   if (path === '/health') return json(res, 200, await health());
@@ -288,7 +368,7 @@ const http = createServer(async (req, res) => {
   // what they changed.
   const file = /^\/[\w./-]*$/.test(path) && !path.includes('..') && (path === '/' ? 'index.html' : path);
   const own = req.method === 'GET' && file && [join(root, 'page', file), ...pageFiles(file), join(code, 'page', file)].find(f => existsSync(f) && statSync(f).isFile());
-  if (own) return res.writeHead(200, { 'content-type': mimeOf(own), 'cache-control': 'no-cache' }).end(readFileSync(own));
+  if (own) return sendPage(req, res, own);
   // The icon is only a picture: it loads before pairing (the tab, the home screen). The name stays behind the secret.
   if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'));
   // Their theme: theme.css in the data folder, loaded after the core's style.css, so its variables win. Empty until made.
@@ -351,14 +431,8 @@ const http = createServer(async (req, res) => {
       return json(res, status, r);
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
-    if (path === '/codex/models' && req.method === 'GET') {
-      const codex = await import('./harness/codex.mjs');
-      return json(res, 200, await codex.models());
-    }
-    if (path === '/codex/usage' && req.method === 'GET') {
-      const codex = await import('./harness/codex.mjs');
-      return json(res, 200, await codex.usage());
-    }
+    if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
+    if (path === '/codex/usage' && req.method === 'GET') return json(res, 200, await codexUsageCache.get());
     if (path === '/manifest.webmanifest' && req.method === 'GET') {
       const { name, icon } = identity(), file = iconFile() ?? 'blank-icon.svg';
       return res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' }).end(JSON.stringify({
@@ -510,6 +584,7 @@ function window(ws, req) {
       if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
       if (shells.has(send) && ['prompt', 'respond'].includes(msg.op)) shells.get(send).used = Date.now();
       if (!validId(msg.thread) || !existsSync(threadDir(msg.thread))) throw new Error(`no thread ${msg.thread}`);
+      if (msg.op === 'read') return send({ op: 'read', thread: msg.thread, ...readLogSlice(msg.thread, msg.from, msg.to) });
       const { thread, ...rest } = msg;
       if (msg.op === 'sub') { sockets.get(thread)?.destroy(); sockets.delete(thread); } // a fresh replay on a fresh socket
       (await socket(thread)).write(JSON.stringify(rest) + '\n');
@@ -556,4 +631,5 @@ async function recycleStale() {
 http.listen(PORT, '127.0.0.1', async () => {
   console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
   recycleStale().catch(() => {});
+  harnessCache.warm();
 });

@@ -6,7 +6,8 @@
 //   node search.mjs --since <when> [--until <when>]       read ground truth chronologically (24h, 7d, 2w, YYYY-MM-DD)
 //   node search.mjs --since <when> --until <when> <words…>  keyword search restricted to a time window
 import { mask } from './mask.mjs';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { recordDir, root, threadsDir } from './home.mjs';
@@ -108,11 +109,14 @@ function entryOf(e) {
 }
 
 // A line that does not parse is skipped alone, and said so: the rest of its log still counts.
+// Well-formed exhaust lines (thinking, tool steps, usage, notices) are skipped before JSON.parse.
+const EXHAUST = /"type":"(?:thinking|tool\.started|tool\.ended|usage|subagent\.started|subagent\.ended|job\.started|job\.ended|notice|compaction)"/;
 const skipped = new Map();
 function parseLog(raw, file) {
   const events = [];
   for (const l of raw.split('\n')) {
     if (!l) continue;
+    if (l.charCodeAt(0) === 123 && l.charCodeAt(l.length - 1) === 125 && EXHAUST.test(l.slice(0, 120))) continue;
     try { events.push(JSON.parse(l)); } catch { skipped.set(file, (skipped.get(file) ?? 0) + 1); }
   }
   return events;
@@ -126,14 +130,14 @@ function readEvents(file) {
   return parseLog(raw, file);
 }
 
-function printGroundTruth(events) {
+function printGroundTruth(events, out = []) {
   for (const e of events) {
     if (!inWindow(e)) continue;
     const item = entryOf(e);
     if (!item) continue;
-    console.log(`${stamp(e.t)}  ${item.who}:`);
-    console.log(`  ${resolveMoved(mask(item.text)).replaceAll('\n', '\n  ')}`);
+    out.push(`${stamp(e.t)}  ${item.who}:\n  ${resolveMoved(mask(item.text)).replaceAll('\n', '\n  ')}`);
   }
+  return out;
 }
 
 // Mode 1: read one thread's ground truth cleanly.
@@ -142,60 +146,82 @@ if (threadRef) {
   const file = candidates.find(f => existsSync(f));
   const events = file && readEvents(file);
   if (!events) { console.error(`no thread ${threadRef}`); process.exit(1); }
-  console.log(`=== ${relative(root, join(file, '..'))} ===`);
-  printGroundTruth(events);
-  process.exit(0);
-}
-
-// Mode 2: read ground truth chronologically across all threads in a time window.
-if (!terms.length) {
+  const out = [`=== ${relative(root, join(file, '..'))} ===`];
+  printGroundTruth(events, out);
+  process.stdout.write(out.join('\n') + '\n');
+} else if (!terms.length) {
+  // Mode 2: read ground truth chronologically across all threads in a time window.
   if (!hasWindow) usage();
   const threads = [];
   for (const dir of [threadsDir, recordDir]) {
     let names = [];
     try { names = readdirSync(dir); } catch { continue; }
     for (const name of names) {
-      const events = readEvents(join(dir, name, 'log.jsonl'));
+      const file = join(dir, name, 'log.jsonl');
+      if (Number.isFinite(minT)) { try { if (statSync(file).mtimeMs < minT) continue; } catch { continue; } }
+      const events = readEvents(file);
       if (!events) continue;
       const matched = events.filter(e => inWindow(e) && entryOf(e));
       if (matched.length) threads.push({ where: relative(root, join(dir, name)), t: matched[0].t, events: matched });
     }
   }
   threads.sort((a, b) => a.t - b.t);
+  const out = [];
   for (const th of threads) {
-    console.log(`=== ${th.where} ===`);
-    printGroundTruth(th.events);
+    out.push(`=== ${th.where} ===`);
+    printGroundTruth(th.events, out);
   }
-  process.exit(0);
-}
+  if (out.length) process.stdout.write(out.join('\n') + '\n');
+} else {
+  // Mode 3: keyword search across all ground truth (person's words first, newest first).
+  const escape = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Each word matches at the start of a word: "pear" finds "pears", not "appeared".
+  const words = terms.map(w => new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}`, 'iu'));
+  // A log without every word anywhere in it (as JSON writes it) is not parsed.
+  // Non-Unicode /i is much faster in V8 for ASCII terms.
+  const literals = terms.map(w => JSON.stringify(w).slice(1, -1));
+  const anywhere = literals.map(lit => new RegExp(escape(lit), /^[\x00-\x7f]*$/.test(lit) ? 'i' : 'iu'));
+  const LIMIT = 20;
 
-// Mode 3: keyword search across all ground truth (person's words first, newest first).
-const escape = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Each word matches at the start of a word: "pear" finds "pears", not "appeared".
-const words = terms.map(w => new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}`, 'iu'));
-// A log without every word anywhere in it (as JSON writes it) is not parsed.
-const anywhere = terms.map(w => new RegExp(escape(JSON.stringify(w).slice(1, -1)), 'iu'));
-const LIMIT = 20;
+  // When ripgrep is installed, let it pre-filter candidate files across threads/ and record/ in parallel (~9ms vs reading 75MB).
+  const dirs = [threadsDir, recordDir].filter(d => existsSync(d));
+  let files = null;
+  const best = [...literals].sort((a, b) => b.length - a.length)[0];
+  if (dirs.length && best && /^[\x20-\x7e]+$/.test(best)) {
+    try {
+      const out = execFileSync('rg', ['-ilF', '--no-ignore', '--hidden', '--glob', 'log.jsonl', '--', best, ...dirs], { encoding: 'utf8', maxBuffer: 10e6, stdio: ['ignore', 'pipe', 'ignore'] });
+      files = out ? out.trim().split('\n').filter(Boolean) : [];
+    } catch (e) {
+      if (e.status === 1) files = []; // ripgrep ran and found zero matches
+    }
+  }
+  if (!files) {
+    files = [];
+    for (const dir of dirs) {
+      let names = [];
+      try { names = readdirSync(dir); } catch { continue; }
+      for (const name of names) files.push(join(dir, name, 'log.jsonl'));
+    }
+  }
 
-const hits = [];
-for (const dir of [threadsDir, recordDir]) {
-  let names = [];
-  try { names = readdirSync(dir); } catch { continue; }
-  for (const name of names) {
-    const file = join(dir, name, 'log.jsonl');
+  const hits = [];
+  for (const file of files) {
+    if (Number.isFinite(minT)) { try { if (statSync(file).mtimeMs < minT) continue; } catch { continue; } }
     let raw;
     try { raw = readFileSync(file, 'utf8'); } catch { continue; }
     if (!anywhere.every(w => w.test(raw))) continue;
     const events = parseLog(raw, file);
-    const where = relative(root, join(dir, name));
-    events.forEach((e, i) => {
-      if (!inWindow(e)) return;
+    const where = relative(root, join(file, '..'));
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (!inWindow(e)) continue;
       const item = entryOf(e);
-      if (!item || !words.every(w => w.test(item.text))) return;
+      if (!item || !words.every(w => w.test(item.text))) continue;
       // A prompt's reply is the last message of its turn (plus any shown artifacts); an agent message's is the next prompt.
       let reply = null;
       const shown = [];
-      for (const next of events.slice(i + 1)) {
+      for (let j = i + 1; j < events.length; j++) {
+        const next = events[j];
         if (item.person && next.type === 'shown') shown.push(shownLabel(next));
         if (item.person && next.type === 'message' && next.role === 'assistant') reply = next.text;
         if (item.person && next.type === 'turn.ended' && (reply || shown.length)) break;
@@ -203,14 +229,16 @@ for (const dir of [threadsDir, recordDir]) {
         if (!item.person && his(next)) { reply = entryOf(next)?.text ?? null; break; }
       }
       hits.push({ person: item.person, who: item.who, t: e.t, where, text: item.text, reply, shown });
-    });
+    }
   }
+  hits.sort((a, b) => (b.person - a.person) || (b.t - a.t));
+  const out = [];
+  for (const h of hits.slice(0, LIMIT)) {
+    out.push(`${stamp(h.t)}  ${h.where}  ${h.who}:`);
+    out.push(`  ${short(h.text).replaceAll('\n', '\n  ')}`);
+    for (const s of h.shown) out.push(`  [shown] ${short(s, 200)}`);
+    if (h.reply) out.push(`  → ${short(h.reply, 300).replaceAll('\n', '\n    ')}`);
+  }
+  if (hits.length > LIMIT) out.push(`(${hits.length - LIMIT} more; add words to narrow)`);
+  if (out.length) process.stdout.write(out.join('\n') + '\n');
 }
-hits.sort((a, b) => (b.person - a.person) || (b.t - a.t));
-for (const h of hits.slice(0, LIMIT)) {
-  console.log(`${stamp(h.t)}  ${h.where}  ${h.who}:`);
-  console.log(`  ${short(h.text).replaceAll('\n', '\n  ')}`);
-  for (const s of h.shown) console.log(`  [shown] ${short(s, 200)}`);
-  if (h.reply) console.log(`  → ${short(h.reply, 300).replaceAll('\n', '\n    ')}`);
-}
-if (hits.length > LIMIT) console.log(`(${hits.length - LIMIT} more; add words to narrow)`);

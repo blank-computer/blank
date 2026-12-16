@@ -69,7 +69,6 @@ function readLog() {
   const whole = bytes.subarray(0, end).toString('utf8');
   return { size: bytes.length, end, tail: bytes.subarray(end).toString('utf8'), lines: whole ? whole.slice(0, -1).split('\n') : [] };
 }
-const readLines = () => readLog().lines;
 // A line that does not parse is passed over on its own; it stays in the log as it is.
 const parsed = line => { try { return JSON.parse(line); } catch { return null; } };
 let log, fd;
@@ -103,8 +102,10 @@ function emit(event) {
   if (event.type === 'tool.started') { const { input, ...rest } = event; event = { ...rest, title: oneLine(rest.title) }; }
   else if (event.type === 'tool.ended') { const { output, ...rest } = event; event = rest; }
   const line = { seq: ++seq, t: Date.now(), ...event };
-  writeSync(fd, JSON.stringify(line) + '\n');
-  for (const s of subs) s.write(JSON.stringify(line) + '\n');
+  const raw = JSON.stringify(line);
+  lines.push(raw);
+  writeSync(fd, raw + '\n');
+  for (const s of subs) s.write(raw + '\n');
   lastActive = Date.now();
   if (meta.doing) meta.doing.at = line.t; // when it last said anything: "quiet for N min"
   if (summarize(line) | track(line)) writeMeta(id, meta);
@@ -337,7 +338,7 @@ async function handle(socket, msg) {
     case 'sub': {
       const after = Math.max(0, Number(msg.after) || 0);
       // Read and joined in one synchronous step: no event can fall between.
-      for (const line of readLines().slice(after)) socket.write(line + '\n');
+      for (const line of lines.slice(after)) socket.write(line + '\n');
       subs.add(socket);
       return;
     }
@@ -348,9 +349,9 @@ async function handle(socket, msg) {
     }
     case 'read': {
       // Log lines from..to in one answer, for scrolling back; with no from, the last 200 up to to.
-      const all = readLines(), to = Math.min(all.length, Number(msg.to) || all.length);
+      const to = Math.min(lines.length, Number(msg.to) || lines.length);
       const from = Math.max(1, Number(msg.from) || to - 199);
-      return reply({ op: 'read', from, to, last: all.length, events: all.slice(from - 1, to).map(parsed).filter(Boolean) });
+      return reply({ op: 'read', from, to, last: lines.length, events: lines.slice(from - 1, to).map(parsed).filter(Boolean) });
     }
     case 'interrupt': return session.interrupt();
     case 'respond': return respond(msg.id, msg.answer);

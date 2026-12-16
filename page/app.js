@@ -148,14 +148,21 @@ function receive(msg) {
 function gotThreads(threads) {
   state.threads = threads;
   markSeen();
-  drawDash(); drawWorking(); drawBar(); drawUsage();
-  if (state.view?.ready) render({});
+  if (home()) drawDash();
+  drawWorking(); drawBar(); drawUsage();
+  const v = state.view;
+  if (v?.ready) {
+    const t = thread(v.id);
+    if (!v.subscribed && (t?.busy || newestSeq(t) > v.last)) subscribe();
+    const metaSig = JSON.stringify([t?.busy, t?.blocked, t?.interrupted, t?.asked]);
+    if (v.metaSig !== metaSig) { v.metaSig = metaSig; render({}); }
+  }
 }
 const thread = id => state.threads.find(t => t.id === id);
 const newestSeq = t => Math.max(t?.last?.seq ?? 0, ...(t?.shown ?? []).map(s => s.seq));
 function markSeen() {
   const t = state.view && thread(state.view.id), top = newestSeq(t);
-  if (top && !document.hidden && seen[t.id] !== top) { seen[t.id] = top; store.set('seen', seen); drawDash(); }
+  if (top && !document.hidden && seen[t.id] !== top) { seen[t.id] = top; store.set('seen', seen); if (home()) drawDash(); }
 }
 const doingLine = (d, el) => {
   // The turn has ended but work runs on: name it, the first running agent or job.
@@ -271,6 +278,7 @@ function swipeAway(el, t) {
   // A swipe is not a tap.
   el.addEventListener('click', e => { if (sideways) { e.stopImmediatePropagation(); e.preventDefault(); sideways = false; } }, true);
 }
+let lastShelfSig = '';
 function drawDash() {
   const busy = state.threads.filter(t => t.busy && state.online);
   const rest = state.threads.filter(t => !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
@@ -298,9 +306,14 @@ function drawDash() {
     || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - (t.last?.t ?? t.created) < 864e5);
   const shelf = rest.filter(active), away = rest.filter(t => !active(t) && !archiving.has(t.id));
   if (!archiving.size) {
-    $('threads').replaceChildren(...shelf.map(quietRow));
-    $('away').replaceChildren(...(state.showAway ? away.map(quietRow) : []));
-  }
+    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length];
+    const shelfSig = JSON.stringify([state.showAway, shelf.map(keyOf), state.showAway ? away.map(keyOf) : away.length]);
+    if (shelfSig !== lastShelfSig) {
+      lastShelfSig = shelfSig;
+      $('threads').replaceChildren(...shelf.map(quietRow));
+      $('away').replaceChildren(...(state.showAway ? away.map(quietRow) : []));
+    }
+  } else lastShelfSig = '';
   $('show-away').hidden = !away.length;
   $('show-away').textContent = state.showAway ? 'Hide earlier' : `Earlier · ${away.length}`;
   drawWaiting();
@@ -427,16 +440,22 @@ const closeMenu = () => { $('menu').hidden = true; scrim(); };
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
 function resume() {
   const v = state.view;
-  if (v?.ready) subscribe(); else if (v?.id) send({ op: 'read', thread: v.id });
+  if (v?.ready) { if (thread(v.id)?.busy) subscribe(); }
+  else if (v?.id) send({ op: 'read', thread: v.id });
 }
 
+let renderFrame = 0;
+function scheduleRender() {
+  if (renderFrame) return;
+  renderFrame = requestAnimationFrame(() => { renderFrame = 0; if (state.view?.ready) render({}); });
+}
 function gotRead(msg) {
   for (const e of msg.events) if (e.type === 'prompt' && e.ref) confirm(e.ref);
   const v = state.view;
   if (!v || v.id !== msg.thread) return;
   if (!v.ready) {
     Object.assign(v, { events: msg.events, first: msg.from, last: msg.to, done: msg.from <= 1, ready: true });
-    subscribe();
+    if (thread(v.id)?.busy) subscribe();
     render({ bottom: true });
     if (v.reveal) reveal(v.reveal);
   } else if (msg.to === v.first - 1 && v.loading) {
@@ -451,7 +470,7 @@ function gotEvent(id, e) {
   if (e.seq !== v.last + 1) state.gaps++;
   v.events.push(e);
   v.last = e.seq;
-  render({});
+  scheduleRender();
 }
 
 $('log').addEventListener('scroll', () => {

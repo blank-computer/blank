@@ -134,7 +134,8 @@ export function claudeEvents(msg, ctx) {
     const totalCost = typeof msg.total_cost_usd === 'number' && Number.isFinite(msg.total_cost_usd) ? msg.total_cost_usd : null;
     const cost = totalCost != null ? Math.max(0, totalCost - (ctx.cost ?? 0)) : null;
     if (totalCost != null) ctx.cost = totalCost;
-    out.push({ type: 'usage', context: { used, size: size || null }, ...(tokens.in || tokens.cache || tokens.out ? { tokens } : {}), ...(cost != null ? { cost: Math.round(cost * 1e6) / 1e6 } : {}) });
+    const hasTok = Boolean(tokens.in || tokens.cache || tokens.out);
+    out.push({ type: 'usage', context: { used, size: size || null }, ...(hasTok ? { tokens, ...(cost != null ? { cost: Math.round(cost * 1e6) / 1e6 } : {}) } : {}) });
     const reason = ctx.interrupted ? 'interrupted' : ctx.limited ? 'limit' : msg.subtype === 'success' && !msg.is_error ? 'done' : 'error';
     out.push({ type: 'turn.ended', reason, ...(reason === 'error' ? { error: (msg.errors ?? []).join('\n') || msg.result || msg.subtype } : {}) });
     ctx.interrupted = ctx.limited = false;

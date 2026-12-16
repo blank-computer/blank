@@ -16,6 +16,7 @@ import { rpc } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
+import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -170,63 +171,8 @@ async function threads() {
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
 }
 
-// Per-thread token & API-equivalent USD rollup across threads/, cached by each log's (mtimeMs, size).
-const API_RATES = { claude: { in: 15, cache: 1.5, out: 75 }, codex: { in: 2.5, cache: 0.25, out: 15 }, antigravity: { in: 1.25, cache: 0.31, out: 10 } };
-const usageLogCache = new Map();
-function threadUsageEntries(id, harness) {
-  const file = logPath(id);
-  let st;
-  try { st = statSync(file); } catch { usageLogCache.delete(id); return []; }
-  const stamp = `${st.mtimeMs}:${st.size}`;
-  const hit = usageLogCache.get(id);
-  if (hit?.stamp === stamp) return hit.entries;
-  const r = API_RATES[harness] ?? { in: 2.5, cache: 0.25, out: 15 };
-  const entries = [];
-  let prevUsed = 0;
-  for (const l of readFileSync(file, 'utf8').split('\n')) {
-    if (!l || !l.includes('"type":"usage"')) continue;
-    let e; try { e = JSON.parse(l); } catch { continue; }
-    if (e.type !== 'usage' || (!e.tokens && !e.context?.used && e.cost == null)) continue;
-    let tin = 0, tcache = 0, tout = 0;
-    if (e.tokens) { tin = e.tokens.in || 0; tcache = e.tokens.cache || 0; tout = e.tokens.out || 0; }
-    else if (e.context?.used) {
-      const u = e.context.used;
-      tin = u > prevUsed ? u - prevUsed : Math.min(u, 4000);
-      tcache = Math.max(0, u - tin);
-      prevUsed = u;
-    }
-    const exact = typeof e.cost === 'number' && e.cost > 0;
-    const usd = exact ? e.cost : (tin * r.in + tcache * r.cache + tout * r.out) / 1e6;
-    entries.push({ t: e.t || 0, tokens: tin + tcache + tout, usd, exact });
-  }
-  usageLogCache.set(id, { stamp, entries });
-  return entries;
-}
-function computeUsageStats() {
-  const now = Date.now(), cut = { day: now - 864e5, week: now - 7 * 864e5, all: -Infinity };
-  const out = { day: {}, week: {}, all: {} };
-  const add = (bucket, h, e) => {
-    const o = bucket[h] ??= { tokens: 0, usd: 0, exact: true };
-    o.tokens += e.tokens; o.usd += e.usd; if (!e.exact && e.usd > 0) o.exact = false;
-  };
-  let ids;
-  try { ids = readdirSync(threadsDir); } catch { return out; }
-  const present = new Set(ids);
-  for (const k of usageLogCache.keys()) if (!present.has(k)) usageLogCache.delete(k);
-  for (const id of ids) {
-    let harness;
-    try { harness = readMetaCached(id)?.harness; } catch { continue; }
-    if (!harness) continue;
-    for (const e of threadUsageEntries(id, harness)) {
-      add(out.all, harness, e);
-      if (e.t >= cut.week) add(out.week, harness, e);
-      if (e.t >= cut.day) add(out.day, harness, e);
-    }
-  }
-  for (const b of Object.values(out)) for (const o of Object.values(b)) o.usd = Math.round(o.usd * 100) / 100;
-  return out;
-}
-const usageStatsCache = cached(30_000, 10_000, () => computeUsageStats());
+const usageTracker = createUsageTracker({ home: root, threadsDir, readMeta: readMetaCached });
+const usageStatsCache = cached(300_000, 30_000, () => usageTracker.compute());
 
 // Reads lines from..to directly from a thread's append-only log without spawning a thread process.
 // Scans newline byte offsets in the raw Buffer so only the requested slice is decoded and parsed.

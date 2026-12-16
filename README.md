@@ -159,7 +159,7 @@ Hand-crafted memory systems (custom extraction pipelines, lossy summaries, propr
 imperfect keeps **ground truth**, verbatim, in `~/.imperfect/v2`:
 
 - `threads/`: every thread's log, uploads, and kept `shown/` artifacts (copied in so they stay durable even if a working folder moves). Ephemeral tool-call exhaust is left out.
-- `record/`: optional imported conversation history.
+- `record/`: optional imported conversation history (`node ~/imperfect/import.mjs --dry-run` previews local Claude Code, Codex, and Antigravity sessions; `node ~/imperfect/import.mjs` brings them in; `node ~/imperfect/import.mjs --help` shows the 3-line JSONL shape for importing any other harness such as Pi, OpenCode, or Cursor).
 - `apps.json` and `prompt.md`: your Apps drawer entries and standing instructions appended to every agent.
 
 Every agent queries the record directly with `search.mjs`:

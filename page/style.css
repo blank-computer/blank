@@ -1,16 +1,16 @@
-/* imperfect's one look (his word, 4 Dec: "the background is this, and the colour of the scheme is the pink"): the
-   flat neutral grey of his final logo's ground, its hot pink for what he presses, its black for words. One frost for
+/* The one look: the flat neutral grey ground, cobalt blue for what he presses (16 Dec: "the stock colour should change
+   from the red to the blue"; was the hot pink of 4 Dec), black for words. One frost for
    everything that floats; Inter for words, Inter Tight for titles. One radius scale, one spacing scale (4 8 12 16 24),
    one icon stroke (1.5). No scrollbar is ever drawn, and nothing moves but what shows state. */
 @font-face { font-family: 'Inter'; src: url('/fonts/inter-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Inter'; src: url('/fonts/inter-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
 @font-face { font-family: 'Inter Tight'; src: url('/fonts/inter-tight-variable.woff2') format('woff2'); font-weight: 300 600; font-display: swap; }
 
-/* Contrast on the ground: ink 10.0:1, muted 5.9:1, the deep pink (text and thin marks) 5.2:1, the red 4.9:1;
-   black on the pink 5.2:1. */
+/* Contrast on the ground: ink 10.0:1, muted 5.9:1, the deep blue (text and thin marks) 5.4:1;
+   white on the blue 5.9:1. */
 :root {
   --ground: #BFBDBD; --ink: #121212; --muted: #3D3B3B;
-  --accent: #FB0248; --accent-ink: #000000; --accent-deep: #D4003C; --accent-mark: #8C0027;
+  --accent: #2E4BFF; --accent-ink: #FFFFFF; --accent-deep: #2238D9; --accent-mark: #1C2FB0;
   --frost: var(--frost-fill); --frost-filter: blur(11px);
   --frost-depth: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px rgb(0 0 0 / 0.1);
   --frost-edge: rgb(0 0 0 / 0.12);
@@ -37,7 +37,7 @@
      circles stay plain. */
   --k: 1; --corner: round;
   --c-xs: calc(var(--r-xs) * var(--k)); --c-s: calc(var(--r-s) * var(--k)); --c: calc(var(--r) * var(--k)); --c-surface: calc(var(--r-surface) * var(--k));
-  /* Light from above: the pink falls from a touch lighter to a touch deeper; what floats is a little brighter at its top. */
+  /* Light from above: the blue falls from a touch lighter to a touch deeper; what floats is a little brighter at its top. */
   --accent-fill: linear-gradient(180deg, color-mix(in oklab, var(--accent), white 12%), color-mix(in oklab, var(--accent), var(--accent-mark) 16%));
   --accent-press: linear-gradient(180deg, var(--accent-deep), color-mix(in oklab, var(--accent-deep), var(--accent-mark) 40%));
   --accent-edge: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -1px 0 rgb(0 0 0 / 0.08);
@@ -213,7 +213,7 @@ a { color: var(--accent-mark); }
 .shown > audio { display: block; width: calc(100% - 2 * var(--pad)); margin: 12px var(--pad) 0; }
 .shown figcaption { display: flex; align-items: center; gap: 4px; min-height: var(--bar); padding: var(--inset) var(--inset) var(--inset) var(--pad); font-size: 14px; }
 .shown .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* What he presses: the pink, lit from above; a lone button is a capsule. */
+/* What he presses: the blue, lit from above; a lone button is a capsule. */
 .shown .open, .fill, .pair button:not(.link), .ghost, .wide { min-height: var(--control); padding: 0 20px; border-radius: var(--r-pill); font-weight: 500; }
 :is(.shown .open, .fill, .pair button:not(.link), .option.chosen, .blocker .option, .mic, .answer-line .go, #composer.ready .send) { background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge); opacity: 1; }
 :is(.shown .open, .go, .fill, .option, .mic, .pair button:not(.link), #composer.ready .send):active { background: var(--accent-press); color: var(--accent-ink); }
@@ -282,7 +282,7 @@ a { color: var(--accent-mark); }
 .tray-item .close { position: absolute; top: -12px; right: -12px; width: 32px; height: 32px; background: var(--ground); box-shadow: var(--frost-shadow); }
 .tray-item .close::before { width: 16px; height: 16px; }
 /* The input bar: plus, words, mic and send on one bar; aligned to the bottom so multi-line text grows upward while the
-   end circles stay concentric with the bar's corners. Empty: mic carries the pink; ready to send: send takes the pink
+   end circles stay concentric with the bar's corners. Empty: mic carries the blue; ready to send: send takes the blue
    and mic steps back to neutral fill, with no layout shift. */
 #composer, #recorder { display: flex; align-items: center; gap: 4px; padding: var(--inset); border-radius: var(--r-surface); }
 #composer { align-items: flex-end; }

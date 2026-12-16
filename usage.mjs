@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const HOUR = 3600_000;
+const MONTH_MS = 30.4375 * 864e5;
 const NL = 0x0a;
 const CACHE_VERSION = 1;
 const B_CLAUDE_USAGE = Buffer.from('"usage":');
@@ -156,8 +157,94 @@ function walkJsonl(dir, out = []) {
   return out;
 }
 
-export function createUsageTracker({ home, threadsDir, readMeta, external = !home.startsWith(tmpdir()) }) {
+function planPrice(harness, plan = '') {
+  const p = String(plan).toLowerCase();
+  if (!p) return 0;
+  if (harness === 'claude') {
+    if (p.includes('ultra') || p.includes('20x')) return 200;
+    if (p.includes('max')) return 100;
+    if (p.includes('pro')) return 20;
+  }
+  if (harness === 'codex') {
+    if (p.includes('pro')) return 200;
+    if (p.includes('plus')) return 20;
+    if (p.includes('team')) return 30;
+  }
+  if (harness === 'antigravity') {
+    if (p.includes('ultra')) return 250;
+    if (p.includes('pro')) return 20;
+  }
+  return 0;
+}
+
+function computeSpend(spendFile, plans, firstHr, now) {
+  let cfg = null, inferred = false;
+  try {
+    if (existsSync(spendFile)) cfg = JSON.parse(readFileSync(spendFile, 'utf8'));
+  } catch {}
+  let subs = Array.isArray(cfg?.subscriptions) ? cfg.subscriptions : null;
+  const api = Array.isArray(cfg?.api) ? cfg.api : [];
+  if (!subs) {
+    inferred = true;
+    subs = [];
+    for (const [h, plan] of Object.entries(plans || {})) {
+      const monthly = planPrice(h, plan);
+      if (!monthly) continue;
+      const from = firstHr[h] ? new Date(firstHr[h] * HOUR).toISOString().slice(0, 10) : new Date(now).toISOString().slice(0, 10);
+      subs.push({ name: plan, harness: h, monthly, from, to: null });
+    }
+  }
+  const wins = { day: now - 864e5, week: now - 7 * 864e5, all: -Infinity };
+  const out = { monthly: 0, inferred, day: { subs: 0, api: 0, total: 0 }, week: { subs: 0, api: 0, total: 0 }, all: { subs: 0, api: 0, total: 0 } };
+  for (const s of subs) {
+    const monthly = Number(s?.monthly) || 0;
+    const start = Date.parse(s?.from);
+    if (!monthly || !Number.isFinite(start)) continue;
+    const end = s.to ? Date.parse(s.to) : now;
+    if (!Number.isFinite(end) || end <= start) continue;
+    if (!s.to || end > now) out.monthly += monthly;
+    for (const [k, wStart] of Object.entries(wins)) {
+      const ov = Math.max(0, Math.min(end, now) - Math.max(start, wStart));
+      if (ov > 0) out[k].subs += (ov / MONTH_MS) * monthly;
+    }
+  }
+  for (const a of api) {
+    const usd = Number(a?.usd ?? a?.amount) || 0;
+    if (!usd) continue;
+    if (a.date) {
+      const t = Date.parse(a.date);
+      out.all.api += usd;
+      if (Number.isFinite(t)) {
+        if (t >= wins.week) out.week.api += usd;
+        if (t >= wins.day) out.day.api += usd;
+      }
+    } else if (a.from) {
+      const start = Date.parse(a.from), end = a.to ? Date.parse(a.to) : now;
+      out.all.api += usd;
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        const span = end - start;
+        for (const k of ['week', 'day']) {
+          const ov = Math.max(0, Math.min(end, now) - Math.max(start, wins[k]));
+          if (ov > 0) out[k].api += usd * (ov / span);
+        }
+      }
+    } else {
+      out.all.api += usd;
+    }
+  }
+  const r2 = v => Math.round(v * 100) / 100;
+  out.monthly = r2(out.monthly);
+  for (const k of ['day', 'week', 'all']) {
+    out[k].subs = r2(out[k].subs);
+    out[k].api = r2(out[k].api);
+    out[k].total = r2(out[k].subs + out[k].api);
+  }
+  return out;
+}
+
+export function createUsageTracker({ home, threadsDir, readMeta, getPlans = () => ({}), external = !home.startsWith(tmpdir()) }) {
   const cacheFile = join(home, 'usage-cache.json');
+  const spendFile = join(home, 'spend.json');
   const claudeDir = external ? join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects') : null;
   const codexDir = external ? join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions') : null;
   let files = null;
@@ -236,9 +323,10 @@ export function createUsageTracker({ home, threadsDir, readMeta, external = !hom
 
     if (changed) saveCache();
 
-    const nowHr = Math.floor(Date.now() / HOUR);
+    const now = Date.now(), nowHr = Math.floor(now / HOUR);
     const cutDay = nowHr - 24, cutWeek = nowHr - 7 * 24;
     const out = { day: {}, week: {}, all: {} };
+    const firstHr = {};
     const add = (bucket, h, tok, usd) => {
       const o = bucket[h] ??= { tokens: 0, usd: 0, exact: false };
       o.tokens += tok; o.usd += usd;
@@ -247,14 +335,16 @@ export function createUsageTracker({ home, threadsDir, readMeta, external = !hom
       const h = entry.h;
       for (const [hrStr, [tok, usd]] of Object.entries(entry.b || {})) {
         const hr = Number(hrStr);
+        if (!firstHr[h] || hr < firstHr[h]) firstHr[h] = hr;
         add(out.all, h, tok, usd);
         if (hr >= cutWeek) add(out.week, h, tok, usd);
         if (hr >= cutDay) add(out.day, h, tok, usd);
       }
     }
-    for (const b of Object.values(out)) {
+    for (const b of [out.day, out.week, out.all]) {
       for (const o of Object.values(b)) o.usd = Math.round(o.usd * 100) / 100;
     }
+    out.spend = computeSpend(spendFile, await getPlans(), firstHr, now);
     return out;
   }
 

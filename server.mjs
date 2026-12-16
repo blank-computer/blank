@@ -171,7 +171,18 @@ async function threads() {
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
 }
 
-const usageTracker = createUsageTracker({ home: root, threadsDir, readMeta: readMetaCached });
+const usageTracker = createUsageTracker({
+  home: root,
+  threadsDir,
+  readMeta: readMetaCached,
+  getPlans: async () => {
+    const out = {};
+    try {
+      for (const h of await harnessList()) if (h.signedIn && h.plan) out[h.id] = h.plan;
+    } catch {}
+    return out;
+  },
+});
 const usageStatsCache = cached(300_000, 30_000, () => usageTracker.compute());
 
 // Reads lines from..to directly from a thread's append-only log without spawning a thread process.

@@ -1342,18 +1342,58 @@ function drawTokensSection(stats) {
     const bucket = stats?.[usageRange] ?? {};
     const rows = Object.entries(bucket).sort((a, b) => b[1].usd - a[1].usd);
     if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
-    if (!rows.length) return body.replaceChildren(h('p', 'hint', 'No tokens in this window yet.'));
     let sumTok = 0, sumUsd = 0, exact = true;
-    const els = rows.map(([harness, s]) => {
-      sumTok += s.tokens; sumUsd += s.usd; if (!s.exact && s.usd > 0) exact = false;
-      const line = h('p', 'line');
-      line.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
-      return line;
-    });
-    const total = h('p', 'line');
-    total.style.fontWeight = '600';
-    total.append(h('span', 'what', 'Total'), h('span', 'since', `${fmtTokens(sumTok)} · ${exact ? '' : '~'}${fmtUsd(sumUsd)}`));
-    body.replaceChildren(total, ...els);
+    const out = [];
+    if (!rows.length) out.push(h('p', 'hint', 'No tokens in this window yet.'));
+    else {
+      const els = rows.map(([harness, s]) => {
+        sumTok += s.tokens; sumUsd += s.usd; if (!s.exact && s.usd > 0) exact = false;
+        const line = h('p', 'line');
+        line.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
+        return line;
+      });
+      const total = h('p', 'line');
+      total.style.fontWeight = '600';
+      total.append(h('span', 'what', 'Total'), h('span', 'since', `${fmtTokens(sumTok)} · ${exact ? '' : '~'}${fmtUsd(sumUsd)}`));
+      out.push(total, ...els);
+    }
+    const sp = stats?.spend, sb = sp?.[usageRange];
+    if (sb && (sb.total > 0 || sp.monthly > 0)) {
+      const sh = h('p', 'from');
+      sh.style.justifyContent = 'space-between';
+      sh.append(h('span', null, 'Your spend'));
+      if (sp.monthly > 0) {
+        const mo = h('span', 'since', `${fmtUsd(sp.monthly)}/mo`);
+        mo.style.fontWeight = '400';
+        sh.append(mo);
+      }
+      out.push(sh);
+      const tild = sp.inferred ? '~' : '';
+      if (sb.subs > 0) {
+        const l = h('p', 'line');
+        l.append(h('span', 'what', 'Subscriptions'), h('span', 'since', `${tild}${fmtUsd(sb.subs)}`));
+        out.push(l);
+      }
+      if (sb.api > 0) {
+        const l = h('p', 'line');
+        l.append(h('span', 'what', 'API keys'), h('span', 'since', fmtUsd(sb.api)));
+        out.push(l);
+      }
+      if (sb.subs > 0 && sb.api > 0) {
+        const l = h('p', 'line');
+        l.style.fontWeight = '600';
+        l.append(h('span', 'what', 'Total spent'), h('span', 'since', `${tild}${fmtUsd(sb.total)}`));
+        out.push(l);
+      }
+      if (sb.total > 0 && sumUsd > 0) {
+        const mult = sumUsd / sb.total;
+        const l = h('p', 'line');
+        l.append(h('span', 'what', 'API value vs spend'), h('span', 'since', `~${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×`));
+        out.push(l);
+      }
+      if (sp.inferred) out.push(h('p', 'hint', 'Estimated from current plans. Ask your agent to record past plans or API spend in spend.json.'));
+    }
+    body.replaceChildren(...out);
   };
   for (const [val, label] of [['day', '24h'], ['week', '7d'], ['all', 'All']]) {
     const b = h('button', 'option', label);

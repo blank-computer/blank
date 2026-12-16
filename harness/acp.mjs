@@ -92,7 +92,14 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
       return out;
     }
     // The context in use, where the harness says it (ACP's usage_update).
-    case 'usage_update': return u.used != null ? [...said(ctx), { type: 'usage', context: { used: u.used, size: u.size ?? null } }] : [];
+    case 'usage_update': {
+      if (u.used == null) return [];
+      const prev = ctx.used ?? 0;
+      ctx.used = u.used;
+      const delta = u.used > prev ? u.used - prev : Math.min(u.used, 4000);
+      const cache = Math.max(0, u.used - delta);
+      return [...said(ctx), { type: 'usage', context: { used: u.used, size: u.size ?? null }, tokens: { in: delta, cache, out: 0 } }];
+    }
     default: return more(u, ctx);
   }
 }

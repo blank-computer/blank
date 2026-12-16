@@ -1305,18 +1305,6 @@ function apiCostOf(harness, tok) {
   if (!r) return { usd: 0, exact: false };
   return { usd: ((tok.in ?? 0) * r.in + (tok.cache ?? 0) * r.cache + (tok.out ?? 0) * r.out) / 1e6, exact: false };
 }
-function tokenTotals() {
-  const by = new Map();
-  for (const t of state.threads) {
-    if (!t.tokens) continue;
-    const acc = by.get(t.harness) ?? { in: 0, cache: 0, out: 0, usd: 0, exact: true };
-    acc.in += t.tokens.in ?? 0; acc.cache += t.tokens.cache ?? 0; acc.out += t.tokens.out ?? 0;
-    const c = apiCostOf(t.harness, t.tokens);
-    acc.usd += c.usd; if (!c.exact && c.usd > 0) acc.exact = false;
-    by.set(t.harness, acc);
-  }
-  return by;
-}
 function limitsOf() {
   const by = new Map();
   for (const id of state.signedIn ?? state.harnesses ?? []) by.set(id, null);
@@ -1343,9 +1331,42 @@ function spanOf(name) {
   return /^Week\b/.test(n) ? 7 * 864e5 : m ? m[1] * { minute: 6e4, hour: 36e5, day: 864e5 }[m[2]] : null;
 }
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
+let usageStats = null, usageRange = store.get('usageRange', 'day');
+function drawTokensSection(stats) {
+  const wrap = h('div', 'harness');
+  const head = h('p', 'from');
+  head.append(h('span', null, 'Tokens & API value'));
+  wrap.append(head);
+  const segRow = h('div', 'seg');
+  const body = h('div');
+  const paint = () => {
+    const bucket = stats?.[usageRange] ?? {};
+    const rows = Object.entries(bucket).sort((a, b) => b[1].usd - a[1].usd);
+    if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
+    if (!rows.length) return body.replaceChildren(h('p', 'hint', 'No tokens in this window yet.'));
+    let sumTok = 0, sumUsd = 0, exact = true;
+    const els = rows.map(([harness, s]) => {
+      sumTok += s.tokens; sumUsd += s.usd; if (!s.exact && s.usd > 0) exact = false;
+      const line = h('p', 'line');
+      line.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
+      return line;
+    });
+    const total = h('p', 'line');
+    total.style.fontWeight = '600';
+    total.append(h('span', 'what', 'Total'), h('span', 'since', `${fmtTokens(sumTok)} · ${exact ? '' : '~'}${fmtUsd(sumUsd)}`));
+    body.replaceChildren(total, ...els);
+  };
+  for (const [val, label] of [['day', '24h'], ['week', '7d'], ['all', 'All']]) {
+    const b = h('button', 'option', label);
+    const show = () => b.setAttribute('aria-pressed', b.classList.toggle('chosen', val === usageRange));
+    b.onclick = () => { usageRange = val; store.set('usageRange', val); for (const c of segRow.children) c.show(); paint(); };
+    b.show = show; show(); segRow.append(b);
+  }
+  wrap.append(segRow, body);
+  paint();
+  return wrap;
+}
 function usageDetail(extra = {}) {
-  const totals = tokenTotals();
-  let sumTok = 0, sumUsd = 0, allExact = true;
   const blocks = [...limitsOf()].map(([harness, l]) => {
     const live = extra[harness] ? { t: Date.now(), plan: l?.plan ?? null, windows: extra[harness] } : l;
     const block = h('div', 'harness'), name = h('p', 'from');
@@ -1367,27 +1388,28 @@ function usageDetail(extra = {}) {
       }
       block.append(row);
     }
-    const tok = totals.get(harness);
-    if (tok) {
-      const n = tok.in + tok.cache + tok.out;
-      sumTok += n; sumUsd += tok.usd; if (!tok.exact && tok.usd > 0) allExact = false;
-      if (n || tok.usd > 0) block.append(h('p', 'hint', `${fmtTokens(n)} tokens${tok.usd > 0 ? ` · ${tok.exact ? '' : '~'}${fmtUsd(tok.usd)} API equiv` : ''}`));
-    }
     const full = live?.windows.find(w => w.used >= 1 && w.resets);
     if (full) block.append(h('p', 'needs', `Limit reached. Continues by itself at ${when(full.resets)}.`));
     if (live && Date.now() - live.t > 600_000) block.append(h('p', 'hint', `as of ${ago(live.t)} ago`));
     return block;
   });
-  if (sumTok > 0 || sumUsd > 0) {
-    blocks.push(h('p', 'hint', `Tracked total: ${fmtTokens(sumTok)} tokens${sumUsd > 0 ? ` · ${allExact ? '' : '~'}${fmtUsd(sumUsd)} API value` : ''}`));
-  }
+  blocks.push(drawTokensSection(usageStats));
   return blocks;
 }
 function refreshUsageIn(container) {
-  if (!(state.signedIn ?? state.harnesses ?? []).includes('codex')) return;
-  fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
-    if (windows?.length && container.isConnected) container.replaceChildren(...usageDetail({ codex: windows }));
+  const extra = {};
+  const redraw = () => { if (container.isConnected) container.replaceChildren(...usageDetail(extra)); };
+  fetch('/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return;
+    const changed = JSON.stringify(d) !== JSON.stringify(usageStats);
+    usageStats = d;
+    if (changed) redraw();
   }).catch(() => {});
+  if ((state.signedIn ?? state.harnesses ?? []).includes('codex')) {
+    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
+      if (windows?.length) { extra.codex = windows; redraw(); }
+    }).catch(() => {});
+  }
 }
 // Apps: the person's own, from apps.json in their data folder (see server.mjs). A program runs on the computer
 // itself, so it is offered only in the desk app on that computer.

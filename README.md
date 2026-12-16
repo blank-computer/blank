@@ -78,19 +78,14 @@ Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if ne
 
 ### Or let your agent set it up
 
-If you already use Claude Code, Codex or Antigravity, paste this into it:
+If you already use Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode, paste this into it:
 
 ```text
-Set up imperfect for me from https://github.com/imperfect-computer/imperfect.
-Read README.md and install.sh first. Tell me in a few lines what install.sh will change on this computer, and go
-through "What you need" with me: say what I already have here and what each part I am missing would take (an
-account, a cost, a download), before anything is installed. Then run install.sh.
-Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me design or choose
-its icon and colours/theme (README: "Make it yours"). Finish with the local link it prints and which optional steps in
-"Getting started" are worth doing here.
+Set up imperfect for me by following https://raw.githubusercontent.com/imperfect-computer/imperfect/main/INSTALL.md
+(read README.md and install.sh first and tell me in a few lines what will change before running anything).
 ```
 
-The agent runs the same installer you could run yourself. Sign-in for each agent harness stays with you.
+Your existing agent runs the installer, offers to unify your past sessions into `record/` (including converting history from other tools you use), sets up your name, icon, colours, voice, and phone if you want them, and hands you the ready link. Sign-in for each agent harness stays with you.
 
 ## Security & privacy
 

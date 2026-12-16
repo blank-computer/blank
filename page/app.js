@@ -306,11 +306,6 @@ function drawDash() {
   drawWaiting();
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
-  if (empty && !away.length && state.harnesses?.length && !$('invite').querySelector('.welcome-go')) {
-    const start = h('button', 'link welcome-go', 'Start guided setup');
-    start.onclick = () => startWelcome(state.signedIn?.[0] ?? state.harnesses[0]);
-    $('invite').append(' ', start);
-  }
 }
 $('show-away').onclick = () => { state.showAway = !state.showAway; drawDash(); };
 
@@ -1217,29 +1212,6 @@ function harnessRow(box, x) {
 }
 // First-run onboarding: once they sign in to one agent, that agent welcomes them inside their first thread
 // and offers to set up the rest of the system (local voice, desk app, phone pairing, other harnesses).
-const WELCOME_PROMPT = [
-  'This person just installed imperfect and signed you in as their first agent. It is their system, not a product: they name it and choose its icon. Welcome them briefly and plainly (3 or 4 short sentences): what imperfect is (their own local workspace for AI agents, using their own subscriptions, keeping verbatim ground truth on their own machine, with no cloud and no lock-in) and their role (speak or type what they want, answer decisions, steer; the agents build, organize, and check their own work).',
-  'Show how imperfect works by actually using it:',
-  '1. Write a clean, minimal single-file HTML welcome card in its own folder (~/.imperfect/v2/welcome/index.html) summarizing the four things they can do here (talk or type, inspect work you `show`, answer `ask` cards on the dashboard, and watch you work the built-in browser) and call `show` on it so they can press Open.',
-  '2. Make it theirs right away. Call `ask` once to ask what they want to call their system (offer two or three short suggestions, or their own words), then write the name into ~/.imperfect/v2/name. Right alongside that, offer to create or choose their own icon (save it as a square PNG at ~/.imperfect/v2/icon.png or icon.svg) and shape the look and colours of the interface (write ~/.imperfect/v2/theme.css to override :root variables like --ground, --ink and --accent; it applies immediately on reload). Settings → Look changes the name and icon later too.',
-  '3. Call `ask` once with tappable options for what they want you to set up next (do not install or change anything until they choose):',
-  '   - Set up local voice (download https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2, about 480 MB, into ~/.imperfect/models/parakeet-tdt-0.6b-v2-int8 and ensure ffmpeg is installed; voice turns on immediately with no restart)',
-  '   - Pair my phone (Android and iPhone both need Tailscale: a free account, installed and signed in on this computer and on the phone, and the computer has to stay awake. Check `tailscale status` and `tailscale serve status`; offer to run `tailscale serve --bg http://127.0.0.1:5070` so the computer has a private HTTPS address. Android: give them https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk to install, then the pairing link from Settings; or offer to build ~/imperfect/shell/android with their own name and icon. iPhone: they open the pairing link in Safari, then tap Share and "Add to Home Screen" for an app icon; it works today, without background notifications. A native iOS app is only a plan (~/imperfect/shell/ios/README.md): say plainly that building it needs a Mac with Xcode and a paid Apple Developer account ($99 a year) for background notifications and builds that do not expire every 7 days, and offer it only if they have both)',
-  '   - Open the desk app (walk them through `cd ~/imperfect/shell/desk && npm install && npm start`)',
-  '   - Install the other agents (help install Claude Code, Codex, or Antigravity so they can sign in under Settings → Harnesses)',
-  '   - Skip setup, let\'s build something',
-  'Before you finish, tell them in one or two sentences that most apps are set in concrete, while this one is made of clay: they can change how it looks (~/.imperfect/v2/page/) or build new tools with plugins (~/.imperfect/v2/plugins/) just by talking to you, and updates never undo it. Invite them to name one thing they would change.',
-  'Keep it warm, short, and practical. No lecture.',
-].join('\n');
-
-function startWelcome(harness) {
-  if (!harness) return;
-  openFresh(harness);
-  const ref = rid();
-  state.view.ref = ref;
-  queue({ ref, thread: null, harness, pick: { title: 'Welcome' }, text: WELCOME_PROMPT, from: 'welcome', files: [], state: 'waiting', at: Date.now() });
-}
-
 // The first screen (his word, 9 Dec): with no harness signed in (a fresh install), the window opens on signing in to
 // them, the same rows as Settings, kept up to date; Continue once one is. Settings brings it back. A harness whose state
 // is not known does not bring it up by itself.
@@ -1253,11 +1225,10 @@ async function welcome(asked) {
   box.onlist = l => { signed = (l ?? []).filter(x => x.signedIn); go.disabled = !signed.length; };
   go.onclick = () => {
     clearTimeout(box.again); $('welcome').replaceChildren(); $('welcome').hidden = true; $('app').classList.remove('welcome');
-    if (!asked && !state.threads.length && signed.length) startWelcome(signed[0].id);
   };
   const col = h('div', 'settings');
   col.append(h('h1', null, 'Sign in to your agents'),
-    h('p', 'hint', 'imperfect works through the coding agents on this computer, each with your own subscription. Sign in to at least one—that agent will welcome you and can set up local voice, the desk app, phone pairing, and the rest. imperfect never sees a password or a token.'),
+    h('p', 'hint', 'imperfect works through the coding agents on this computer, each with your own subscription. Sign in to at least one to start. imperfect never sees a password or a token.'),
     box, go, h('p', 'hint', 'Settings, Harnesses brings this back.'));
   $('welcome').replaceChildren(col);
   $('welcome').hidden = false;

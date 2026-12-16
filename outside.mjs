@@ -50,6 +50,7 @@ export function conversation(id, after) {
       : e.type === 'permission.asked' ? `asks permission (id ${e.id}): ${e.title} [${e.options.join(' / ')}]`
       : e.type === 'answered' ? `answered ${e.id}: ${typeof e.answer === 'string' ? e.answer : JSON.stringify(e.answer)}`
       : e.type === 'shown' ? `shown: ${e.path ?? e.url}` : e.type === 'notify' ? `notified: ${e.title}: ${e.body}`
+      : e.type === 'notice' && e.fresh ? `(${e.text})`
       : e.type === 'turn.ended' ? `(turn ended: ${e.reason}${e.error ? `, ${e.error}` : ''})` : null;
     if (text && e.seq > (after ?? 0)) said.push(`#${e.seq} ${mask(text)}`);
   }
@@ -58,24 +59,45 @@ export function conversation(id, after) {
 
 // Says the words to the thread (started for it) and waits for the end of that turn: subscribed to
 // what comes next only (a new thread's log does not exist until its process is ready).
-async function say(id, text) {
+// before: commands that go first on the same socket (settings). steer: words to a working thread, answered as soon
+// as it has them, never waiting out its turn.
+export async function say(id, text, { before = [], steer = false } = {}) {
   await ensureThread(id);
   const ref = randomUUID(), s = connect(sockPath(id));
   const ended = new Promise(resolve => {
     let ours = false, skip = 0, reply = null;
-    const timer = setTimeout(() => resolve(null), WAIT_MS);
+    const timer = setTimeout(() => resolve(null), steer ? 5000 : WAIT_MS);
     s.on('error', () => { clearTimeout(timer); resolve(null); });
     createInterface({ input: s }).on('error', () => {}).on('line', line => {
       const e = JSON.parse(line);
+      if (!ours && steer && e.type === 'prompt' && e.ref === ref) { clearTimeout(timer); return resolve(e.queued
+        ? 'queued: it reads this when its current turn ends. read it later.'
+        : 'accepted: it takes this at its next step without restarting. read it later.'); }
       if (!ours) { if (e.type === 'prompt' && e.from === 'agent' && e.ref === ref) { ours = true; skip = e.queued ? 1 : 0; } return; }
       if (e.type === 'message' && e.role === 'assistant' && !skip) reply = e.text;
       if (e.type === 'turn.ended' && !skip--) { clearTimeout(timer); resolve(reply ?? `(the turn ended: ${e.reason})`); }
     });
   });
-  s.write(JSON.stringify({ op: 'sub', after: 1e12 }) + '\n' + JSON.stringify({ op: 'prompt', text, from: 'agent', ref }) + '\n');
+  s.write([...before, { op: 'sub', after: 1e12 }, { op: 'prompt', text, from: 'agent', ref }].map(m => JSON.stringify(m) + '\n').join(''));
   const reply = await ended;
   s.destroy();
-  return `thread ${id}\n\n${reply ?? `still working after ${WAIT_MS / 1000} seconds; read it later`}`;
+  return `thread ${id}\n\n${reply ?? (steer ? 'sent; not yet confirmed, read it to check' : `still working after ${WAIT_MS / 1000} seconds; read it later`)}`;
+}
+
+// One command to a thread, answered with its reply line (or its refusal, thrown).
+export async function command(id, msg, op) {
+  await ensureThread(id);
+  const s = connect(sockPath(id));
+  try {
+    return await new Promise((ok, fail) => {
+      s.on('error', fail);
+      createInterface({ input: s }).on('error', () => {}).on('line', line => {
+        const r = JSON.parse(line);
+        if (r.op === op) ok(r); else if (r.op === 'error') fail(new Error(r.message));
+      });
+      s.write(JSON.stringify(msg) + '\n');
+    });
+  } finally { s.destroy(); }
 }
 
 async function call(name, a, { threads, harnesses }) {

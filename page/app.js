@@ -248,7 +248,7 @@ function drawDash() {
   }));
   const quietRow = t => {
     const line = h('span', 'row-line');
-    if (t.blocked || t.interrupted) line.append(h('span', 'needs', t.blocked?.kind === 'signin' ? 'signed out' : t.blocked ? 'usage limit' : 'interrupted'));
+    if (t.blocked || t.interrupted) line.append(h('span', 'needs', ({ signin: 'signed out', limit: 'usage limit', failed: 'failed' })[t.blocked?.kind] ?? 'interrupted'));
     else line.append(h('span', 'what', t.last?.text.replace(/\s+/g, ' ') ?? ''));
     const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
     const unread = newestSeq(t) > (seen[t.id] ?? 0);
@@ -280,7 +280,7 @@ $('show-away').onclick = () => { state.showAway = !state.showAway; drawDash(); }
 function drawWaiting() {
   // His open questions, and threads stopped until he acts (blocked, interrupted).
   const asked = state.threads.filter(t => !t.archived).flatMap(t => [
-    ...(t.blocked || (t.interrupted && !t.busy) ? [{ id: `stop:${t.id}:${t.blocked?.seq ?? 'cut'}`, stop: t.blocked?.kind ?? 'interrupted', seq: t.blocked?.seq }] : []),
+    ...(t.blocked || (t.interrupted && !t.busy) ? [{ id: `stop:${t.id}:${t.blocked?.seq ?? 'cut'}`, stop: t.blocked?.kind ?? 'interrupted', seq: t.blocked?.seq, error: t.blocked?.error }] : []),
     ...t.asked].map(q => ({ ...q, thread: t.id, title: t.title, harness: t.harness, shown: t.shown ?? [] })));
   // What an agent offered to improve waits apart, under Offered; it does not count as waiting on him.
   const offers = asked.filter(q => q.offer), waiting = asked.filter(q => !q.offer);
@@ -292,7 +292,7 @@ function drawWaiting() {
   for (const id of waitingCards.keys()) if (!asked.some(q => q.id === id)) waitingCards.delete(id);
   const cardOf = q => {
     if (!waitingCards.has(q.id)) {
-      const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread)) : askCard(q, respond), from = h('button', 'from');
+      const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread), q.error) : askCard(q, respond), from = h('button', 'from');
       card.update ??= () => {};
       from.append(mark(q.harness), h('span', null, q.title || 'New thread'));
       from.onclick = () => openThread(q.thread, q.seq);
@@ -983,7 +983,7 @@ $('more').onclick = () => {
   const known = t.models ?? started?.models ?? state.threads.find(x => x.harness === t.harness && x.models?.length)?.models ?? MODELS[t.harness];
   const using = t.model ?? started?.model ?? t.using ?? '';
   const model = known
-    ? choice([...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
+    ? choice([...(using ? [] : [['', 'Use default']]), ...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
   if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
   if (t.harness === 'codex' && !known) {

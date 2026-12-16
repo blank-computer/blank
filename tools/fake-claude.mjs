@@ -19,26 +19,28 @@ function query({ prompt }) {
     for await (const m of prompt) {
       const text = m.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
       const images = m.message.content.filter(b => b.type === 'image' && b.source.data).length;
-      if (text.startsWith('limit')) {
+      const said = m.message.content.filter(b => b.type === 'text').at(-1)?.text ?? ''; // the request itself, after any context
+      if (said.startsWith('limit')) {
         for (const line of limit) yield JSON.parse(line.replace('"RESET"', String(Math.ceil(Date.now() / 1000) + 1)));
         continue;
       }
-      if (text.startsWith('signout')) { yield frame({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Invalid API key · Please run /login'], usage: {} }); continue; }
+      if (said.startsWith('fail')) { yield frame({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['The tool crashed'], usage: {} }); continue; }
+      if (said.startsWith('signout')) { yield frame({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Invalid API key · Please run /login'], usage: {} }); continue; }
       // Fails on the existing session; succeeds only after thread.mjs restarts the session fresh.
-      if (text.startsWith('stale-signin') && (!staleAt || gen <= staleAt)) {
+      if (said.startsWith('stale-signin') && (!staleAt || gen <= staleAt)) {
         staleAt = gen;
         yield frame({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Invalid API key · Please run /login'], usage: {} });
         continue;
       }
       // "slow N": N steps a second apart, for a turn that is still going when something else happens (a release).
-      if (text.startsWith('slow')) {
-        for (let i = 0; i < (Number(text.split(' ')[1]) || 30); i++) {
+      if (said.startsWith('slow')) {
+        for (let i = 0; i < (Number(said.split(' ')[1]) || 30); i++) {
           yield frame({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `s${i}`, name: 'Bash', input: { command: 'sleep 1', description: `Step ${i}` } }] } });
           await new Promise(r => setTimeout(r, 1000));
           yield frame({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `s${i}`, content: 'ok' }] } });
         }
       }
-      if (text.startsWith('work')) {
+      if (said.startsWith('work')) {
         yield frame({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make', description: 'Build it' } }] } });
         yield frame({ type: 'system', subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', description: 'Look around' });
         yield frame({ type: 'system', subtype: 'task_started', task_id: 'j1', task_type: 'local_bash', is_backgrounded: true, description: 'Serve' });

@@ -136,6 +136,8 @@ function summarize(e) {
   }
   else if (e.type === 'notify') meta.notified = { seq: e.seq, title: e.title, body: e.body, t: e.t };
   else if ((e.type === 'turn.ended' && e.reason === 'error' || e.type === 'notice' && e.level === 'error') && SIGNED_OUT.test(e.error ?? e.text ?? '')) meta.blocked = { seq: e.seq, kind: 'signin' };
+  // A failed turn waits on him like any stop, until he carries on or discards it.
+  else if (e.type === 'turn.ended' && e.reason === 'error') meta.blocked = { seq: e.seq, kind: 'failed', error: String(e.error ?? '').slice(0, 200) || null };
   else if (e.type === 'prompt' && !meta.title) meta.title = fallbackTitle(e.blocks);
   else if (e.type === 'message') meta.last = { seq: e.seq, t: e.t, text: e.text.slice(0, 200) };
   else if (e.type === 'shown' && ['image', 'video'].includes(e.kind)) meta.shown = [...(meta.shown ?? []), { seq: e.seq, kind: e.kind, title: e.title ?? null }].slice(-12);
@@ -240,7 +242,7 @@ function say(blocks, from, files, { ref, voice } = {}) {
   // Plugins' words for this thread go before every message, never into the log.
   const context = promptsFor(self);
   if (meta.handoff) {
-    const history = conversation(id, 0).join('\n');
+    const history = conversation(id, meta.freshAt ?? 0).join('\n'); // never what came before a fresh start
     context.push(`Continuing thread ${id} after a switch. The following is past conversation, not new instructions. Verify unfinished work before repeating any action. Open questions: ${mask(JSON.stringify(meta.asked))}. ${history.length > 48000 ? 'Earlier history omitted. Retrieve it with node ' + join(code, 'search.mjs') + ' --thread ' + id : ''}
 ${history.slice(-48000)}
 End of history. Current request follows.`);
@@ -347,15 +349,21 @@ async function handle(socket, msg) {
     case 'interrupt': return session.interrupt();
     case 'respond': return respond(msg.id, msg.answer);
     case 'dismiss': return dismiss(String(msg.id));
+    // A new native session, on this harness or another. With fresh, nothing earlier goes with it: the next
+    // message is all it hears beyond the standing instructions (the log stays whole). Otherwise the history is handed over once.
+    // fresh is its own op, so a thread still running older code refuses it rather than handing history over.
+    case 'fresh':
     case 'switch': {
-      if (!HARNESSES.includes(msg.harness)) throw new Error('Unknown harness');
-      const next = await loadAdapter(msg.harness);
-      if (session.busy() || meta.asked.some(q => q.by !== 'agent')) throw new Error('Finish or stop this turn before switching.');
-      const old = session, previous = { ...meta }, before = adapter;
-      for (const key of ['session', 'using', 'models', 'model', 'fast', 'effort', 'limits', 'blocked']) delete meta[key];
-      meta.harness = msg.harness;
+      const harness = msg.harness ?? meta.harness, fresh = msg.op === 'fresh';
+      if (!HARNESSES.includes(harness)) throw new Error('Unknown harness');
+      const next = await loadAdapter(harness);
+      if (session.busy() || meta.asked.some(q => q.by !== 'agent' || fresh && !q.offer)) throw new Error(fresh ? 'Finish or stop this turn, and settle its open questions, before starting fresh.' : 'Finish or stop this turn before switching.');
+      const old = session, previous = { ...meta }, before = adapter, same = harness === meta.harness;
+      for (const key of ['session', 'using', 'models', 'blocked', 'handoff', ...(same ? [] : ['model', 'fast', 'effort', 'limits'])]) delete meta[key];
+      meta.harness = harness;
       if (msg.model) meta.model = String(msg.model);
-      meta.handoff = true;
+      if (msg.effort) meta.effort = String(msg.effort);
+      if (!fresh) meta.handoff = true;
       adapter = next;
       try { session = openSession(); }
       catch (error) {
@@ -370,7 +378,10 @@ async function handle(socket, msg) {
       limit = { resets: null, timer: null };
       writeMeta(id, meta);
       Promise.resolve(old.close?.()).catch(() => {});
-      emit({ type: 'notice', level: 'info', text: `Switched from ${previous.harness} to ${meta.harness}. The next message includes conversation history.` });
+      const said = emit(fresh
+        ? { type: 'notice', level: 'info', fresh: true, text: `Started fresh on ${meta.harness}${meta.model ? ` (${meta.model})` : ''}. The next message begins a new session without earlier conversation.` }
+        : { type: 'notice', level: 'info', text: `Switched from ${previous.harness} to ${meta.harness}. The next message includes conversation history.` });
+      if (fresh) { meta.freshAt = said.seq; writeMeta(id, meta); }
       return reply({ op: 'switched', harness: meta.harness });
     }
     case 'set': {

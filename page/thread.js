@@ -103,7 +103,7 @@ export function mine(text, files, ctx, note) {
 }
 
 function drawPinned(e, ctx) {
-  if (e.seq === ctx.blocked?.seq) return blockerCard(ctx.blocked.kind, ctx.harness, ctx.carry);  if (e.type === 'shown') return keep(ctx, e.seq, () => shown(e, ctx));
+  if (e.seq === ctx.blocked?.seq) return blockerCard(ctx.blocked.kind, ctx.harness, ctx.carry, ctx.blocked.error);  if (e.type === 'shown') return keep(ctx, e.seq, () => shown(e, ctx));
   if (e.type === 'question.asked' || e.type === 'permission.asked') {
     const q = e.type === 'permission.asked' ? { question: e.title, options: e.options.map(label => ({ label })) } : e.questions[0] ?? { question: '', options: [] };
     const card = keep(ctx, e.seq, () => askCard({ ...q, id: e.id, thread: ctx.thread }, ctx.respond));
@@ -194,9 +194,10 @@ export function askCard(q, respond) {
 }
 
 // What stops a thread until he acts, and what to do: a card in place, with Carry on.
-export function blockerCard(kind, harness, carry) {
+export function blockerCard(kind, harness, carry, error) {
   const name = harnessName(harness), card = h('div', 'ask blocker');
   card.append(h('p', 'q', {
+    failed: `The last turn failed${error ? `: ${error}` : ''}. Carry on tries again.`,
     signin: `${name} is signed out on this computer. Sign in from Settings, Harnesses, then carry on.`,
     limit: `The usage limit is reached and ${name} does not say when it lifts. Carry on once it has.`,
     interrupted: 'This thread stopped mid-turn: the computer restarted or its process ended. Carry on picks it up where it was.',

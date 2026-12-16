@@ -135,6 +135,15 @@ test('his own message settles the agent\'s open questions, not its offers; any c
   await until(() => readMeta(id).blocked === null);
 });
 
+test('a failed turn waits on him until he carries on or discards it', async () => {
+  send({ op: 'prompt', blocks: [{ type: 'text', text: 'fail please' }] });
+  const ended = await event('turn.ended', e => e.reason === 'error' && /crashed/.test(e.error ?? ''));
+  await until(() => readMeta(id).blocked?.seq === ended.seq);
+  assert.deepEqual([readMeta(id).blocked.kind, readMeta(id).blocked.error], ['failed', ended.error]);
+  send({ op: 'dismiss', id: 'stop' });
+  await until(() => readMeta(id).blocked === null);
+});
+
 test('read: log lines from..to in one answer, or the last ones', async () => {
   send({ op: 'read', from: 2, to: 3 });
   const part = await until(() => answers.find(m => m.op === 'read' && m.from === 2));
@@ -276,6 +285,37 @@ test('switch refuses live work and passes history once without changing the log'
   await until(() => !readMeta(target).handoff);
   post({ op: 'prompt', text: 'next' });
   await until(() => got.find(e => e.type === 'message' && e.text === 'heard: next'));
+  s.destroy();
+});
+
+test('a fresh start carries nothing earlier, now or in a later handoff, and waits for open questions', async () => {
+  const target = 'fresh1';
+  mkdirSync(threadDir(target));
+  writeMeta(target, { harness: 'claude', cwd, model: 'kept', created: Date.now() });
+  processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
+  for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
+  const s = connect(sockPath(target)), got = [];
+  createInterface({ input: s }).on('line', line => got.push(JSON.parse(line)));
+  const post = msg => s.write(JSON.stringify(msg) + '\n');
+  post({ op: 'sub' });
+  post({ op: 'prompt', text: 'old idea' });
+  await until(() => got.find(e => e.type === 'turn.ended'));
+  post({ op: 'tool', call: 1, name: 'ask', args: { question: 'which?' } });
+  post({ op: 'fresh' });
+  await until(() => got.find(e => e.op === 'error' && /questions/.test(e.message)));
+  post({ op: 'dismiss', id: readMeta(target).asked[0].id });
+  post({ op: 'fresh', effort: 'low' });
+  await until(() => got.find(e => e.op === 'switched'));
+  assert.deepEqual([readMeta(target).model, readMeta(target).effort, readMeta(target).session, readMeta(target).handoff], ['kept', 'low', undefined, undefined]);
+  post({ op: 'prompt', text: 'new idea' });
+  const reply = await until(() => got.find(e => e.type === 'message' && e.text.includes('new idea')));
+  assert.equal(reply.text, 'heard: new idea');
+  post({ op: 'switch', harness: 'codex' });
+  await until(() => got.filter(e => e.op === 'switched').length === 2);
+  post({ op: 'prompt', text: 'after switch' });
+  const handed = await until(() => got.find(e => e.type === 'message' && e.text.includes('after switch')));
+  assert.match(handed.text, /new idea/);
+  assert.doesNotMatch(handed.text, /old idea/);
   s.destroy();
 });
 

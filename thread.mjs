@@ -10,7 +10,7 @@ import { createServer } from 'node:net';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { eventFor, load as loadPlugins, promptsFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
-import { alive, code, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { alive, code, codeVersion, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const id = process.argv[2];
 if (!validId(id)) { console.error('usage: node thread.mjs <id>'); process.exit(2); }
@@ -49,8 +49,9 @@ const meta = readMeta(id);
 // What a plugin is handed: this thread, its summary (kept when it calls save), nothing else.
 const self = { id, meta, save: () => writeMeta(id, meta) };
 await loadPlugins('thread');
-// Asked to load them again (the server's POST /plugins): now if nothing runs, else when this turn is over.
-let reloadPlugins = false;
+// Asked to load them again (the server's POST /plugins) or recycle after a code update: now if idle, else after this turn.
+const startedVersion = codeVersion();
+let reloadPlugins = false, recycle = false;
 // A harness imperfect no longer has (Grok Build, removed 15 Dec 2026): its thread still opens and reads as history; a new
 // message says so, and Switch agent carries the thread on with another.
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -110,6 +111,7 @@ function emit(event) {
   eventFor(line, self);
   if (reloadPlugins && line.type === 'turn.ended') { reloadPlugins = false; loadPlugins('thread', 'reload'); }
   limitWait(line);
+  if (recycle && line.type === 'turn.ended') setTimeout(() => { if (!session.busy() && !limit.timer) stop(); }, 0).unref();
   return line;
 }
 
@@ -410,7 +412,13 @@ async function handle(socket, msg) {
       return;
     }
     case 'plugins': { if (session.busy()) reloadPlugins = true; else await loadPlugins('thread', 'reload'); return; }
-    case 'status': return reply({ op: 'status', busy: session.busy(), subscribers: subs.size, pid: process.pid });
+    case 'recycle': {
+      const idle = !session.busy() && !limit.timer;
+      reply({ op: 'recycle', now: idle });
+      if (idle) queueMicrotask(() => stop()); else recycle = true;
+      return;
+    }
+    case 'status': return reply({ op: 'status', busy: session.busy(), subscribers: subs.size, pid: process.pid, version: startedVersion });
     default: return reply({ op: 'error', message: `unknown op ${msg?.op}` });
   }
 }
@@ -435,7 +443,7 @@ async function stop(code = 0) {
 }
 // Exits only when nothing is running, nobody is watching and no limit is being waited out.
 setInterval(() => {
-  if (!subs.size && !session.busy() && !limit.timer && Date.now() - lastActive > IDLE_MS) stop();
+  if (!session.busy() && !limit.timer && (recycle || (!subs.size && Date.now() - lastActive > IDLE_MS))) stop();
 }, Math.min(15_000, IDLE_MS / 2)).unref();
 process.on('SIGTERM', () => stop());
 process.on('SIGINT', () => stop());

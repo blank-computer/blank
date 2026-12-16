@@ -15,6 +15,12 @@ export const threadDir = id => join(threadsDir, id);
 export const logPath = id => join(threadDir(id), 'log.jsonl');
 export const sockPath = id => join(runDir, `${id}.sock`);
 export const code = dirname(fileURLToPath(import.meta.url));
+// The code's version, shared by server and threads so stale thread processes recycle after an update.
+export function codeVersion() {
+  try { return readFileSync(join(code, 'VERSION'), 'utf8').trim(); } catch {}
+  try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: code, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { return JSON.parse(readFileSync(join(code, 'package.json'), 'utf8')).version; }
+}
 for (const dir of [root, threadsDir, recordDir, runDir]) { mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700); }
 
 export const validId = id => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id);

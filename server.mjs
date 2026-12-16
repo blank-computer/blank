@@ -1,7 +1,7 @@
 // The server is a view: it serves the page and relays between windows and
 // thread sockets over one WebSocket, takes uploads, serves shown files and
 // hears voice. It holds no state but the pairing secret.
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -14,7 +14,7 @@ import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
-import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
+import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -135,13 +135,8 @@ async function threads() {
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
 }
 
-// The code's version, so a page knows when it is out of date: a release's VERSION file (tools/release.mjs), else the
-// commit, else package.json's.
-const version = (() => {
-  try { return readFileSync(join(code, 'VERSION'), 'utf8').trim(); } catch {}
-  try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: code, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-  catch { return JSON.parse(readFileSync(join(code, 'package.json'), 'utf8')).version; }
-})();
+// The code's version, so pages and running thread processes know when they are out of date.
+const version = codeVersion();
 
 // Asks a thread process something that has one answer line.
 function ask(id, msg, timeout = 1500) {
@@ -548,4 +543,17 @@ await loadPlugins('server');
 process.on('unhandledRejection', e => console.error(`imperfect: unhandled: ${e?.stack ?? e}`));
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stopPlugins(); process.exit(0); });
 // The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
-http.listen(PORT, '127.0.0.1', async () => console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`));
+// After a restart onto newer code, ask stale thread processes to exit cleanly (now if idle, else once their turn ends).
+async function recycleStale() {
+  for (const id of readdirSync(threadsDir)) {
+    if (!existsSync(sockPath(id))) continue;
+    const st = await ask(id, { op: 'status' });
+    if (!st || st.version === version) continue;
+    if (st.version) ask(id, { op: 'recycle' }).catch(() => {});
+    else if (!st.busy && st.pid) try { process.kill(st.pid, 'SIGTERM'); } catch {}
+  }
+}
+http.listen(PORT, '127.0.0.1', async () => {
+  console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
+  recycleStale().catch(() => {});
+});

@@ -431,3 +431,38 @@ test('a malformed line in the middle: the thread starts, and every line is still
   assert.deepEqual(read.events.map(e => e.text), ['before', 'after']);
   assert.equal(read.last, 3);
 });
+
+test('recycle: exits immediately when idle, or waits for a live turn to finish first', async () => {
+  // Idle: exits at once and reports now: true.
+  const idleId = 'rec-idle';
+  const idleChild = startWith(idleId, '');
+  const idleDone = exited(idleChild);
+  for (let i = 0; i < 50 && !await alive(idleId); i++) await new Promise(r => setTimeout(r, 50));
+  const s1 = connect(sockPath(idleId)), got1 = [];
+  createInterface({ input: s1 }).on('line', l => got1.push(JSON.parse(l)));
+  s1.write(JSON.stringify({ op: 'status' }) + '\n');
+  const st = await until(() => got1.find(m => m.op === 'status'));
+  assert.ok(typeof st.version === 'string' && st.version.length > 0);
+  s1.write(JSON.stringify({ op: 'recycle' }) + '\n');
+  const ack1 = await until(() => got1.find(m => m.op === 'recycle'));
+  assert.equal(ack1.now, true);
+  assert.equal(await idleDone, 0);
+  s1.destroy();
+
+  // Busy: waits for the running turn to complete, then exits cleanly.
+  const busyId = 'rec-busy';
+  const busyChild = startWith(busyId, '');
+  const busyDone = exited(busyChild);
+  for (let i = 0; i < 50 && !await alive(busyId); i++) await new Promise(r => setTimeout(r, 50));
+  const s2 = connect(sockPath(busyId)), got2 = [];
+  createInterface({ input: s2 }).on('line', l => got2.push(JSON.parse(l)));
+  s2.write(JSON.stringify({ op: 'sub' }) + '\n');
+  s2.write(JSON.stringify({ op: 'prompt', blocks: [{ type: 'text', text: 'slow 1' }] }) + '\n');
+  s2.write(JSON.stringify({ op: 'recycle' }) + '\n');
+  const ack2 = await until(() => got2.find(m => m.op === 'recycle'));
+  assert.equal(ack2.now, false);
+  await until(() => got2.some(m => m.type === 'turn.ended' && m.reason === 'done'));
+  assert.equal(await busyDone, 0);
+  s2.destroy();
+  assert.equal(readMeta(busyId).busy, false);
+});

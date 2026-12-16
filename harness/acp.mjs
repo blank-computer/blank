@@ -142,9 +142,12 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
       models = r.models?.availableModels ?? [];
       const options = r.configOptions ?? [];
       const modelOpt = options.find(o => o.id === 'model' || o.category === 'model');
+      const effortOpt = options.find(o => o.category === 'thought_level' || /thought|thinking|effort|reason/i.test(`${o.id} ${o.name}`));
       const choices = modelOpt?.options?.length ? modelOpt.options.map(v => [v.value, v.name ?? v.value]) : null;
-      set = { mode, model: modelOpt?.currentValue ?? r.models?.currentModelId, options };
-      emit({ type: 'thread.started', harness: h.id, model: set.model ?? model, cwd, session: sessionId, ...(choices ? { models: choices } : {}), ...(resume ? { resumed: true } : {}) });
+      const efforts = effortOpt?.options?.length ? effortOpt.options.map(v => v.value) : null;
+      const defaultEffort = effortOpt?.currentValue && (!resume || !effort) ? effortOpt.currentValue : null;
+      set = { mode, model: modelOpt?.currentValue ?? r.models?.currentModelId, defaultEffort, options };
+      emit({ type: 'thread.started', harness: h.id, model: set.model ?? model, cwd, session: sessionId, ...(choices ? { models: choices } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(efforts ? { efforts } : {}), ...(resume ? { resumed: true } : {}) });
       h.opened?.(r, ctx, emit);
       return current;
     })().catch(e => { opened = null; throw e; });
@@ -216,7 +219,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
     // own here (whether it answers permission requests itself), in force at once.
     set(change) {
       if (change.model) model = change.model;
-      if (change.effort) effort = change.effort;
+      if ('effort' in change) effort = change.effort || null;
       if (change.mode) mode = change.mode;
     },
     busy: () => sending > 0 || waiting.size > 0,

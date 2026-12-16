@@ -1023,15 +1023,32 @@ $('more').onclick = () => {
     ? choice([...(using ? [] : [['', 'Use default']]), ...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
   if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
+  const defaultEffort = t.defaultEffort ?? started?.defaultEffort ?? state.threads.find(x => x.harness === t.harness && x.defaultEffort)?.defaultEffort ?? null;
+  const knownEfforts = t.efforts ?? started?.efforts ?? state.threads.find(x => x.harness === t.harness && x.efforts?.length)?.efforts ?? EFFORTS[t.harness] ?? [];
+  const effortSelect = (def, list) => {
+    const opts = t.effort && !list.includes(t.effort) ? [...list, t.effort] : list;
+    return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
+  };
+  let effortControl = effortSelect(defaultEffort, knownEfforts);
   if (t.harness === 'codex' && !known) {
     fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      const syncEffort = id => {
+        const row = models.find(([m]) => m === id) ?? models.find(([, label]) => /\(default\)$/.test(label)) ?? models[0];
+        if (!row || (!row[2] && !row[3]?.length) || !effortControl.isConnected) return;
+        const next = effortSelect(row[2] ?? defaultEffort, row[3]?.length ? row[3] : knownEfforts);
+        const focused = document.activeElement === effortControl;
+        effortControl.replaceWith(next);
+        effortControl = next;
+        if (focused) effortControl.focus();
+      };
       const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
-      const select = choice(using ? options : [['', 'Use Codex default'], ...options], using, model => model && set({ model }));
+      const select = choice(using ? options : [['', 'Use Codex default'], ...options], using, picked => { if (picked) { set({ model: picked }); syncEffort(picked); } });
       if (!using) select.options[0].disabled = true;
       const focused = document.activeElement === model;
       model.replaceWith(select);
       if (focused) select.focus();
+      syncEffort(using);
     }).catch(() => {}); // Keep manual entry if Codex cannot list models.
   }
   const away = h('button', 'wide', t.archived ? 'Bring it back to the list' : 'Put it away');
@@ -1049,7 +1066,7 @@ $('more').onclick = () => {
     }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
   }
   sheet('This thread', [field('Name', name), field('Model', model),
-    field('Effort', choice([['', 'default'], ...(EFFORTS[t.harness] ?? []).map(v => [v, v])], t.effort, effort => set({ effort }))),
+    field('Effort', effortControl),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
     field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : [switcher, away])]);
 };

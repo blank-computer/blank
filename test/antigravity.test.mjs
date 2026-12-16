@@ -55,7 +55,7 @@ test('antigravity: a new session gets the folder, the kernel tools and imperfect
 test('antigravity: live model options from configOptions, set via set_config_option, and quotas from agy usage', async () => {
   const options = [
     { id: 'model', category: 'model', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }] },
-    { id: 'thought_level', name: 'Thinking Level', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra' }] },
+    { id: 'thought_level', category: 'thought_level', name: 'Thinking Level', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra' }] },
   ];
   const afterModel = [options[0], { id: 'thought_level', name: 'Thinking Level', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }];
   const usageJson = JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [
@@ -83,6 +83,8 @@ test('antigravity: live model options from configOptions, set via set_config_opt
   const started = events.find(e => e.type === 'thread.started');
   assert.equal(started.model, 'gemini-4-neon');
   assert.deepEqual(started.models, [['gemini-4-neon', 'Gemini 4 Neon'], ['gemini-4-carbon', 'Gemini 4 Carbon']]);
+  assert.equal(started.defaultEffort, 'high');
+  assert.deepEqual(started.efforts, ['low', 'high', 'xhigh']);
   assert.deepEqual(agy.asked.filter(([m]) => m === 'session/set_config_option').map(([, p]) => [p.configId, p.value]), [['model', 'gemini-4-carbon'], ['thought_level', 'medium']]);
   const quotas = events.filter(e => e.type === 'usage' && e.limits);
   assert.equal(polls, 2, 'polled at session start and after the turn');
@@ -94,6 +96,11 @@ test('antigravity: live model options from configOptions, set via set_config_opt
     { name: '5 hours (Claude and GPT)', used: 0.2, resets: null },
     { name: 'Week (Claude and GPT)', used: 0, resets: null },
   ]);
+  // Clearing effort back to default restores the harness's reported default on the next prompt.
+  session.set({ effort: '' });
+  session.prompt(text('back to default'));
+  await idle(session);
+  assert.deepEqual(agy.asked.filter(([m]) => m === 'session/set_config_option').at(-1)[1], { sessionId: 'agy-s2', configId: 'thought_level', value: 'high' });
   for (const odd of [null, '', '{bad', { command: { data: { groups: 'x' } } }]) assert.deepEqual(antigravityUsage(odd).limits, []);
 });
 

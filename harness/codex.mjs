@@ -36,8 +36,10 @@ export async function models() {
   try {
     do {
       const page = await s.request('model/list', { cursor, limit: 100 });
-      for (const { model, displayName, isDefault } of page.data) {
-        choices.push([model, isDefault ? `${displayName} (default)` : displayName]);
+      for (const { model, displayName, isDefault, defaultReasoningEffort, supportedReasoningEfforts } of page.data) {
+        const efforts = Array.isArray(supportedReasoningEfforts) && supportedReasoningEfforts.length
+          ? supportedReasoningEfforts.map(e => typeof e === 'string' ? e : e?.reasoningEffort).filter(Boolean) : null;
+        choices.push([model, isDefault ? `${displayName} (default)` : displayName, ...(defaultReasoningEffort || efforts ? [defaultReasoningEffort ?? null, efforts] : [])]);
       }
       cursor = page.nextCursor;
     } while (cursor);
@@ -248,7 +250,13 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
         : await current.request('thread/start', params);
       if (threadId && r.thread.id !== threadId) throw new Error(`Codex resumed ${r.thread.id}, not ${threadId}`);
       threadId = r.thread.id;
-      emit({ type: 'thread.started', harness: 'codex', model: r.model ?? model, cwd: r.cwd ?? cwd, session: threadId, ...(resume ? { resumed: true } : {}) });
+      const list = await current.request('model/list', { limit: 100 }).catch(() => null);
+      const activeModel = r.model ?? model;
+      const info = list?.data?.find(m => m.model === activeModel) ?? list?.data?.find(m => m.isDefault);
+      const defaultEffort = r.reasoningEffort ?? info?.defaultReasoningEffort ?? null;
+      const efforts = Array.isArray(info?.supportedReasoningEfforts) && info.supportedReasoningEfforts.length
+        ? info.supportedReasoningEfforts.map(e => typeof e === 'string' ? e : e?.reasoningEffort).filter(Boolean) : null;
+      emit({ type: 'thread.started', harness: 'codex', model: activeModel, cwd: r.cwd ?? cwd, session: threadId, ...(defaultEffort ? { defaultEffort } : {}), ...(efforts ? { efforts } : {}), ...(resume ? { resumed: true } : {}) });
       return current;
     })().catch(e => { opened = null; throw e; });
   }
@@ -346,7 +354,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
     // applied here that could fail unseen. A turn Codex refuses to start with them ends in its own error.
     set(change) {
       if (change.model) model = change.model;
-      if (change.effort) effort = change.effort;
+      if ('effort' in change) effort = change.effort || null;
       if (change.mode) mode = change.mode;
     },
     busy: () => Boolean(turnId) || sending > 0 || waiting.size > 0,

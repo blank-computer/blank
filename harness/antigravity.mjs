@@ -138,12 +138,13 @@ function makeHarness(fetchUsage) {
           : await current.request('session/set_model', { sessionId, modelId: want.model }).catch(e => { warn(`model ${want.model}`, e); });
         if (Array.isArray(r?.configOptions)) set.options = r.configOptions;
       }
-      if (want.effort && set.effort !== want.effort) {
-        set.effort = want.effort;
-        const option = set.options.find(o => /thought|thinking|effort|reason/i.test(`${o.id} ${o.name}`));
-        const value = option?.options?.find(v => [v.value, v.name].some(x => String(x).toLowerCase() === want.effort.toLowerCase()))?.value;
+      const targetEffort = want.effort || (set.effort && set.defaultEffort ? set.defaultEffort : null);
+      if (targetEffort && set.effort !== targetEffort) {
+        set.effort = targetEffort;
+        const option = set.options.find(o => o.category === 'thought_level' || /thought|thinking|effort|reason/i.test(`${o.id} ${o.name}`));
+        const value = option?.options?.find(v => [v.value, v.name].some(x => String(x).toLowerCase() === targetEffort.toLowerCase()))?.value;
         if (option && value) {
-          const r = await current.request('session/set_config_option', { sessionId, configId: option.id, value }).catch(e => { warn(`effort ${want.effort}`, e); });
+          const r = await current.request('session/set_config_option', { sessionId, configId: option.id, value }).catch(e => { warn(`effort ${targetEffort}`, e); });
           if (Array.isArray(r?.configOptions)) set.options = r.configOptions;
         }
       }

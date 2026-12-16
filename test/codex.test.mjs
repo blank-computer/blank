@@ -36,8 +36,8 @@ function fakeServer(stream, say) {
       request(method, params) {
         // Recorded before the adapter asked which kernel tools Codex loaded.
         if (method === 'mcpServerStatus/list') return Promise.resolve({ data: [{ name: params.serverName, tools: { show: {}, ask: {}, notify: {} } }] });
-        // Recorded before the adapter read the limits when it opens.
-        if (method === 'account/rateLimits/read') return Promise.reject(new Error('not recorded'));
+        // Recorded before the adapter read the limits or model catalog when it opens.
+        if (method === 'account/rateLimits/read' || method === 'model/list') return Promise.reject(new Error('not recorded'));
         return new Promise(resolve => {
           playing = playing.then(() => {
             while (at < stream.length && stream[at].out?.method !== method) at++;
@@ -137,4 +137,31 @@ test('sign-in: the device code and its link; done when Codex says the login comp
     flow.close();
     assert.ok(closed);
   }
+});
+
+test('codex: thread.started reports active model default effort and supported efforts from model/list', async () => {
+  const events = [], sent = [];
+  const server = ({ onMessage }) => ({
+    async request(method, params) {
+      sent.push([method, params]);
+      if (method === 'account/rateLimits/read') throw new Error('none');
+      if (method === 'thread/start') return { thread: { id: 't1' }, model: 'gpt-6.3-astra', reasoningEffort: null };
+      if (method === 'model/list') return { data: [{ model: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', isDefault: true, defaultReasoningEffort: 'low', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }, { reasoningEffort: 'xhigh' }] }] };
+      if (method === 'turn/start') { setImmediate(() => onMessage({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'u1', status: 'completed' } } })); return { turn: { id: 'u1' } }; }
+      return {};
+    },
+    close() {},
+  });
+  const session = open({ cwd: '/tmp', emit: e => events.push(e), server });
+  session.prompt([{ type: 'text', text: 'hi' }]);
+  for (let i = 0; i < 40 && !events.some(e => e.type === 'turn.ended'); i++) await new Promise(r => setTimeout(r, 5));
+  const started = events.find(e => e.type === 'thread.started');
+  assert.equal(started.defaultEffort, 'low');
+  assert.deepEqual(started.efforts, ['low', 'medium', 'high', 'xhigh']);
+  session.set({ effort: 'high' });
+  session.set({ effort: '' });
+  session.prompt([{ type: 'text', text: 'again' }]);
+  for (let i = 0; i < 40 && events.filter(e => e.type === 'turn.ended').length < 2; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal('effort' in sent.filter(([m]) => m === 'turn/start').at(-1)[1], false);
+  await session.close();
 });

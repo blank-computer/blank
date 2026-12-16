@@ -126,7 +126,7 @@ function fallbackTitle(blocks) {
   return clean.split(/\s+/).slice(0, 8).join(' ').slice(0, 80);
 }
 function summarize(e) {
-  if (e.type === 'thread.started') { meta.using = e.model ?? null; if (e.session) meta.session = e.session; if (e.models?.length) meta.models = e.models; }
+  if (e.type === 'thread.started') { meta.using = e.model ?? null; if (e.session) meta.session = e.session; if (e.models?.length) meta.models = e.models; if (e.defaultEffort) meta.defaultEffort = e.defaultEffort; if (e.efforts?.length) meta.efforts = e.efforts; }
   // A new prompt from the person starts a fresh turn: clear the previous turn's visual preview strip.
   else if (e.type === 'prompt' && [null, 'page', 'answer', 'carry'].includes(e.from ?? null) && meta.shown?.length) { meta.shown = []; return summarize(e) || true; }
   // His own message answers the agent's open questions in words (offers wait until answered or discarded).
@@ -365,7 +365,7 @@ async function handle(socket, msg) {
       const next = await loadAdapter(harness);
       if (session.busy() || meta.asked.some(q => q.by !== 'agent' || fresh && !q.offer)) throw new Error(fresh ? 'Finish or stop this turn, and settle its open questions, before starting fresh.' : 'Finish or stop this turn before switching.');
       const old = session, previous = { ...meta }, before = adapter, same = harness === meta.harness;
-      for (const key of ['session', 'using', 'models', 'blocked', 'handoff', ...(same ? [] : ['model', 'fast', 'effort', 'limits'])]) delete meta[key];
+      for (const key of ['session', 'using', 'models', 'defaultEffort', 'efforts', 'blocked', 'handoff', ...(same ? [] : ['model', 'fast', 'effort', 'limits'])]) delete meta[key];
       meta.harness = harness;
       if (msg.model) meta.model = String(msg.model);
       if (msg.effort) meta.effort = String(msg.effort);

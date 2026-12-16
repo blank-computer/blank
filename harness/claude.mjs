@@ -90,7 +90,8 @@ export function claudeEvents(msg, ctx) {
   if (msg.type === 'system') {
     if (msg.subtype === 'init' && !ctx.announced) {
       ctx.announced = true;
-      out.push({ type: 'thread.started', harness: 'claude', model: msg.model, cwd: msg.cwd, session: msg.session_id, version: msg.claude_code_version, ...(ctx.resumed ? { resumed: true } : {}) });
+      const defaultEffort = ctx.defaultEffort ?? (!ctx.effort && msg.effort ? msg.effort : null);
+      out.push({ type: 'thread.started', harness: 'claude', model: msg.model, cwd: msg.cwd, session: msg.session_id, version: msg.claude_code_version, ...(defaultEffort ? { defaultEffort } : {}), ...(ctx.resumed ? { resumed: true } : {}) });
     }
     if (msg.subtype === 'compact_boundary') out.push({ type: 'compaction', before: msg.compact_metadata?.pre_tokens });
     // Tasks are sub-agents and shell commands alike; a shell command sent to
@@ -188,7 +189,7 @@ const toClaude = b => b.type === 'image'
 
 export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, emit, loaded = () => {}, query = sdkQuery }) {
   const record = process.env.IMPERFECT_RECORD ? f => appendFileSync(process.env.IMPERFECT_RECORD, JSON.stringify(f) + '\n') : () => {};
-  const ctx = { resumed: Boolean(resume) };
+  const ctx = { resumed: Boolean(resume), effort: effort || null };
   let sessionId = resume ?? null;
   let q = null, live = null, wake = null, turn = false, state = 'idle', usageTimer = null;
   const pending = [];          // user messages Claude Code has not been handed yet
@@ -292,7 +293,10 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     usageTimer = setInterval(() => { if (q === current && (turn || background.size > 0)) usage(current); }, USAGE_POLL_MS);
     usageTimer.unref?.();
     // Nothing is sent until Claude Code is known to bill the subscription.
-    Promise.resolve(current.accountInfo?.()).then(a => {
+    // While waiting on that, ask getSettings() for the harness's effective default effort (only when none was chosen).
+    const settings = !effort ? Promise.resolve(current.getSettings?.()).catch(() => null) : null;
+    Promise.all([Promise.resolve(current.accountInfo?.()), settings]).then(([a, s]) => {
+      if (s?.applied?.effort) ctx.defaultEffort = s.applied.effort;
       if (a === undefined || subscription(a)) return check(true);
       throw new Error(`Claude Code is not using a Claude subscription; nothing was sent. (${JSON.stringify({ ...a, email: undefined, organization: undefined })})`);
     }).catch(e => {
@@ -303,7 +307,15 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     });
     (async () => {
       let failed = null;
-      try { for await (const msg of current) absorb(msg); } catch (e) { failed = e.message; }
+      try {
+        for await (const msg of current) {
+          if (msg.type === 'system' && msg.subtype === 'init' && !ctx.announced && !ctx.defaultEffort && settings) {
+            const s = await settings;
+            if (s?.applied?.effort) ctx.defaultEffort = s.applied.effort;
+          }
+          absorb(msg);
+        }
+      } catch (e) { failed = e.message; }
       if (q !== current) return;
       clearInterval(usageTimer); usageTimer = null;
       q = null; own.on = false; state = 'idle'; background.clear();
@@ -346,7 +358,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         finally { clearTimeout(timer); }
       };
       if (change.model) { const was = model; model = change.model; await live('model', () => { model = was; }, q => q.setModel(model)); }
-      if (change.effort) { const was = effort; effort = change.effort; await live('effort', () => { effort = was; }, q => q.applyFlagSettings({ effortLevel: effort })); }
+      if ('effort' in change) { const was = effort; effort = change.effort || null; ctx.effort = effort; await live('effort', () => { effort = was; ctx.effort = was; }, q => q.applyFlagSettings({ effortLevel: effort })); }
       if (change.fast != null) { const was = fast; fast = change.fast; await live('fast', () => { fast = was; }, q => q.applyFlagSettings({ fastMode: fast !== false })); }
       if (change.mode) { const was = mode; mode = change.mode; await live('mode', () => { mode = was; }, q => q.setPermissionMode(permission(mode))); }
       return failed;

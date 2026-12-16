@@ -79,14 +79,24 @@ test('claude: a backgrounded shell command is a job, a foreground one only its t
 });
 
 test('claude: which kernel tools Claude Code loaded, from its first frame', async () => {
-  const loaded = [];
-  const query = () => Object.assign((async function* () {
+  const loaded = [], events = [], applied = [];
+  const query = ({ prompt }) => Object.assign((async function* () {
     yield { type: 'system', subtype: 'init', session_id: 's', tools: ['Bash', 'mcp__imperfect__show', 'mcp__imperfect__ask', 'mcp__other__x'] };
-  })(), { accountInfo: async () => undefined, close() {} });
-  const session = open({ cwd: '/tmp', emit: () => {}, loaded: names => loaded.push(names), query });
+    for await (const _ of prompt) yield { type: 'result', subtype: 'success', usage: {}, session_id: 's' };
+  })(), {
+    accountInfo: async () => undefined,
+    getSettings: async () => ({ applied: { effort: 'medium' } }),
+    applyFlagSettings: async s => { applied.push(s); },
+    close() {},
+  });
+  const session = open({ cwd: '/tmp', emit: e => events.push(e), loaded: names => loaded.push(names), query });
   session.prompt([{ type: 'text', text: 'hi' }]);
   for (let i = 0; i < 20 && !loaded.length; i++) await new Promise(r => setTimeout(r, 5));
   assert.deepEqual(loaded, [['show', 'ask']]);
+  assert.equal(events.find(e => e.type === 'thread.started')?.defaultEffort, 'medium');
+  await session.set({ effort: 'high' });
+  await session.set({ effort: '' });
+  assert.deepEqual(applied, [{ effortLevel: 'high' }, { effortLevel: null }]);
   await session.close();
 });
 

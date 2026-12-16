@@ -2,9 +2,10 @@
 // only in a header or the hello, shown files with byte ranges, uploads, 501
 // for voice, and the summaries in its threads answer.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -361,4 +362,40 @@ test('their theme: theme.css from the data folder, empty until made', async () =
   const r = await fetch(`http://${base}/theme.css`);
   assert.match(r.headers.get('content-type'), /css/);
   assert.match(await r.text(), /--accent: #2B6CB0/);
+});
+
+test('their own page: a file in the data folder\'s page/ is served instead of the core\'s, one only they have too; nothing above it', async () => {
+  const core = readFileSync(join(code, 'page', 'style.css'), 'utf8');
+  assert.equal(await fetch(`http://${base}/style.css`).then(r => r.text()), core);
+  mkdirSync(join(home, 'page', 'mine'), { recursive: true });
+  writeFileSync(join(home, 'page', 'style.css'), 'body { color: teal }');
+  writeFileSync(join(home, 'page', 'mine', 'extra.js'), 'export const mine = 1');
+  writeFileSync(join(home, 'page', 'index.html'), '<title>theirs</title>');
+  const r = await fetch(`http://${base}/style.css`);
+  assert.equal(await r.text(), 'body { color: teal }');
+  assert.match(r.headers.get('content-type'), /css/);
+  assert.equal(r.headers.get('cache-control'), 'no-cache');
+  assert.equal(await fetch(`http://${base}/mine/extra.js`).then(r => r.text()), 'export const mine = 1');
+  assert.equal(await fetch(`http://${base}/`).then(r => r.text()), '<title>theirs</title>');
+  assert.equal(await fetch(`http://${base}/app.js`).then(r => r.text()), readFileSync(join(code, 'page', 'app.js'), 'utf8')); // the rest is still the core's
+  renameSync(join(home, 'page', 'index.html'), join(home, 'page', 'was.html'));
+  // Out of page/: the secret sits one folder up. A raw request, since fetch would tidy the dots away.
+  const raw = path => new Promise(done => request({ host: '127.0.0.1', port: base.split(':')[1], path }, res => { let all = ''; res.on('data', d => all += d).on('end', () => done({ status: res.statusCode, text: all })); }).end());
+  assert.equal((await raw('/style.css')).text, 'body { color: teal }');
+  for (const path of ['/../secret', '/mine/../../secret', '/%2e%2e/secret', '/..%2fsecret', '/mine/..%2f..%2fsecret', '/mine%5c..%5c..%5csecret']) {
+    const got = await raw(path);
+    assert.ok(got.status !== 200 && !got.text.includes(secret), `${path} answered ${got.status}`);
+  }
+});
+
+test('an update that changed a core page file they have their own version of: listed for the dashboard, and told to every thread\'s agent', async () => {
+  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), []);
+  writeFileSync(join(home, 'page-updates'), 'aaa111 bbb222 page/style.css\nbbb222 ccc333 page/style.css\naaa111 bbb222 page/gone.js\nnot a line\n');
+  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), ['page/style.css']); // gone.js is no longer theirs: nothing to merge
+  const prompt = execFileSync(process.execPath, ['-e', 'import("./harness/instructions.mjs").then(m => console.log(m.openingPrompt()))'], { cwd: code, env: { ...process.env, IMPERFECT_HOME: home }, encoding: 'utf8' });
+  assert.ok(prompt.includes(`diff aaa111 ccc333 -- page/style.css`), prompt);
+  assert.ok(prompt.includes(join(home, 'page', 'style.css')) && prompt.includes(`${join(home, 'page')}/<path>`));
+  assert.doesNotMatch(prompt, /gone\.js/);
+  unlinkSync(join(home, 'page-updates'));
+  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), []);
 });

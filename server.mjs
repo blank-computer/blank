@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
+import { pageUpdates } from './harness/instructions.mjs';
 import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
@@ -286,10 +287,13 @@ const json = (res, status, value) => res.writeHead(status, { 'content-type': 'ap
 const http = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), path = url.pathname, thread = url.searchParams.get('thread');
   if (path === '/health') return json(res, 200, await health());
-  // The page: plain files in page/, nothing above it.
-  const own = join(code, 'page', path === '/' ? 'index.html' : path);
-  if (req.method === 'GET' && /^\/[\w./-]*$/.test(path) && !path.includes('..') && existsSync(own) && statSync(own).isFile())
-    return res.writeHead(200, { 'content-type': mimeOf(own), 'cache-control': 'no-cache' }).end(readFileSync(own));
+  // The page: plain files in page/, nothing above it. Their own page/ in the data folder comes first, file by file
+  // (a changed copy of a core file, or a file only they have), so an update of the code never touches what they changed.
+  const file = /^\/[\w./-]*$/.test(path) && !path.includes('..') && (path === '/' ? 'index.html' : path);
+  const own = req.method === 'GET' && file && [join(root, 'page', file), join(code, 'page', file)].find(f => existsSync(f) && statSync(f).isFile());
+  if (own) return res.writeHead(200, { 'content-type': mimeOf(own), 'cache-control': 'no-cache' }).end(readFileSync(own));
+  // Core page files an update changed while they have their own version: only the names (page/updates.js says so on the dashboard).
+  if (path === '/page-updates' && req.method === 'GET') return json(res, 200, pageUpdates().map(u => u.file));
   // The icon is only a picture: it loads before pairing (the tab, the home screen). The name stays behind the secret.
   if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'));
   // Their theme: theme.css in the data folder, loaded after the core's style.css, so its variables win. Empty until made.

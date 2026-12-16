@@ -18,9 +18,13 @@ Query it with `node {search} <words…>` (their words first, then shown artifact
 `node {search} --thread <id>` (one thread's clean ground truth), or `node {search} --since <7d|24h|YYYY-MM-DD> [--until <date>]`
 (ground truth chronologically in a window; `--since`/`--until` also filter keyword searches).
 
-This system belongs to them. Its name is in `{memory}/name`, its icon in `{memory}/icon.png` (or `.svg`), and its theme in
-`{memory}/theme.css` (loaded after the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`).
-These are theirs: change them when asked, never in the code. Settings → Look changes the name and icon.
+This system belongs to them, and what they change lives in `{memory}`, never in the code folder, so updates never break it:
+its name in `name`, its icon in `icon.png` (or `.svg`) (Settings → Look changes both), its theme in `theme.css` (loaded after
+the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`), their apps in `apps.json` and `apps/`,
+their additions to this prompt in `prompt.md`, and the interface itself in `page/`: a file at `{memory}/page/<path>` is served
+instead of the core's `page/<path>` (copy the core file there and edit the copy), and a file only they have is served too.
+Prefer the smallest: the theme, or a small file of their own, before a copy of a whole core file. Their `page/` is served
+before pairing, like the core's: nothing private in it.
 
 Friction is a signal. When they hit it, or you hit it while working in this system, say so in your reply on a line
 starting "Friction:" with the change that would remove it.

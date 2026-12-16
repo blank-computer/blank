@@ -59,16 +59,41 @@ export PATH="$nodebin:$PATH"
 
 # The code.
 # Updates follow $branch only: a rerun never pulls whatever branch happens to be checked out (main is experimental).
+# What the person changed lives in their data folder ($data/page is served before the code's page/), so an update
+# never breaks it. Edits found in the code's page/ are moved there first, and keep working from there.
+keep_page_edits() {
+  { git -C "$dir" -c core.quotePath=false diff --name-only HEAD -- page
+    git -C "$dir" -c core.quotePath=false ls-files -o --exclude-standard -- page; } | while IFS= read -r f; do
+    [ -f "$dir/$f" ] || continue
+    to="$data/$f"
+    [ -e "$to" ] && to="$to.from-code-$(date +%Y%m%d%H%M%S)" # they already have their own, and it is the one served: keep both
+    mkdir -p "$(dirname "$to")"
+    cp -p "$dir/$f" "$to"
+    if git -C "$dir" cat-file -e "HEAD:$f" 2>/dev/null; then git -C "$dir" checkout -q HEAD -- "$f"; else rm "$dir/$f"; fi
+    say "Your change to $f was in the code folder; it is now $to, where updates leave it alone."
+  done
+}
+# A core page file this update changed while they have their own version: noted, for their agent to merge (harness/instructions.mjs).
+note_page_updates() {
+  [ "$1" = "$2" ] || git -C "$dir" -c core.quotePath=false diff --name-only "$1" "$2" -- page | while IFS= read -r f; do
+    [ -f "$data/$f" ] || continue
+    printf '%s %s %s\n' "$1" "$2" "$f" >> "$data/page-updates"
+    say "This update changed $f, and you have your own version: yours still runs; the next thread's agent is asked to merge the update into it."
+  done
+}
 if [ -d "$dir/.git" ]; then
   say "Updating $dir from $branch..."
   git -C "$dir" fetch -q origin "$branch" || die "could not fetch the $branch branch into $dir"
+  keep_page_edits
+  old=$(git -C "$dir" rev-parse HEAD)
+  outside="changes outside page/ that this update would overwrite, or commits of your own (git -C $dir status shows them). Nothing was touched. Changes to the interface belong in $data/page; keep the others on a branch of your own (IMPERFECT_BRANCH=<branch> follows it) or set them aside with git stash, then run this again"
   current=$(git -C "$dir" symbolic-ref --short -q HEAD || true)
   if [ "$current" = "$branch" ]; then
-    git -C "$dir" merge --ff-only -q FETCH_HEAD || die "could not update $dir (changes of your own? commit them, then run this again)"
+    git -C "$dir" merge --ff-only -q FETCH_HEAD 2>/dev/null || die "could not update $dir: it has $outside"
   else
     # An older install on another branch moves over only when nothing would be lost: a clean tree, no commits of its
     # own beyond $branch, and an existing local $branch only fast-forwarded, never reset.
-    git -C "$dir" diff --quiet HEAD || die "$dir has uncommitted changes: commit or discard them, then run this again"
+    git -C "$dir" diff --quiet HEAD || die "$dir has uncommitted $outside"
     git -C "$dir" merge-base --is-ancestor HEAD FETCH_HEAD ||
       die "$dir is on ${current:-a detached commit} with commits that are not in $branch; left as it is (IMPERFECT_BRANCH=${current:-<branch>} updates that branch instead)"
     if git -C "$dir" show-ref -q --verify "refs/heads/$branch"; then
@@ -81,6 +106,7 @@ if [ -d "$dir/.git" ]; then
     fi
     git -C "$dir" branch -q --set-upstream-to "origin/$branch" 2>/dev/null || true
   fi
+  note_page_updates "$old" "$(git -C "$dir" rev-parse HEAD)"
 else
   [ -e "$dir" ] && die "$dir is there and is not imperfect: move it, or set IMPERFECT_DIR"
   say "Getting imperfect ($branch) into $dir..."

@@ -10,7 +10,28 @@ export function openingPrompt() {
   let own = '';
   try { own = readFileSync(join(root, 'prompt.md'), 'utf8').trim(); } catch {}
   const text = readFileSync(join(code, 'prompt.md'), 'utf8').trim() + (own ? `\n\n${own}` : '');
-  return text.replaceAll('{memory}', root).replaceAll('{search}', join(code, 'search.mjs'));
+  return text.replaceAll('{memory}', root).replaceAll('{search}', join(code, 'search.mjs')) + mergeNote();
+}
+
+// Core page files an update changed while the person has their own version in $IMPERFECT_HOME/page: install.sh adds
+// a line "<old commit> <new commit> <file>" to $IMPERFECT_HOME/page-updates; the agent that merges one removes it.
+export function pageUpdates() {
+  let lines = [];
+  try { lines = readFileSync(join(root, 'page-updates'), 'utf8').split('\n'); } catch {}
+  const by = new Map();
+  for (const line of lines) {
+    const [, from, to, file] = /^(\w+) (\w+) (page\/.+)$/.exec(line) ?? [];
+    if (file && existsSync(join(root, file))) by.set(file, { file, from: by.get(file)?.from ?? from, to });
+  }
+  return [...by.values()];
+}
+function mergeNote() {
+  const list = pageUpdates();
+  if (!list.length) return '';
+  return `\n\nAn update of imperfect changed page files they have their own version of. Their versions still run, without the update:\n${
+    list.map(u => `- \`${join(root, u.file)}\`: what changed in the core is \`git -C ${code} diff ${u.from} ${u.to} -- ${u.file}\``).join('\n')}\n` +
+    `Tell them, then merge each core change into their version, keeping what they changed (or delete their version if nothing of theirs is left in it), ` +
+    `check the page still works, and remove that file's lines from \`${join(root, 'page-updates')}\`.`;
 }
 
 // dir and every folder above it, outermost first.

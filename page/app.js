@@ -409,7 +409,7 @@ function goHome(pop) {
 addEventListener('popstate', e => {
   const s = e.state ?? {};
   if (web.mini?.pop) { web.mini.pop = false; return; }
-  if (!s.panel && !wide() && !$('panel').hidden) closePanel(true);
+  if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
   if (s.thread) openThread(s.thread, null, true); else if (!s.fresh || !state.view?.fresh) goHome(true);
 });
 $('back').onclick = () => goHome();
@@ -548,8 +548,8 @@ setInterval(() => {
   // Never while something of his is still on its way: a reload drops bytes not yet uploaded (a recording just sent).
   // With the browser or an app open, only once he has left the window alone a minute (a sign-in half done there would
   // be lost), and the browser comes back where it was (his word, 4 Dec: windows take a new version by themselves).
-  if (state.stale && !$('text').value && !attachments.length && !recording() && !readying() && !outbox.length && ($('panel').hidden || Date.now() - touched > 60_000)) {
-    if (!$('panel').hidden && $('browser').classList.contains('in') && web.url) store.set('reopen', web.url);
+  if (state.stale && !$('text').value && !attachments.length && !recording() && !readying() && !outbox.length && $('panel-agent').hidden && ($('panel').hidden || web.bg || Date.now() - touched > 60_000)) {
+    if (!$('panel').hidden && !web.bg && $('browser').classList.contains('in') && web.url) store.set('reopen', web.url);
     location.reload();
   }
 }, 1000);
@@ -752,6 +752,8 @@ function frame(src) {
   return f;
 }
 function fill(body, { name = '', tab, down, browser = false, app = false }) {
+  const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
+  web.bg = false; syncBg();
   $('app').classList.remove('app-full');
   $('panel').classList.toggle('chromeless', app);
   $('settings').classList.toggle('on', body?.classList.contains('settings') ?? false);
@@ -766,7 +768,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('browser').classList.toggle('in', browser);
   $('panel-body').replaceChildren(...(body ? [body] : []));
   // On the phone it covers the dashboard or thread: back closes it.
-  if ($('panel').hidden && !wide()) history.pushState({ ...history.state, panel: true }, '');
+  if (wasHidden && !wide()) history.pushState({ ...history.state, panel: true }, '');
   $('panel').hidden = false;
   $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
   $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
@@ -798,8 +800,9 @@ async function openItem(e) {
   fill(body, { name, tab: file, down: file });
 }
 function closePanel(popped) {
-  if (!popped && history.state?.panel) return history.back();
+  if (!popped && !web.bg && history.state?.panel) return history.back();
   web.fromShown = false;
+  web.bg = false; syncBg();
   unmini();
   // Keep a live browser view alive across quick toggles on desktop/web so reopening does not reload the page.
   if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
@@ -862,7 +865,13 @@ globalThis.imperfectViewMini = at => at ? moveMini(at.x, at.y) : restore();
 
 // The browser: an address line, back, forward, reload. Its page comes from webView() alone: a frame here,
 // Electron's <webview> in the desk shell, a placeholder the phone shell lays its own web view over.
-const shell = globalThis.imperfectShell, web = { el: null, list: [], at: -1 };
+const shell = globalThis.imperfectShell, web = { el: null, list: [], at: -1, bg: false };
+function syncBg() {
+  const bg = Boolean(web.bg);
+  $('app').classList.toggle('bg-browser', bg);
+  for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('has-bg', bg);
+  if ($('bar-browser')) $('bar-browser').hidden = !bg;
+}
 function webView(src) {
   if (shell?.kind === 'electron') {
     const v = document.createElement('webview');
@@ -892,12 +901,16 @@ let placed = null;
 function place() {
   if (shell?.kind !== 'android') return;
   // there: the panel shows the browser. open: and nothing of the page is drawn over it (a sheet or a menu only hides it).
-  const p = web.el, there = Boolean(p?.isConnected && !$('panel').hidden), open = there && $('sheet').hidden && $('menu').hidden;
-  const r = open ? $('panel-body').getBoundingClientRect() : null, rect = r && { x: r.left, y: r.top, w: r.width, h: r.height };
+  // In background mode (web.bg), the native view stays live off-screen at full size so agents can browse silently.
+  const p = web.el, there = Boolean(p?.isConnected && !$('panel').hidden);
+  const open = there && (web.bg || ($('sheet').hidden && $('menu').hidden));
+  const r = open ? (web.bg ? { left: -10000, top: 0, width: Math.max(360, innerWidth), height: Math.max(640, innerHeight) } : $('panel-body').getBoundingClientRect()) : null;
+  const rect = r && { x: r.left, y: r.top, w: r.width, h: r.height };
   // The address goes with a placing only when a load is wanted. Sent with every move, it took him back to the page
   // he started from the moment the keyboard opened and the rectangle changed (3 Dec).
   const url = open && p.load ? p.url : undefined;
-  const radius = document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14, said = JSON.stringify({ url, rect, there, radius, mini: Boolean(web.mini) });
+  const radius = web.bg || document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14;
+  const said = JSON.stringify({ url, rect, there, radius, mini: Boolean(web.mini), bg: Boolean(web.bg) });
   if (said === placed) return;
   placed = said;
   if (!there) { shell.viewDo('close'); if (p?.url) p.load = true; }   // closed for real: it comes back where it was
@@ -944,8 +957,51 @@ function go(src, step) {
   web.el?.replaceWith(view);
   web.el = view;
 }
+function openBackgroundBrowser(src) {
+  web.fromShown = false;
+  const last = store.get('browser', null), initial = src ?? last;
+  if (web.at < 0 && initial) { web.list = [initial]; web.at = 0; }
+  web.el?._ro?.disconnect();
+  const reused = shell?.kind !== 'android' && web.saved;
+  web.el = reused ? web.saved : webView(shell ? initial : web.list[web.at]);
+  web.saved = null;
+  $('app').classList.remove('app-full', 'with-panel');
+  $('panel').classList.remove('chromeless');
+  $('settings').classList.remove('on');
+  $('panel-nav').hidden = $('web-go').hidden = false;
+  $('panel-name').hidden = true;
+  $('panel-tab').hidden = Boolean(shell) || !initial;
+  $('panel-tab').href = initial ?? '';
+  $('panel-down').hidden = true;
+  $('browser').classList.add('in');
+  $('panel-body').replaceChildren(web.el);
+  $('panel').hidden = false;
+  unmini();
+  web.bg = true; syncBg();
+  place();
+  if (reused && src) go(src);
+  $('web-url').value = src ?? web.url ?? web.list[web.at] ?? last ?? '';
+}
 function openBrowser(src) {
   web.fromShown = false;
+  if (web.mini && $('browser').classList.contains('in')) {
+    restore();
+    if (src) go(src);
+    $('web-url').value = src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '';
+    return;
+  }
+  if (web.bg && $('browser').classList.contains('in')) {
+    web.bg = false; syncBg();
+    if (!wide()) history.pushState({ ...history.state, panel: true }, '');
+    $('app').classList.add('with-panel');
+    if (shell?.kind === 'android') $('app').classList.add('app-full');
+    $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
+    $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
+    place();
+    if (src) go(src);
+    $('web-url').value = src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '';
+    return;
+  }
   if (!src && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
   const last = store.get('browser', null);
   if (web.at < 0 && last) { web.list = [last]; web.at = 0; }
@@ -961,6 +1017,7 @@ function openBrowser(src) {
   if (!last && !src) $('web-url').focus();
 }
 $('browser').onclick = $('dash-browser').onclick = () => openBrowser();
+if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
 $('web-url').addEventListener('focus', () => requestAnimationFrame(() => $('web-url').select()));
 $('web-go').onsubmit = e => { e.preventDefault(); if ($('web-url').value.trim()) go(address($('web-url').value)); $('web-url').blur(); };
 $('web-back').onclick = () => web.el?.nav ? go(null, -1) : web.at > 0 && go(web.list[--web.at], -1);
@@ -972,7 +1029,7 @@ $('web-reload').onclick = () => {
   web.el?.nav ? go(null, 0) : web.list[web.at] && go(web.list[web.at], 0);
 };
 
-const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, go });
+const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go });
 
 // ---- sheets, the menu, and the two settings: the thread's (its ⋯) and the window's (the dock) ----
 function scrim() { $('scrim').hidden = $('sheet').hidden && $('menu').hidden; place(); }
@@ -991,7 +1048,7 @@ function closeSheet() { $('sheet').hidden = true; scrim(); }
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden || !$('menu').hidden) { closeSheet(); closeMenu(); }
-  else if (!$('panel').hidden && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
+  else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
 const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'] };

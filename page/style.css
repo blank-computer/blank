@@ -323,7 +323,7 @@ a { color: var(--accent-mark); }
 #panel-body > iframe { background: #fff; }
 #panel-body > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
 #panel-body > :is(audio, .shown) { width: calc(100% - 32px); margin: 16px; }
-#app:not(.with-panel):not(.mini) #panel { display: none; }
+#app:not(.with-panel):not(.mini):not(.bg-browser) #panel { display: none; }
 @media (max-width: 899px) {
   #app.with-panel { grid-template-columns: var(--dock-w) minmax(0, 1fr); }
   #panel { grid-column: 1 / -1; position: absolute; z-index: 30; inset: max(var(--gap), env(safe-area-inset-top)) var(--gap) max(var(--gap), env(safe-area-inset-bottom)) calc(var(--dock-w) + var(--gap)); margin: 0; }
@@ -405,3 +405,12 @@ a { color: var(--accent-mark); }
 #app.mini #panel > header { display: none; }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+
+/* Background browser: an agent is driving the web view without opening the panel over the screen. Kept full-size
+   behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */
+#app.bg-browser #panel { position: fixed; inset: 0; margin: 0; border-radius: 0; z-index: -1; pointer-events: none; animation: none; }
+#app.bg-browser :is(#main, #dock) { position: relative; z-index: 1; background: var(--ground); }
+.sites.has-bg { color: var(--ink) !important; }
+.sites.agent-live { color: var(--accent-mark) !important; }
+.sites.agent-live::after { content: ''; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@media (min-width: 760px) { #bar-browser { display: none !important; } }

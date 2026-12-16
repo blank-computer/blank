@@ -148,7 +148,7 @@ function hand(a) {
 
 const EKEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' };
 
-export function makeBrowser({ $, shell, web, store, send, address, openBrowser, go }) {
+export function makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go }) {
   // The server hands a request to the kind of window the agent named, else desk when open, else phone (used last within a kind).
   let usedAt = 0;
   for (const e of ['pointerdown', 'keydown', 'focus']) addEventListener(e, () => { if (shell && (e === 'focus' || Date.now() - usedAt > 3000) && send({ op: 'used' })) usedAt = Date.now(); }, true);
@@ -240,13 +240,19 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
   // Loading has settled (or ten seconds passed).
   async function settled() { await pause(500); for (const end = Date.now() + 10000; Date.now() < end && (web.loading || !web.url || web.url === 'about:blank' || shell.kind === 'electron' && !web.el?.ready); ) await pause(150); await pause(300); }
   let agents = 0;
+  const setAgentBusy = on => {
+    $('panel-agent').hidden = !on;
+    for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('agent-live', on);
+  };
   return async function browse({ id, op, ...a }) {
-    $('panel-agent').hidden = !++agents;
+    setAgentBusy(++agents > 0);
     try {
       if (a.action === 'open' && !String(a.url ?? '').trim()) throw new Error('open needs a url');
       const src = a.action === 'open' ? address(String(a.url)) : undefined, moves = ['open', 'back', 'forward'].includes(a.action);
       if (src) { web.loading = true; web.url = null; store.set('browser', src); } // until the view says it loaded something: it may not have begun yet
-      if ($('panel').hidden || !$('browser').classList.contains('in')) openBrowser(src); else if (src) go(src);
+      if ($('panel').hidden) openBackgroundBrowser(src);
+      else if (!$('browser').classList.contains('in')) openBrowser(src);
+      else if (src) go(src);
       if (moves && a.action !== 'open') go(null, a.action === 'back' ? -1 : 1);
       await (moves ? settled() : (async () => { for (let n = 0; n < 40 && shell.kind === 'electron' && !web.el?.ready; n++) await pause(250); })());
       if (a.action === 'upload') { // the files go in a megabyte at a time; only their names and lengths with the upload itself
@@ -259,6 +265,6 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
       if (['click', 'type', 'key', 'upload'].includes(a.action)) { await settled(); r.ok = r.ok.replace(/Now at .*$/, `${at()} Look again before using refs.`); }
       send({ op: 'browsed', id, result: r.ok });
     } catch (e) { send({ op: 'browsed', id, error: e.message || String(e) }); }
-    finally { $('panel-agent').hidden = !--agents; }
+    finally { setAgentBusy(--agents > 0); }
   };
 }

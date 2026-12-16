@@ -27,7 +27,31 @@ export function ago(t) {
   return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 export const size = n => n < 1e3 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(0)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(1)} GB`;
-const md = (cls, text) => { const el = h('div', `md ${cls}`); el.innerHTML = renderMarkdown(text); return el; };
+function copyText(text) {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+  return Promise.resolve(fallbackCopy(text));
+}
+function fallbackCopy(text) {
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+  document.body.append(ta); ta.select();
+  try { document.execCommand('copy'); } finally { ta.remove(); }
+}
+const md = (cls, text) => {
+  const el = h('div', `md ${cls}`);
+  el.innerHTML = renderMarkdown(text);
+  for (const pre of el.querySelectorAll('pre')) {
+    const code = pre.querySelector('code'), btn = h('button', 'copy-code', 'Copy');
+    btn.type = 'button';
+    btn.onclick = () => copyText(code?.textContent ?? '').then(() => {
+      btn.textContent = 'Copied';
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+    });
+    pre.append(btn);
+  }
+  return el;
+};
 const words = blocks => blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').replace(/\n*\[uploaded: [^\]]*\]/g, '').trim();
 const file = (thread, seq) => `/file?thread=${thread}&seq=${seq}`;
 export const upload = (thread, path) => `/file?thread=${thread}&upload=${encodeURIComponent(path.split('/').pop())}`;

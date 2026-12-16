@@ -41,12 +41,14 @@ const md = (cls, text) => {
   const el = h('div', `md ${cls}`);
   el.innerHTML = renderMarkdown(text);
   for (const pre of el.querySelectorAll('pre')) {
-    const code = pre.querySelector('code'), btn = h('button', 'copy-code', 'Copy');
+    const code = pre.querySelector('code'), btn = h('button', 'icon copy copy-code');
     btn.type = 'button';
+    btn.setAttribute('aria-label', 'Copy');
     btn.onclick = () => copyText(code?.textContent ?? '').then(() => {
-      btn.textContent = 'Copied';
+      btn.classList.add('copied');
+      btn.setAttribute('aria-label', 'Copied');
       clearTimeout(btn._t);
-      btn._t = setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      btn._t = setTimeout(() => { btn.classList.remove('copied'); btn.setAttribute('aria-label', 'Copy'); }, 1500);
     });
     pre.append(btn);
   }

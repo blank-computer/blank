@@ -69,6 +69,8 @@
 #app.app-full .expand { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M19 10h-5V5M5 14h5v5M14 10l6-6M10 14l-6 6'/></svg>"); }
 .close { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M6 6l12 12M18 6 6 18'/></svg>"); }
 .download { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4v11m-5-5 5 5 5-5M5 20h14'/></svg>"); }
+.copy { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='11' height='11' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"); }
+.copy.copied { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 13l4 4L19 7'/></svg>"); }
 .icon, .mic { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--control); height: var(--control); border-radius: var(--r-round); }
 .icon::before, .mic::before { content: ''; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 .icon:hover { background: var(--fill); }
@@ -188,10 +190,12 @@ a { color: var(--accent-mark); }
 .md h1 { font-size: 1.35em; } .md h2 { font-size: 1.2em; } .md h3, .md h4 { font-size: 1.05em; }
 .md ul, .md ol { padding-left: 1.4em; }
 .md code { font: 0.88em var(--mono); background: var(--fill-2); padding: 1px 4px; border-radius: var(--r-xs); }
-.md pre { position: relative; background: var(--fill); padding: 10px 64px 10px 12px; border-radius: var(--c-s); white-space: pre-wrap; overflow-wrap: anywhere; }
+.md pre { position: relative; background: var(--fill); padding: 10px 44px 10px 12px; border-radius: var(--c-s); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { background: none; padding: 0; white-space: inherit; }
-.md pre .copy-code { position: absolute; top: 6px; right: 6px; padding: 4px 10px; border-radius: var(--r-pill); background: var(--fill-2); color: var(--ink); font: 500 12px/1.2 var(--sans); cursor: pointer; }
-.md pre .copy-code:active { opacity: 0.7; }
+.md pre .copy-code { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: var(--r-s); color: var(--muted); }
+.md pre .copy-code::before { width: 17px; height: 17px; }
+.md pre .copy-code.copied { color: var(--ink); }
+.md pre .copy-code:active { opacity: 0.65; }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; }
 .md th, .md td { border: 1px solid var(--sep-strong); padding: 4px 8px; }
 .md blockquote { border-left: 3px solid var(--sep-strong); padding-left: 12px; color: var(--muted); }

@@ -75,6 +75,7 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(HARNESSES.map(asyn
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
 const codexUsageCache = cached(30_000, 10_000, () => import('./harness/codex.mjs').then(m => m.usage()));
+const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
 function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); }
 async function signin({ harness: id, op, code }) {
@@ -509,7 +510,7 @@ const http = createServer(async (req, res) => {
       return existsSync(file) ? sendFile(req, res, file, 'sandbox') : json(res, 404, { error: 'no app published' });
     }
     if (path === '/instructions' && req.method === 'GET') return json(res, 200, { files: readInstructions() });
-    if (path === '/pair' && req.method === 'GET') return json(res, 200, { ...(await tailscaleServe()), port: PORT });
+    if (path === '/pair' && req.method === 'GET') return json(res, 200, { ...(await pairCache.get()), port: PORT });
     if (path === '/voice' && req.method === 'GET') return json(res, 200, { available: Boolean(await voice()) });
     if (path === '/transcribe' && req.method === 'POST') {
       const v = await voice();

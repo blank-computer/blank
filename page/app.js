@@ -755,9 +755,10 @@ function flash(text) {
 }
 
 // ---- the floating panel: the window's, not a thread's; anything fills it ----
+let shownKey = null;
 async function shownAt(threadId, e) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${threadId}/${e.seq}`)));
+  shownKey ??= await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', shownKey, new TextEncoder().encode(`${threadId}/${e.seq}`)));
   const mac = [...sig].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
   return `/shown/${threadId}/${e.seq}.${mac}/${encodeURIComponent(e.path.split('/').pop())}`;
 }
@@ -818,6 +819,9 @@ function closePanel(popped) {
   if (!popped && history.state?.panel) return history.back();
   web.fromShown = false;
   unmini();
+  // Keep a live browser view alive across quick toggles on desktop/web so reopening does not reload the page.
+  if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
+  web.el?._ro?.disconnect();
   $('panel').hidden = true;
   $('settings').classList.remove('on');
   $('app').classList.remove('app-full');
@@ -894,7 +898,8 @@ function webView(src) {
   if (shell?.kind === 'android') {
     const p = h('div', 'native');
     p.url = src; p.load = Boolean(src);   // load: the view is to load p.url at its next placing; a move alone never reloads
-    new ResizeObserver(() => place()).observe(p);
+    p._ro = new ResizeObserver(() => place());
+    p._ro.observe(p);
     p.nav = { back: () => shell.viewDo('back'), forward: () => shell.viewDo('forward'), reload: () => shell.viewDo('reload'), load: u => { p.url = u; p.load = true; place(); } };
     return p;
   }
@@ -962,12 +967,19 @@ function openBrowser(src) {
   if (!src && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
   const last = store.get('browser', null);
   if (web.at < 0 && last) { web.list = [last]; web.at = 0; }
-  if (!$('browser').classList.contains('in')) { web.el = webView(shell ? last : web.list[web.at]); fill(web.el, { browser: true, tab: last }); if (shell?.kind === 'android') { $('app').classList.add('app-full'); place(); } }
+  if (!$('browser').classList.contains('in')) {
+    web.el?._ro?.disconnect();
+    web.el = (shell?.kind !== 'android' && web.saved) ? web.saved : webView(shell ? last : web.list[web.at]);
+    web.saved = null;
+    fill(web.el, { browser: true, tab: last });
+    if (shell?.kind === 'android') { $('app').classList.add('app-full'); place(); }
+  }
   if (src) go(src);
-  $('web-url').value = src ?? web.list[web.at] ?? last ?? '';
+  $('web-url').value = src ?? web.url ?? web.list[web.at] ?? last ?? '';
   if (!last && !src) $('web-url').focus();
 }
 $('browser').onclick = $('dash-browser').onclick = () => openBrowser();
+$('web-url').addEventListener('focus', () => requestAnimationFrame(() => $('web-url').select()));
 $('web-go').onsubmit = e => { e.preventDefault(); if ($('web-url').value.trim()) go(address($('web-url').value)); $('web-url').blur(); };
 $('web-back').onclick = () => web.el?.nav ? go(null, -1) : web.at > 0 && go(web.list[--web.at], -1);
 $('web-fwd').onclick = () => web.el?.nav ? go(null, 1) : web.at < web.list.length - 1 && go(web.list[++web.at], 1);
@@ -1085,10 +1097,28 @@ $('more').onclick = () => {
       if (windows && resets.isConnected && !$('sheet').hidden && state.view === v) showResets(windows);
     }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
   }
+  const threadStats = [];
+  if (t.context?.used) {
+    const pct = t.context.size ? ` (${Math.round((t.context.used / t.context.size) * 100)}%)` : '';
+    const line = h('p', 'line');
+    line.append(h('span', 'what', 'Context'), h('span', 'since', `${fmtTokens(t.context.used)}${t.context.size ? ` / ${fmtTokens(t.context.size)}` : ''}${pct}`));
+    threadStats.push(line);
+  }
+  if (t.tokens) {
+    const total = (t.tokens.in ?? 0) + (t.tokens.cache ?? 0) + (t.tokens.out ?? 0);
+    const est = apiCostOf(t.harness, t.tokens);
+    if (total || est.usd > 0) {
+      const line = h('p', 'line');
+      line.append(h('span', 'what', 'This thread'), h('span', 'since', `${fmtTokens(total)} tok${est.usd > 0 ? ` · ${est.exact ? '' : '~'}${fmtUsd(est.usd)} API` : ''}`));
+      threadStats.push(line);
+    }
+  }
+  const statsBox = threadStats.length ? Object.assign(h('div', 'window'), {}) : null;
+  if (statsBox) statsBox.append(...threadStats);
   sheet('This thread', [field('Name', name), field('Model', model),
     field('Effort', effortControl),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
-    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), resets, ...(fresh ? [] : [switcher, away])]);
+    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), ...(statsBox ? [statsBox] : []), resets, ...(fresh ? [] : [switcher, away])]);
 };
 // One row of choices, the chosen one filled; kept on this device.
 function seg(key, fallback, values, apply) {
@@ -1110,7 +1140,7 @@ function drawPair(wrap, info) {
   const link = `${origin ?? location.origin}/#${secret}`;
   const copyOf = (text, label = 'Copy') => {
     const b = h('button', null, label);
-    b.onclick = () => navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied'; }, () => flash('Copy it by hand.'));
+    b.onclick = () => navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1500); }, () => flash('Copy it by hand.'));
     return b;
   };
   const showLink = h('button', 'link', 'Show the link');
@@ -1131,14 +1161,24 @@ function drawPair(wrap, info) {
   wrap.replaceChildren(...parts);
 }
 
+const settingsCache = { harnesses: null, instructions: null, pair: null };
+function drawInstructions(instBox, files) {
+  if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet. Ask an agent to create ~/.agents/AGENTS.md.'));
+  instBox.replaceChildren(...files.map(f => {
+    const el = h('details', 'instructions');
+    el.append(h('summary', null, f.path), h('pre', null, f.text));
+    return el;
+  }));
+}
 function windowSettings() {
   const pairBox = h('div');
-  drawPair(pairBox, null);
+  drawPair(pairBox, settingsCache.pair);
   const box = h('div'), body = h('div', 'sheet-body settings'), again = h('button', 'link', 'Open the sign-in screen');
   again.onclick = () => { closePanel(); welcome(true); };
   const voiceVal = h('span', 'value', state.voice == null ? 'Not known while offline' : state.voice ? 'Installed' : 'Not installed (ask an agent to set up voice)');
   const instBox = h('div');
-  instBox.append(h('p', 'hint', 'Loading…'));
+  if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
+  else instBox.append(h('p', 'hint', 'Loading…'));
   body.append(
     h('h3', null, 'Harnesses'), box, again,
     h('h3', null, 'Look'), ...identityFields(), field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
@@ -1151,19 +1191,21 @@ function windowSettings() {
     ...(shell?.kind === 'android' ? [h('h3', null, 'This phone'), field('App', h('span', 'value', shell.version ?? 'older than 2.0.4856'))] : []));
   // Settings fill the floating panel, not a sheet over everything (his word, 4 Dec); pressed again, they close.
   fill(body, { name: 'Settings' });
-  box.append(h('p', 'hint', 'Asking them…'));
+  if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
+  else box.append(h('p', 'hint', 'Asking them…'));
   harnesses(box);
   fetch('/instructions', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d || !instBox.isConnected) return;
-    const files = d.files ?? [];
-    if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet. Ask an agent to create ~/.agents/AGENTS.md.'));
-    instBox.replaceChildren(...files.map(f => {
-      const el = h('details', 'instructions');
-      el.append(h('summary', null, f.path), h('pre', null, f.text));
-      return el;
-    }));
+    if (!d) return;
+    const files = d.files ?? [], changed = JSON.stringify(files) !== JSON.stringify(settingsCache.instructions);
+    settingsCache.instructions = files;
+    if (instBox.isConnected && changed) drawInstructions(instBox, files);
   });
-  fetch('/pair', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => { if (d && pairBox.isConnected) drawPair(pairBox, d); });
+  fetch('/pair', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
+    if (!d) return;
+    const changed = JSON.stringify(d) !== JSON.stringify(settingsCache.pair);
+    settingsCache.pair = d;
+    if (pairBox.isConnected && changed) drawPair(pairBox, d);
+  });
   fetch('/voice', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
     if (!d || !voiceVal.isConnected) return;
     state.voice = Boolean(d.available);
@@ -1176,6 +1218,7 @@ async function harnesses(box, list) {
   list ??= await fetch('/harnesses', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
   if (!box.isConnected) return;
   if (list) {
+    settingsCache.harnesses = list;
     state.harnesses = list.filter(x => x.installed).map(x => x.id);
     state.signedIn = list.filter(x => x.signedIn).map(x => x.id);
   }
@@ -1265,8 +1308,37 @@ $('settings').onclick = $('dash-settings').onclick = () => $('settings').classLi
 // ---- usage: one ring in the dock, filled to the fullest window of any harness; its detail beside it ----
 // Each harness's windows as its newest report lists them, whichever thread heard it: the harness says which windows
 // the plan has, and no list of windows is assumed or kept. A window past its reset has renewed and shows empty.
+// Token formatting & API-equivalent USD value: uses each harness's exact reported cost when provided (Claude SDK),
+// else transparent published flagship per-1M token estimates (marked with ~).
+const fmtTokens = n => !n ? '0' : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n));
+const fmtUsd = v => v >= 100 ? `$${v.toFixed(0)}` : v >= 10 ? `$${v.toFixed(1)}` : `$${v.toFixed(2)}`;
+const API_RATES = {
+  claude: { in: 15, cache: 1.5, out: 75 },
+  codex: { in: 2.5, cache: 0.25, out: 15 },
+  antigravity: { in: 1.25, cache: 0.31, out: 10 },
+};
+function apiCostOf(harness, tok) {
+  if (!tok) return { usd: 0, exact: true };
+  if (tok.cost > 0) return { usd: tok.cost, exact: true };
+  const r = API_RATES[harness];
+  if (!r) return { usd: 0, exact: false };
+  return { usd: ((tok.in ?? 0) * r.in + (tok.cache ?? 0) * r.cache + (tok.out ?? 0) * r.out) / 1e6, exact: false };
+}
+function tokenTotals() {
+  const by = new Map();
+  for (const t of state.threads) {
+    if (!t.tokens) continue;
+    const acc = by.get(t.harness) ?? { in: 0, cache: 0, out: 0, usd: 0, exact: true };
+    acc.in += t.tokens.in ?? 0; acc.cache += t.tokens.cache ?? 0; acc.out += t.tokens.out ?? 0;
+    const c = apiCostOf(t.harness, t.tokens);
+    acc.usd += c.usd; if (!c.exact && c.usd > 0) acc.exact = false;
+    by.set(t.harness, acc);
+  }
+  return by;
+}
 function limitsOf() {
   const by = new Map();
+  for (const id of state.signedIn ?? state.harnesses ?? []) by.set(id, null);
   for (const t of state.threads) {
     if (!by.has(t.harness)) by.set(t.harness, null);
     const l = t.limits, m = by.get(t.harness);
@@ -1290,13 +1362,16 @@ function spanOf(name) {
   return /^Week\b/.test(n) ? 7 * 864e5 : m ? m[1] * { minute: 6e4, hour: 36e5, day: 864e5 }[m[2]] : null;
 }
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
-function usageDetail() {
-  return [...limitsOf()].map(([harness, l]) => {
+function usageDetail(extra = {}) {
+  const totals = tokenTotals();
+  let sumTok = 0, sumUsd = 0, allExact = true;
+  const blocks = [...limitsOf()].map(([harness, l]) => {
+    const live = extra[harness] ? { t: Date.now(), plan: l?.plan ?? null, windows: extra[harness] } : l;
     const block = h('div', 'harness'), name = h('p', 'from');
-    name.append(mark(harness), h('span', null, harnessName(harness) + (l?.plan ? ` · ${l.plan}` : '')));
+    name.append(mark(harness), h('span', null, harnessName(harness) + (live?.plan ? ` · ${live.plan}` : '')));
     block.append(name);
-    if (!l) block.append(h('p', 'hint', 'No numbers yet. They arrive when it works.'));
-    for (const w of l?.windows ?? []) {
+    if (!live) block.append(h('p', 'hint', 'No numbers yet. They arrive when it works.'));
+    for (const w of live?.windows ?? []) {
       const row = h('div', `window${w.used >= 0.8 ? ' high' : ''}`), bar = h('span', 'meter'), top = h('p', 'line');
       top.append(h('span', 'what', w.name), h('span', 'since', `${Math.round((1 - w.used) * 100)}% left${w.resets ? ` · resets ${when(w.resets)}` : ''}`));
       bar.append(h('span'));
@@ -1311,11 +1386,27 @@ function usageDetail() {
       }
       block.append(row);
     }
-    const full = l?.windows.find(w => w.used >= 1 && w.resets);
+    const tok = totals.get(harness);
+    if (tok) {
+      const n = tok.in + tok.cache + tok.out;
+      sumTok += n; sumUsd += tok.usd; if (!tok.exact && tok.usd > 0) allExact = false;
+      if (n || tok.usd > 0) block.append(h('p', 'hint', `${fmtTokens(n)} tokens${tok.usd > 0 ? ` · ${tok.exact ? '' : '~'}${fmtUsd(tok.usd)} API equiv` : ''}`));
+    }
+    const full = live?.windows.find(w => w.used >= 1 && w.resets);
     if (full) block.append(h('p', 'needs', `Limit reached. Continues by itself at ${when(full.resets)}.`));
-    if (l && Date.now() - l.t > 600_000) block.append(h('p', 'hint', `as of ${ago(l.t)} ago`));
+    if (live && Date.now() - live.t > 600_000) block.append(h('p', 'hint', `as of ${ago(live.t)} ago`));
     return block;
   });
+  if (sumTok > 0 || sumUsd > 0) {
+    blocks.push(h('p', 'hint', `Tracked total: ${fmtTokens(sumTok)} tokens${sumUsd > 0 ? ` · ${allExact ? '' : '~'}${fmtUsd(sumUsd)} API value` : ''}`));
+  }
+  return blocks;
+}
+function refreshUsageIn(container) {
+  if (!(state.signedIn ?? state.harnesses ?? []).includes('codex')) return;
+  fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
+    if (windows?.length && container.isConnected) container.replaceChildren(...usageDetail({ codex: windows }));
+  }).catch(() => {});
 }
 // Apps: the person's own, from apps.json in their data folder (see server.mjs). A program runs on the computer
 // itself, so it is offered only in the desk app on that computer.
@@ -1394,7 +1485,12 @@ $('apps').onclick = () => {
   menu.hidden = false;
   popAt(menu, at, main);
 };
-$('dash-usage').onclick = () => sheet('Usage', usageDetail());
+$('dash-usage').onclick = () => {
+  const wrap = h('div');
+  wrap.append(...usageDetail());
+  sheet('Usage', [wrap]);
+  refreshUsageIn(wrap);
+};
 $('usage').onclick = () => {
   if (!$('menu').hidden) return closeMenu();
   const menu = $('menu'), at = $('usage').getBoundingClientRect(), main = $('main').getBoundingClientRect();
@@ -1402,6 +1498,7 @@ $('usage').onclick = () => {
   menu.className = 'pop';
   menu.hidden = false;
   popAt(menu, at, main);
+  refreshUsageIn(menu);
 };
 
 // The keyboard covers the page rather than shrinking it (the Android shell):

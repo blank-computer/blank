@@ -141,6 +141,19 @@ function summarize(e) {
     const plan = e.plan ?? meta.limits?.plan;
     meta.limits = { t: e.t, windows: e.limits, ...(plan ? { plan } : {}) };
   }
+  else if (e.type === 'usage' && (e.tokens || e.cost != null || e.context)) {
+    if (e.context) meta.context = e.context;
+    if (e.tokens || e.cost != null) {
+      const prev = meta.tokens ?? { in: 0, cache: 0, out: 0, cost: 0, turns: 0 };
+      meta.tokens = {
+        in: prev.in + (e.tokens?.in ?? 0),
+        cache: prev.cache + (e.tokens?.cache ?? 0),
+        out: prev.out + (e.tokens?.out ?? 0),
+        cost: Math.round((prev.cost + (e.cost ?? 0)) * 1e6) / 1e6,
+        turns: prev.turns + 1,
+      };
+    }
+  }
   else if (e.type === 'notify') meta.notified = { seq: e.seq, title: e.title, body: e.body, t: e.t };
   else if ((e.type === 'turn.ended' && e.reason === 'error' || e.type === 'notice' && e.level === 'error') && SIGNED_OUT.test(e.error ?? e.text ?? '')) meta.blocked = { seq: e.seq, kind: 'signin' };
   // A failed turn waits on him like any stop, until he carries on or discards it.

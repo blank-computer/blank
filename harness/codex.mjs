@@ -160,7 +160,15 @@ export function codexEvents(msg, ctx) {
     case 'account/rateLimits/updated': return codexLimits([p.rateLimits], ctx);
     case 'turn/completed': {
       const u = ctx.usage, out = [];
-      if (u) out.push({ type: 'usage', context: { used: (u.last?.inputTokens ?? 0) + (u.last?.outputTokens ?? 0), size: u.modelContextWindow ?? null } });
+      if (u) {
+        const tot = u.total ?? {}, prev = ctx.prevTotal ?? { in: 0, cache: 0, out: 0 };
+        const curIn = Math.max(0, (tot.inputTokens ?? 0) - (tot.cachedInputTokens ?? 0));
+        const curCache = tot.cachedInputTokens ?? 0;
+        const curOut = tot.outputTokens ?? 0;
+        const tokens = { in: Math.max(0, curIn - prev.in), cache: Math.max(0, curCache - prev.cache), out: Math.max(0, curOut - prev.out) };
+        ctx.prevTotal = { in: curIn, cache: curCache, out: curOut };
+        out.push({ type: 'usage', context: { used: (u.last?.inputTokens ?? 0) + (u.last?.outputTokens ?? 0), size: u.modelContextWindow ?? null }, ...(tokens.in || tokens.cache || tokens.out ? { tokens } : {}) });
+      }
       const status = p.turn?.status, info = p.turn?.error?.codexErrorInfo;
       // When it lifts: the latest reset of the windows that are full.
       const resets = Math.max(0, ...(ctx.full ?? [])) || null;

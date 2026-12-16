@@ -188,7 +188,10 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
       } catch (e) { error = e.message; }
       for (const e of said(ctx)) emit(e);
       const used = r?._meta?.totalTokens;
-      if (used) emit({ type: 'usage', context: { used, size: models.find(m => m.modelId === r._meta.modelId)?._meta?.totalContextTokens ?? null } });
+      const m = r?._meta;
+      const tokens = m && (m.inputTokens || m.outputTokens || m.totalTokens)
+        ? { in: Math.max(0, (m.inputTokens ?? m.totalTokens ?? 0) - (m.cachedTokens ?? 0)), cache: m.cachedTokens ?? 0, out: m.outputTokens ?? 0 } : null;
+      if (used || tokens) emit({ type: 'usage', ...(used ? { context: { used, size: models.find(x => x.modelId === r._meta.modelId)?._meta?.totalContextTokens ?? null } } : {}), ...(tokens ? { tokens } : {}) });
       if (error) emit({ type: 'notice', level: 'error', text: error });
       else if (!['end_turn', 'cancelled'].includes(r?.stopReason)) emit({ type: 'notice', level: 'warn', text: `${h.name} stopped: ${r?.stopReason}` });
       emit(error ? { type: 'turn.ended', reason: 'error', error } : { type: 'turn.ended', reason: r?.stopReason === 'cancelled' ? 'interrupted' : 'done' });

@@ -407,8 +407,9 @@ a { color: var(--accent-mark); }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 
 /* Background browser: an agent is driving the web view without opening the panel over the screen. Kept full-size
-   behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */
-#app.bg-browser #panel { position: fixed; inset: 0; margin: 0; border-radius: 0; z-index: -1; pointer-events: none; animation: none; }
+   inside #app behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */
+#app.bg-browser #panel { position: absolute; inset: 0; margin: 0; border-radius: 0; z-index: -1; pointer-events: none; animation: none; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#app.bg-browser #panel > header { display: none; }
 #app.bg-browser :is(#main, #dock) { position: relative; z-index: 1; background: var(--ground); }
 .sites.has-bg { color: var(--ink) !important; }
 .sites.agent-live { color: var(--accent-mark) !important; }

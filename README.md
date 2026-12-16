@@ -4,7 +4,7 @@
 
 # imperfect
 
-[![check](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml/badge.svg?branch=distribution)](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+[![check](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/imperfect-computer/imperfect/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 
 **Every harness. One malleable interface.**
 
@@ -28,6 +28,8 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
   - a theme (`theme.css`, loaded after the built-in styles, so it can restyle any part of the interface)
   - your own Apps: web pages and programs in the Apps drawer (`apps.json`)
   - your standing instructions to every agent (`prompt.md`)
+  - the interface itself (`page/`: your own version of any page file, or files only you have)
+  - plugins (`plugins/`: your own server routes, tools for agents, and words for the threads you choose)
 
   You keep taking updates and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
 - **Phone and desk as equals.** The same threads and the same interface on both: a web page, a desk app and an Android app, all talking to the server on your computer, privately over Tailscale. Speak instead of type (optional offline speech-to-text), and get a notification only when an agent needs you.
@@ -57,14 +59,14 @@ curl -fsSL https://imperfect.computer/install.sh | sh
 
 Prefer to read it first? `curl -fsSL https://imperfect.computer/install.sh -o install.sh`, read `install.sh`, then `sh install.sh`.
 
-Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `distribution` branch only and never move an install onto other branches.
+Installs into `~/imperfect`, installs Node.js 22 under `~/.imperfect/node` if needed, starts the server at login (`launchd` or `systemd`), and prints your private local link (`http://127.0.0.1:5070/#<secret>`). Run the same command to update. Updates follow the `main` branch. What you changed lives in your data folder, so an update never refuses to run because of it and never overwrites it.
 
 ### Or let your agent set it up
 
 If you already use Claude Code, Codex or Antigravity, paste this into it:
 
 ```text
-Set up imperfect for me from https://github.com/imperfect-computer/imperfect (the "distribution" branch).
+Set up imperfect for me from https://github.com/imperfect-computer/imperfect.
 Read README.md and install.sh first, tell me in a few lines what install.sh will change on this computer, then run it.
 Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me make or choose
 its icon (README: "Make it yours"). Finish with the local link it prints and which optional steps in
@@ -84,6 +86,25 @@ The agent runs the same installer you could run yourself. Sign-in for each agent
 ## Make it yours
 
 It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The Android app's launcher icon and name stay a plain tile and "Your system".
+
+**The interface itself.** Anything deeper than a theme goes in `~/.imperfect/v2/page/`. A file there is served instead of imperfect's own page file of the same name (copy the core file, edit the copy), and a file only you have is served too, so a small module of your own often does it. Nobody edits the code folder, so there is no fork. When an update changes a core file you have your own version of, yours keeps running, the dashboard says so, and your next agent is handed the upstream diff to merge into yours. Edits found in the code folder's `page/` are moved into yours by `install.sh` rather than stopping the update. Page files are served before pairing, like imperfect's own: put nothing private in them.
+
+## Plugins
+
+What the page alone cannot do goes in a plugin: a folder in `~/.imperfect/v2/plugins/<name>/` with one file, `plugin.mjs`. A plugin can:
+
+- add routes to the server, always behind the pairing secret
+- give agents new tools, in the threads it chooses
+- put words before every message of the threads it chooses (a standing role, a house style)
+- hear every event of every thread, and keep something of its own in a thread's summary
+- ship its own page files, through the same `page/` layer
+- start and stop something that runs by itself
+
+Updates never touch a plugin, and one that fails is left out and said on the dashboard while everything else carries on. `node ~/imperfect/tools/plugins.mjs` lists them, reloads them without a restart (no conversation ends), and turns one off or on.
+
+Sharing is the folder: put it in a git repository and anyone can `node ~/imperfect/tools/plugins.mjs install <address>`. It arrives **disabled**, because a plugin is code that runs as you, with everything you can reach: read it, or have an agent read it to you, then enable it.
+
+[PLUGINS.md](PLUGINS.md) is the whole API, and [`examples/plugins/hello`](examples/plugins/hello) is a whole plugin in thirty lines. Or just ask the agent you are talking to: every agent is told where plugins live and how they are written.
 
 ## Getting started
 
@@ -141,6 +162,7 @@ server.mjs       serves the page and relays between windows and threads (127.0.0
 thread.mjs       one thread: runs a harness, writes its log, answers on a socket
 harness/         one adapter per harness, one contract (Antigravity speaks ACP through acp.mjs)
 tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title
+plugins.mjs      loads your plugins (PLUGINS.md; tools/plugins.mjs lists, reloads, installs them)
 outside.mjs      imperfect as an MCP server (/mcp), for agents elsewhere
 search.mjs       ground-truth memory: keyword search, --thread <id>, --since/--until
 prompt.md        what every agent is told
@@ -149,6 +171,7 @@ voice/           optional local speech to text (Parakeet via sherpa-onnx)
 shell/desk       the desk app (Electron)
 shell/android    the Android app; its APK is on each release
 shell/ios        the iPhone app (planned)
+examples/        a whole plugin to copy (examples/plugins/hello)
 test/            npm test (fast offline tests, no live harness needed)
 ```
 

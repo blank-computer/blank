@@ -2,7 +2,8 @@
 # imperfect: install or update on macOS or Linux (on Windows, inside WSL).
 #   curl -fsSL https://imperfect.computer/install.sh | sh
 # Puts the code in ~/imperfect, Node 22+ beside it if the computer has none, starts the server at login, and prints
-# the page's address. Run it again to update. It follows only the public "distribution" branch, never main.
+# the page's address. Run it again to update. It follows the "main" branch; an install from when the public branch was
+# called "distribution" moves onto main by itself, keeping what the person changed.
 # IMPERFECT_DIR, IMPERFECT_REPO, IMPERFECT_BRANCH, IMPERFECT_HOME and IMPERFECT_V2_PORT change the defaults.
 set -eu
 # All of it in one function, read whole before it runs: piped into sh, a command that reads its input (npm, git)
@@ -11,7 +12,7 @@ main() {
 
 repo=${IMPERFECT_REPO:-https://github.com/imperfect-computer/imperfect.git}
 dir=${IMPERFECT_DIR:-$HOME/imperfect}
-branch=${IMPERFECT_BRANCH:-distribution}
+branch=${IMPERFECT_BRANCH:-main}
 port=${IMPERFECT_V2_PORT:-5070}
 data=${IMPERFECT_HOME:-$HOME/.imperfect/v2}
 say() { printf '%s\n' "$*"; }
@@ -58,7 +59,7 @@ nodebin=$(dirname "$node")
 export PATH="$nodebin:$PATH"
 
 # The code.
-# Updates follow $branch only: a rerun never pulls whatever branch happens to be checked out (main is experimental).
+# Updates follow $branch only: a rerun never pulls whatever branch happens to be checked out.
 # What the person changed lives in their data folder ($data/page is served before the code's page/), so an update
 # never breaks it. Edits found in the code's page/ are moved there first, and keep working from there.
 keep_page_edits() {
@@ -85,6 +86,8 @@ note_page_updates() {
 }
 if [ -d "$dir/.git" ]; then
   say "Updating $dir from $branch..."
+  # A clone made of one branch alone (as this script makes them) is told of $branch too, so it can follow it from now on.
+  git -C "$dir" config --get-all remote.origin.fetch | grep -Eq "refs/heads/(\*|$branch):" || git -C "$dir" remote set-branches --add origin "$branch" 2>/dev/null || true
   git -C "$dir" fetch -q origin "$branch" || die "could not fetch the $branch branch into $dir"
   keep_page_edits
   old=$(git -C "$dir" rev-parse HEAD)

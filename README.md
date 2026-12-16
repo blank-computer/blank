@@ -10,13 +10,13 @@
 
 **Imperfect is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
 
-A meta harness is a new type of operating system: the labs' agents are its programs, and your own words, on your own disk, are its file system.
+Most apps are set in concrete. You adapt to them. Imperfect is made of clay. It adapts to you: every AI harness plugs in underneath, your own words sit in plain files on your disk, and you can reshape the interface or build new tools just by talking to it.
 
 ```sh
 curl -fsSL https://imperfect.computer/install.sh | sh
 ```
 
-Or hand it to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and it reads the instructions, runs the same installer and fits the system to you. It comes flat-packed: [what you need](#what-you-need) is listed up front, so neither of you meets a surprise later.
+Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and let it assemble Imperfect like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
 
 Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [imperfect.computer](https://imperfect.computer) · [What is a meta harness?](https://imperfect.computer/meta-harness)
 
@@ -53,14 +53,14 @@ What imperfect does not do yet: no native iPhone app (Safari works, with a home-
 
 ## What you need
 
-The whole flat-pack, before you start. Only the first line is required. The rest is for the parts you want.
+The whole flat-pack checklist before you start. Only the first two lines are required; the rest depend on what you want to use.
 
-- **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64). On WSL, starting at login needs systemd turned on. This computer runs imperfect, and it has to stay awake while you use it from your phone. The phone runs nothing itself.
-- **An agent subscription of your own:** Claude Code, Codex or Antigravity. At least one, signed in by you.
-- **Phone access (Android and iPhone):** a free [Tailscale](https://tailscale.com) account, with Tailscale installed on both the computer and the phone, plus HTTPS from the computer: `tailscale serve --bg http://127.0.0.1:5070`.
-- **Android:** download the prebuilt APK from [GitHub Releases](https://github.com/imperfect-computer/imperfect/releases/latest), or have your agent build `shell/android` with your own name and icon.
-- **iPhone:** works today in Safari through your Tailscale link. Tap Share, then **Add to Home Screen**, for an app icon. There are no background push notifications yet. If you want your agent to build a native iOS app from [shell/ios/README.md](shell/ios/README.md), you need a **Mac with Xcode** and a **paid Apple Developer account (US$99 a year)**: that is what background push notifications (APNs) and builds that do not expire every 7 days require.
-- **Optional extras:** offline speech-to-text (`ffmpeg` and a model download of about 480 MB) and the Electron desk app (`shell/desk`, needs `npm install`).
+- **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64; autostart on WSL needs systemd turned on). Your computer runs Imperfect and has to stay awake while you use it from your phone.
+- **Your own AI subscription:** at least one of Claude Code, Codex or Antigravity, signed in by you.
+- **Phone access (Android and iPhone):** a free [Tailscale](https://tailscale.com) account on both your computer and your phone, with HTTPS turned on (`tailscale serve`). See [Use it from your phone](#use-it-from-your-phone).
+- **Android:** use the prebuilt APK from [GitHub Releases](https://github.com/imperfect-computer/imperfect/releases/latest), or have your agent build `shell/android` with your own name and icon.
+- **iPhone:** works today in Safari over Tailscale (use Share, then **Add to Home Screen**; no background push notifications yet). Building a native iOS app from [shell/ios/README.md](shell/ios/README.md) requires a Mac with Xcode and a paid Apple Developer account (US$99/yr) for background notifications (APNs) and builds that do not expire every 7 days.
+- **Optional extras:** local offline speech-to-text (`ffmpeg` plus a ~480 MB model download) and the Electron desk app (`shell/desk`).
 
 ## Install
 
@@ -102,7 +102,7 @@ The agent runs the same installer you could run yourself. Sign-in for each agent
 
 ## Make it yours
 
-It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The Android app's launcher icon and name stay a plain tile and "Your system".
+It starts as **Your system** with a blank tile for an icon. Name it and give it an icon under **Settings → Look**, or let an agent do it: the name lives in `~/.imperfect/v2/name`, and the icon is a square `~/.imperfect/v2/icon.png` (or `icon.svg`). They appear outside the app (the browser tab, the installed web app and its home-screen icon); inside, there is no logo or name. A theme is `~/.imperfect/v2/theme.css`, loaded after the built-in styles, so it can override colours like `:root { --ground: #E8E4DC; --accent: #2B6CB0; }`. Ask your agent for one. These files are yours, outside the code, so updates never touch them. The prebuilt Android APK keeps a plain tile and "Your system", unless you have your agent build `shell/android` with your own name and icon.
 
 **The interface itself.** Anything deeper than a theme goes in `~/.imperfect/v2/page/`. A file there is served instead of imperfect's own page file of the same name (copy the core file, edit the copy), and a file only you have is served too, so a small module of your own often does it. Nobody edits the code folder, so there is no fork. When an update changes a core file you have your own version of, yours keeps running, the dashboard says so, and your next agent is handed the upstream diff to merge into yours. Edits found in the code folder's `page/` are moved into yours by `install.sh` rather than stopping the update. Page files are served before pairing, like imperfect's own: put nothing private in them.
 
@@ -117,7 +117,7 @@ What the page alone cannot do goes in a plugin: a folder in `~/.imperfect/v2/plu
 - ship its own page files, through the same `page/` layer
 - start and stop something that runs by itself
 
-Updates never touch a plugin, and one that fails is left out and said on the dashboard while everything else carries on. `node ~/imperfect/tools/plugins.mjs` lists them, reloads them without a restart (no conversation ends), and turns one off or on.
+Updates never touch a plugin. If a plugin fails to load, Imperfect skips it, shows the error on your dashboard, and keeps everything else running. `node ~/imperfect/tools/plugins.mjs` lists them, reloads them without a restart (no conversation ends), and turns one off or on.
 
 Sharing is the folder: put it in a git repository and anyone can `node ~/imperfect/tools/plugins.mjs install <address>`. It arrives **disabled**, because a plugin is code that runs as you, with everything you can reach: read it, or have an agent read it to you, then enable it.
 
@@ -141,16 +141,16 @@ Between turns, open **⋯ → Switch agent** in a thread and pick another harnes
 
 ### Use it from your phone
 
-Android and iPhone both reach your computer the same way. Install [Tailscale](https://tailscale.com) (a free account is enough) on your computer and your phone, then expose your local server privately over HTTPS:
+Android and iPhone both connect over your private [Tailscale](https://tailscale.com) network (a free account works). Install Tailscale on your computer and phone, then expose your local server over HTTPS:
 
 ```sh
 tailscale serve --bg http://127.0.0.1:5070
 ```
 
-Open **Settings → Pair your phone** to grab your private pairing link:
+Open **Settings → Pair your phone** to copy your private pairing link:
 
-- **Android:** download [`imperfect-android.apk`](https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk), install it, and paste your pairing link. Or have your agent build `shell/android` with your own name and icon.
-- **iPhone:** open your pairing link in Safari, then tap Share and **Add to Home Screen** for an app icon. No background push notifications yet. A native app is a plan your agent can build from [shell/ios/README.md](shell/ios/README.md): it needs a Mac with Xcode and a paid Apple Developer account (US$99 a year) for background notifications and builds that do not expire every 7 days.
+- **Android:** install [`imperfect-android.apk`](https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk) and paste your pairing link, or ask your agent to build `shell/android` with your own name and icon.
+- **iPhone:** open your pairing link in Safari, tap Share, and choose **Add to Home Screen**. For a native iOS app with background notifications, see [shell/ios/README.md](shell/ios/README.md) (requires a Mac with Xcode and a paid US$99/yr Apple Developer account).
 
 ## Ground-truth memory
 

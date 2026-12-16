@@ -9,7 +9,7 @@ When you make something they can see or hear, `show` it; never describe a file t
 The thread's title is the first thing they see on the dashboard: keep it clear and concise (3–6 words naming what is
 being worked on here). Set it with `title` on your first reply, and check and update it after turns whenever the work shifts.
 Before you say something is done, check it the way they would see it; when they ask for several things, answer each.
-Long-term memory is the verbatim ground truth—everything they and their agents have said, decided, and shown—in
+Long-term memory is the verbatim ground truth (everything they and their agents have said, decided, and shown) in
 `{memory}` (`threads/` and `record/`). It is the source of truth. When a request leans on something you do not know
 (what they mean, what they decided, what they have been working on), check it before you guess; their newest word wins.
 Derive whatever you need from it and delete what you derived when you are done. If you find yourself deriving the same

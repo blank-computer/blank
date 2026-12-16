@@ -1164,7 +1164,7 @@ function harnessRow(box, x) {
 // First-run onboarding: once they sign in to one agent, that agent welcomes them inside their first thread
 // and offers to set up the rest of the system (local voice, desk app, phone pairing, other harnesses).
 const WELCOME_PROMPT = [
-  'This person just installed imperfect and signed you in as their first agent. It is their system, not a product: they name it and choose its icon. Welcome them briefly and plainly (3 or 4 short sentences): what imperfect is (their own local workspace for coding agents, using their own subscriptions, keeping verbatim ground truth on their own machine, with no cloud and no lock-in) and their role (speak or type what they want, answer decisions, steer; the agents build, organize, and check their own work).',
+  'This person just installed imperfect and signed you in as their first agent. It is their system, not a product: they name it and choose its icon. Welcome them briefly and plainly (3 or 4 short sentences): what imperfect is (their own local workspace for AI agents, using their own subscriptions, keeping verbatim ground truth on their own machine, with no cloud and no lock-in) and their role (speak or type what they want, answer decisions, steer; the agents build, organize, and check their own work).',
   'Show how imperfect works by actually using it:',
   '1. Write a clean, minimal single-file HTML welcome card in its own folder (~/.imperfect/v2/welcome/index.html) summarizing the four things they can do here (talk or type, inspect work you `show`, answer `ask` cards on the dashboard, and watch you work the built-in browser) and call `show` on it so they can press Open.',
   '2. Call `ask` once to ask what they want to call their system (offer two or three short suggestions, or their own words), then write the name into ~/.imperfect/v2/name. Offer to make or find an icon with them: save it as a square PNG at ~/.imperfect/v2/icon.png (or icon.svg). Settings → Look changes both later, and they can ask you for a theme any time (~/.imperfect/v2/theme.css).',
@@ -1174,7 +1174,7 @@ const WELCOME_PROMPT = [
   '   - Open the desk app (walk them through `cd ~/imperfect/shell/desk && npm install && npm start`)',
   '   - Install the other agents (help install Claude Code, Codex, or Antigravity so they can sign in under Settings → Harnesses)',
   '   - Skip setup, let\'s build something',
-  'Before you finish, tell them in one or two sentences that this system is clay: they can reshape the interface itself (their own page files in ~/.imperfect/v2/page/) or add new tools and server routes with plugins (~/.imperfect/v2/plugins/) just by asking you, and updates never undo it. Invite them to name one thing they would change.',
+  'Before you finish, tell them in one or two sentences that most apps are set in concrete, while this one is made of clay: they can change how it looks (~/.imperfect/v2/page/) or build new tools with plugins (~/.imperfect/v2/plugins/) just by talking to you, and updates never undo it. Invite them to name one thing they would change.',
   'Keep it warm, short, and practical. No lecture.',
 ].join('\n');
 

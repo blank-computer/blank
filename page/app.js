@@ -1323,9 +1323,14 @@ async function launch(app) {
   const r = await fetch('/launch', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ app }) }).then(r => r.json(), () => null);
   flash(r?.error ?? (r ? 'Opening…' : 'Offline: try again once it is back.'));
 }
-let appsCache = [];
+let appsCache = store.get('apps', []);
+const appIconSrc = a => a.icon ? `/apps/${encodeURIComponent(a.icon)}` : '/blank-icon.svg';
 async function loadApps() {
-  appsCache = await fetch('/apps', { headers: auth }).then(r => r.ok ? r.json() : [], () => []);
+  const fresh = await fetch('/apps', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
+  if (!fresh) return appsCache;
+  appsCache = fresh;
+  store.set('apps', fresh);
+  for (const a of fresh) if (a.icon) new Image().src = appIconSrc(a);
   return appsCache;
 }
 function appFor(url) {
@@ -1341,18 +1346,26 @@ function appFor(url) {
   } catch { return null; }
 }
 loadApps();
-async function appGrid() {
+function renderAppGrid(list) {
   const here = shell?.kind === 'electron' && ['127.0.0.1', 'localhost'].includes(location.hostname);
-  const apps = (await loadApps()).filter(a => a.url || (a.program && here));
+  const apps = list.filter(a => a.url || (a.program && here));
   if (!apps.length) return h('p', 'hint', 'No apps yet. An agent can add one to apps.json in your data folder.');
   const grid = h('div', 'app-grid');
-  grid.append(...apps.map(({ name, url, icon }) => {
+  grid.append(...apps.map(a => {
     const b = h('button');
-    b.append(Object.assign(h('img'), { src: icon ? `/apps/${encodeURIComponent(icon)}` : '/blank-icon.svg', alt: '' }), h('span', null, name));
-    b.onclick = () => { closeMenu(); closeSheet(); url ? openApp(name, url) : launch(name); };
+    b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
+    b.onclick = () => { closeMenu(); closeSheet(); a.url ? openApp(a.name, a.url) : launch(a.name); };
     return b;
   }));
   return grid;
+}
+function appGrid() {
+  const snap = JSON.stringify(appsCache);
+  const el = renderAppGrid(appsCache);
+  loadApps().then(fresh => {
+    if (el.isConnected && JSON.stringify(fresh) !== snap) el.replaceWith(renderAppGrid(fresh));
+  });
+  return el;
 }
 // An app opens like an installed one: on the desk floating beside the chat like the browser, with no address bar,
 // back or reload; its name, full screen and a close. Its own web view, apart from the browser's (with the same
@@ -1365,7 +1378,7 @@ function openApp(name, url) {
   web.el.key = `app:${name}`;
   fill(web.el, { app: true });
 }
-$('dash-apps').onclick = async () => sheet('Apps', [await appGrid()]);
+$('dash-apps').onclick = () => sheet('Apps', [appGrid()]);
 // A dock popover: on the dashboard the dock lies along the top, so it drops below its button, centred; in a thread
 // the dock stands down the left edge, so it opens beside it.
 function popAt(menu, at, main) {
@@ -1373,10 +1386,10 @@ function popAt(menu, at, main) {
   else { menu.style.left = ''; menu.style.top = `${Math.max(8, Math.min(main.height - menu.offsetHeight - 8, at.top - main.top + at.height / 2 - menu.offsetHeight / 2))}px`; }
   scrim();
 }
-$('apps').onclick = async () => {
+$('apps').onclick = () => {
   if (!$('menu').hidden) return closeMenu();
-  const grid = await appGrid(), menu = $('menu'), at = $('apps').getBoundingClientRect(), main = $('main').getBoundingClientRect();
-  menu.replaceChildren(grid);
+  const menu = $('menu'), at = $('apps').getBoundingClientRect(), main = $('main').getBoundingClientRect();
+  menu.replaceChildren(appGrid());
   menu.className = 'pop apps-pop';
   menu.hidden = false;
   popAt(menu, at, main);

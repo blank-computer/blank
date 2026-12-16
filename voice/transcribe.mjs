@@ -64,6 +64,7 @@ function decode(file) {
   });
 }
 
+const IDLE_MS = Number(process.env.IMPERFECT_VOICE_IDLE_MS) || 15 * 60_000;
 let worker = null, idle = null, next = 0;
 const waiting = new Map();
 function transcriber() {
@@ -74,7 +75,7 @@ function transcriber() {
     const job = waiting.get(id);
     waiting.delete(id);
     if (error) job?.reject(new Error(error)); else job?.resolve(text);
-    if (!waiting.size) idle = setTimeout(() => worker?.kill(), 60_000);
+    if (!waiting.size) idle = setTimeout(() => worker?.kill(), IDLE_MS);
   });
   worker.on('exit', () => {
     worker = null;
@@ -86,6 +87,8 @@ function transcriber() {
 
 // The words in some audio (a stream): {text, seconds}.
 export async function hear(audio) {
+  // Start warming the Parakeet worker immediately so cold model load overlaps with stream upload and ffmpeg decode.
+  const w = transcriber();
   const dir = await mkdtemp(join(tmpdir(), 'imperfect-voice-'));
   let samples;
   try { await pipeline(audio, createWriteStream(join(dir, 'audio'))); samples = await decode(join(dir, 'audio')); }
@@ -93,7 +96,7 @@ export async function hear(audio) {
   const text = samples.length ? await new Promise((resolve, reject) => {
     const id = ++next;
     waiting.set(id, { resolve, reject });
-    transcriber().send({ id, pieces: pieces(samples).map(piece => piece.slice()) });
+    (worker || w).send({ id, pieces: pieces(samples).map(piece => piece.slice()) });
   }) : '';
   return { text, seconds: Math.round(samples.length / RATE) };
 }

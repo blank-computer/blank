@@ -65,7 +65,7 @@ let ws = null, heard = 0, retry = 0, retryTimer = null, offlineTimer = null;
 function connect() {
   clearTimeout(retryTimer);
   const sock = ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
-  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, shell: globalThis.imperfectShell?.kind === 'electron' ? 'desk' : globalThis.imperfectShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
+  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, deltas: true, shell: globalThis.imperfectShell?.kind === 'electron' ? 'desk' : globalThis.imperfectShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
   sock.onmessage = m => { if (ws === sock) { heard = Date.now(); receive(JSON.parse(m.data)); } };
   sock.onclose = ev => {
     if (ws !== sock) return;
@@ -134,6 +134,7 @@ function receive(msg) {
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') gotThreads(msg.threads);
+  else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
@@ -145,6 +146,11 @@ function receive(msg) {
 }
 
 // ---- the dashboard: Waiting on you, Working, Threads ----
+function gotThread(updated) {
+  const idx = state.threads.findIndex(t => t.id === updated.id);
+  if (idx >= 0) state.threads[idx] = updated; else state.threads.unshift(updated);
+  gotThreads(state.threads);
+}
 function gotThreads(threads) {
   state.threads = threads;
   markSeen();
@@ -503,7 +509,7 @@ function render({ bottom, held }) {
   const live = new Set();
   for (const turn of turnsOf(v.events)) {
     let node = nodes.get(turn.key);
-    const mine = `${turn.events.length}|${sig}`;
+    const mine = `${turn.visible}|${sig}`;
     if (!node || node.sig !== mine) {
       const fresh = drawTurn(turn, ctx);
       fresh.sig = mine;

@@ -204,9 +204,21 @@ if (threadRef) {
     }
   }
 
-  const hits = [];
+  // Sort candidate files newest-first so common words can stop early once LIMIT recent person-hits are newer than older files.
+  const ranked = [];
   for (const file of files) {
-    if (Number.isFinite(minT)) { try { if (statSync(file).mtimeMs < minT) continue; } catch { continue; } }
+    try {
+      const mtimeMs = statSync(file).mtimeMs;
+      if (Number.isFinite(minT) && mtimeMs < minT) continue;
+      ranked.push({ file, mtimeMs });
+    } catch {}
+  }
+  ranked.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  const hits = [];
+  let personCount = 0, cutoffT = -Infinity, skippedOlder = 0;
+  for (const { file, mtimeMs } of ranked) {
+    if (personCount >= LIMIT && mtimeMs + 864e5 < cutoffT) { skippedOlder++; continue; }
     let raw;
     try { raw = readFileSync(file, 'utf8'); } catch { continue; }
     if (!anywhere.every(w => w.test(raw))) continue;
@@ -229,6 +241,11 @@ if (threadRef) {
         if (!item.person && his(next)) { reply = entryOf(next)?.text ?? null; break; }
       }
       hits.push({ person: item.person, who: item.who, t: e.t, where, text: item.text, reply, shown });
+      if (item.person) personCount++;
+    }
+    if (personCount >= LIMIT) {
+      const pt = hits.filter(h => h.person).map(h => h.t).sort((a, b) => b - a);
+      cutoffT = pt[LIMIT - 1] ?? -Infinity;
     }
   }
   hits.sort((a, b) => (b.person - a.person) || (b.t - a.t));
@@ -239,6 +256,6 @@ if (threadRef) {
     for (const s of h.shown) out.push(`  [shown] ${short(s, 200)}`);
     if (h.reply) out.push(`  → ${short(h.reply, 300).replaceAll('\n', '\n    ')}`);
   }
-  if (hits.length > LIMIT) out.push(`(${hits.length - LIMIT} more; add words to narrow)`);
+  if (hits.length > LIMIT || skippedOlder) out.push(`(${hits.length > LIMIT ? `${hits.length - LIMIT}+` : 'more'} matches; add words to narrow)`);
   if (out.length) process.stdout.write(out.join('\n') + '\n');
 }

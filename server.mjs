@@ -150,21 +150,22 @@ function readMetaCached(id) {
   metaCache.set(id, { stamp, meta });
   return meta;
 }
+async function threadSummary(id) {
+  try {
+    const m = readMetaCached(id), live = m.busy && await alive(id, 500);
+    // Every field the thread process writes passes through (notified, limits, the next one); these are settled here.
+    return { ...m, id, title: m.title ?? null, busy: Boolean(live), doing: live ? m.doing ?? null : null,
+      interrupted: Boolean(m.interrupted || (m.busy && !live)), blocked: m.blocked ?? null, asked: m.asked ?? [], last: m.last ?? null,
+      archived: Boolean(m.archived), using: m.using ?? null, model: m.model ?? null, effort: m.effort ?? null, fast: m.fast ?? null, mode: m.mode ?? 'auto',
+      notified: m.notified ?? null, limits: m.limits ?? null, shown: Array.isArray(m.shown) ? m.shown : [] };
+  } catch { return null; }
+}
 // Busy in its summary with no live process: it was interrupted (a restart, a crash).
 async function threads() {
   const ids = readdirSync(threadsDir);
   const present = new Set(ids);
   for (const k of metaCache.keys()) if (!present.has(k)) metaCache.delete(k);
-  const all = await Promise.all(ids.map(async id => {
-    try {
-      const m = readMetaCached(id), live = m.busy && await alive(id, 500);
-      // Every field the thread process writes passes through (notified, limits, the next one); these are settled here.
-      return { ...m, id, title: m.title ?? null, busy: Boolean(live), doing: live ? m.doing ?? null : null,
-        interrupted: Boolean(m.interrupted || (m.busy && !live)), blocked: m.blocked ?? null, asked: m.asked ?? [], last: m.last ?? null,
-        archived: Boolean(m.archived), using: m.using ?? null, model: m.model ?? null, effort: m.effort ?? null, fast: m.fast ?? null, mode: m.mode ?? 'auto',
-        notified: m.notified ?? null, limits: m.limits ?? null, shown: Array.isArray(m.shown) ? m.shown : [] };
-    } catch { return null; }
-  }));
+  const all = await Promise.all(ids.map(threadSummary));
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
 }
 
@@ -260,11 +261,31 @@ function videoThumb(thread, seq, file) {
   return job;
 }
 
+// Cached 320px JPEG thumbnail for shown images too, so phones never download multi-MB PNGs for dashboard strips.
+function imageThumb(thread, seq, file) {
+  try { if (statSync(file).size <= 32_768) return Promise.resolve(file); } catch { return Promise.resolve(null); }
+  const dir = join(threadDir(thread), 'shown'), dest = join(dir, `.thumb-${seq}.jpg`);
+  if (existsSync(dest)) return Promise.resolve(dest);
+  if (thumbing.has(dest)) return thumbing.get(dest);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${dest}.${randomUUID().slice(0, 8)}.tmp`;
+  const job = new Promise(ok => execFile('ffmpeg', ['-y', '-loglevel', 'error', '-i', file, '-frames:v', '1', '-vf', "scale='min(320,iw)':-2", '-q:v', '4', '-f', 'image2', tmp], { timeout: 10_000 }, e => {
+    try {
+      if (!e && existsSync(tmp) && statSync(tmp).size > 0) { renameSync(tmp, dest); return ok(dest); }
+    } catch {} finally { try { unlinkSync(tmp); } catch {} thumbing.delete(dest); }
+    ok(file);
+  }));
+  thumbing.set(dest, job);
+  return job;
+}
+
 // A file's bytes, the range asked for or whole: film plays and seeks.
 // Served files never run as imperfect's own page; a shown page's scripts run sandboxed.
-function sendFile(req, res, path, policy = 'sandbox', name = null) {
-  const size = statSync(path).size;
-  const headers = { 'content-type': mimeOf(path), 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'content-security-policy': policy };
+function sendFile(req, res, path, policy = 'sandbox', name = null, cacheControl = 'no-store') {
+  const st = statSync(path), size = st.size;
+  const etag = cacheControl !== 'no-store' ? `W/"${size}-${Math.trunc(st.mtimeMs)}"` : null;
+  const headers = { 'content-type': mimeOf(path), 'accept-ranges': 'bytes', 'cache-control': cacheControl, 'content-security-policy': policy, ...(etag ? { etag } : {}) };
+  if (etag && req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
   // Saved under its own name: an ASCII stand-in, and the real name encoded (RFC 6266); inline where the page shows it.
   if (name) headers['content-disposition'] = `${/^(image|video|audio|text)\/|pdf|html|json/.test(headers['content-type']) ? 'inline' : 'attachment'}; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
@@ -370,7 +391,7 @@ const http = createServer(async (req, res) => {
   const own = req.method === 'GET' && file && [join(root, 'page', file), ...pageFiles(file), join(code, 'page', file)].find(f => existsSync(f) && statSync(f).isFile());
   if (own) return sendPage(req, res, own);
   // The icon is only a picture: it loads before pairing (the tab, the home screen). The name stays behind the secret.
-  if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'));
+  if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'), 'sandbox', null, url.searchParams.get('v') ? 'public, max-age=86400, immutable' : 'no-cache');
   // Their theme: theme.css in the data folder, loaded after the core's style.css, so its variables win. Empty until made.
   if (path === '/theme.css' && req.method === 'GET') {
     const file = join(root, 'theme.css');
@@ -415,10 +436,13 @@ const http = createServer(async (req, res) => {
       const event = await eventAt(thread, seq);
       const file = event?.type === 'shown' ? (event.path && existsSync(event.path) ? event.path : event.kept ? join(threadDir(thread), 'shown', basename(event.kept)) : null) : null;
       if (!file || !existsSync(file) || !statSync(file).isFile()) return json(res, 404, { error: 'nothing shown there' });
-      if (event.kind === 'image') return sendFile(req, res, file, 'sandbox', basename(event.path ?? file));
+      if (event.kind === 'image') {
+        const thumb = await imageThumb(thread, seq, file);
+        return thumb ? sendFile(req, res, thumb, 'sandbox', basename(event.path ?? file), 'private, max-age=86400, immutable') : res.writeHead(404).end();
+      }
       if (event.kind === 'video') {
         const poster = await videoThumb(thread, seq, file);
-        return poster ? sendFile(req, res, poster, 'sandbox', `thumb-${seq}.jpg`) : res.writeHead(404).end();
+        return poster ? sendFile(req, res, poster, 'sandbox', `thumb-${seq}.jpg`, 'private, max-age=86400, immutable') : res.writeHead(404).end();
       }
       return res.writeHead(404).end();
     }
@@ -531,6 +555,7 @@ const http = createServer(async (req, res) => {
 // One window: its own socket to each thread it watches or speaks to.
 // Commands are sent once and never replayed.
 const windows = new Set();
+const deltaWindows = new Set(); // clients that understand single-thread { op: 'thread', thread } deltas
 function window(ws, req) {
   const localReq = !req?.headers?.['x-forwarded-for'] && /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req?.headers?.host || '');
   const sockets = new Map();
@@ -554,7 +579,7 @@ function window(ws, req) {
   let hello = false;
   const shut = setTimeout(() => ws.close(4001, 'hello'), 5000);
   ws.on('close', () => {
-    clearTimeout(shut); windows.delete(send); shells.delete(send);
+    clearTimeout(shut); windows.delete(send); deltaWindows.delete(send); shells.delete(send);
     for (const r of browsing.values()) if (r.to === send) r.done({ status: 502, error: 'The window closed before it answered.' });
     for (const s of sockets.values()) s.destroy(); });
   ws.on('message', async data => {
@@ -563,6 +588,7 @@ function window(ws, req) {
     if (!hello) {
       if (msg?.op !== 'hello' || !paired(msg.secret)) return ws.close(4001, 'hello');
       hello = true; clearTimeout(shut); windows.add(send);
+      if (msg.deltas) deltaWindows.add(send);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
       return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
     }
@@ -592,17 +618,36 @@ function window(ws, req) {
   });
 }
 
-// Any summary changed: every window gets the list again. Each thread's folder
-// is watched on its own: a recursive watch on Linux follows a file's inode,
-// and meta.json is replaced (renamed over) at every change.
-let soon = null;
-const changed = () => { soon ??= setTimeout(async () => { soon = null; const list = await threads(); for (const send of windows) send({ op: 'threads', threads: list }); }, 100); };
+// Any summary changed: delta-capable windows receive only the changed thread (~500 B instead of ~108 KB);
+// legacy windows or directory additions/removals receive the full list. Each thread's folder is watched on its own:
+// a recursive watch on Linux follows a file's inode, and meta.json is replaced (renamed over) at every change.
+let soon = null, dirtyAll = false;
+const dirtyIds = new Set();
+const changed = id => {
+  if (id) dirtyIds.add(id); else dirtyAll = true;
+  soon ??= setTimeout(async () => {
+    soon = null;
+    const all = dirtyAll, ids = [...dirtyIds];
+    dirtyAll = false; dirtyIds.clear();
+    if (!windows.size) return;
+    if (all || deltaWindows.size < windows.size) {
+      const list = await threads();
+      for (const send of windows) if (all || !deltaWindows.has(send)) send({ op: 'threads', threads: list });
+    }
+    if (!all && deltaWindows.size && ids.length) {
+      for (const tid of ids) {
+        const t = await threadSummary(tid);
+        if (t) for (const send of deltaWindows) send({ op: 'thread', thread: t });
+      }
+    }
+  }, 100);
+};
 const watched = new Set();
 function watchAll() {
   for (const id of readdirSync(threadsDir)) {
     if (watched.has(id)) continue;
     watched.add(id);
-    try { watch(threadDir(id), (_, file) => { if (file === 'meta.json') changed(); }).on('error', () => watched.delete(id)); } catch { watched.delete(id); }
+    try { watch(threadDir(id), (_, file) => { if (file === 'meta.json') changed(id); }).on('error', () => watched.delete(id)); } catch { watched.delete(id); }
   }
 }
 watch(threadsDir, () => { watchAll(); changed(); });

@@ -338,7 +338,7 @@ test('their own name and icon: neutral until chosen, the name behind the secret,
   assert.match(blank.headers.get('content-type'), /svg/);
   assert.match(await blank.text(), /blank tile/);
   assert.equal((await fetch(`http://${base}/manifest.webmanifest`)).status, 401);
-  assert.equal((await at('/manifest.webmanifest').then(r => r.json())).name, 'Your system');
+  assert.equal((await at('/manifest.webmanifest').then(r => r.json())).name, 'blank');
   assert.equal((await fetch(`http://${base}/identity`, { method: 'POST', body: '{"name":"x"}' })).status, 401);
   assert.deepEqual(await at('/identity', { method: 'POST', body: JSON.stringify({ name: '  Fern\n  Desk ' }) }).then(r => r.json()), { name: 'Fern Desk', icon: 0 });
   assert.equal(readFileSync(join(home, 'name'), 'utf8').trim(), 'Fern Desk');
@@ -353,7 +353,7 @@ test('their own name and icon: neutral until chosen, the name behind the secret,
   assert.deepEqual(await at('/icon', { method: 'DELETE' }).then(r => r.json()), { name: 'Fern Desk', icon: 0 });
   writeFileSync(join(home, 'name'), 'Workshop\n'); // an agent writes the file
   assert.equal((await at('/manifest.webmanifest').then(r => r.json())).name, 'Workshop');
-  assert.equal((await at('/identity', { method: 'POST', body: '{"name":""}' }).then(r => r.json())).name, 'Your system');
+  assert.equal((await at('/identity', { method: 'POST', body: '{"name":""}' }).then(r => r.json())).name, 'blank');
 });
 
 test('their theme: theme.css from the data folder, empty until made', async () => {

@@ -94,7 +94,7 @@ function remember() {
 }
 
 const quiet = (w, say) => w.loadFile(join(HERE, 'quiet.html'), { query: { say } });
-const look = { backgroundColor: '#BFBDBD', autoHideMenuBar: true, title: 'Your system' };
+const look = { backgroundColor: '#BFBDBD', autoHideMenuBar: true, title: 'blank' };
 function window() {
   const b = remembered.bounds;
   win = new BrowserWindow({ width: 1280, height: 800, minWidth: 360, minHeight: 400, icon: join(HERE, 'icon.png'), ...look, ...(onScreen(b) ? b : {}),

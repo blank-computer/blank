@@ -32,8 +32,8 @@ const signins = new Map(); // harness -> { url, code, paste, error, flow }
 // page). Icons live beside it, in $IMPERFECT_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };
 // The person's own name and icon for their system: `name` and `icon.png` or `icon.svg` in the data folder, written
-// from Settings or by an agent. Neutral until they choose: "Your system" and a blank tile.
-const DEFAULT_NAME = 'Your system';
+// from Settings or by an agent. Neutral until they choose: "blank" and a blank tile.
+const DEFAULT_NAME = 'blank';
 const iconFile = () => ['icon.png', 'icon.svg'].map(f => join(root, f)).find(f => existsSync(f));
 function identity() {
   let name = '';

@@ -98,7 +98,7 @@ function setOnline(on, unpaired) {
   drawPending();
 }
 
-// Their system's name and icon, from the data folder (Settings → Look, or an agent); "Your system" until chosen.
+// Their system's name and icon, from the data folder (or an agent); "blank" until chosen.
 // Shown only outside the page (the tab, the installed web app, the home screen): no logo or wordmark inside.
 function ownIdentity(id) {
   state.identity = id;

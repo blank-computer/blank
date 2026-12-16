@@ -526,8 +526,9 @@ function drawWorking() {
   const t = state.view?.id && thread(state.view.id), d = t?.doing;
   $('working').hidden = !(t?.busy && state.online);
   if ($('working').hidden) return;
-  const n = (d?.agents.length ?? 0) + (d?.jobs.length ?? 0);
-  const words = n ? `${n} ${n > 1 ? 'agents' : 'agent'} running` : 'Working';
+  const a = d?.agents.length ?? 0, j = d?.jobs.length ?? 0;
+  const parts = [a && `${a} ${a > 1 ? 'agents' : 'agent'}`, j && `${j} ${j > 1 ? 'jobs' : 'job'}`].filter(Boolean);
+  const words = parts.length ? `${parts.join(' · ')} running` : 'Working';
   const line = h('span', 'line'); line.append(h('span', 'pulse'), h('span', 'what', words));
   $('working-what').replaceChildren(line);
   settle();

@@ -1148,10 +1148,10 @@ function drawInstructions(instBox, files) {
     return el;
   }));
 }
-function windowSettings() {
+function openSettings() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
-  const box = h('div'), body = h('div', 'sheet-body settings');
+  const box = h('div');
   const instBox = h('div');
   if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
   else instBox.append(h('p', 'hint', 'Loading…'));
@@ -1164,14 +1164,13 @@ function windowSettings() {
     ].filter(Boolean).join(' · ');
   };
   drawFooter();
-  body.append(
+  sheet('Settings', [
     h('h3', null, 'Harnesses'), box,
     field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair'), pairBox,
-    footer);
-  // Settings fill the floating panel, not a sheet over everything (his word, 4 Dec); pressed again, they close.
-  fill(body, { name: 'Settings' });
+    footer,
+  ]);
   if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
   else box.append(h('p', 'hint', 'Asking them…'));
   harnesses(box);
@@ -1284,7 +1283,7 @@ async function welcome(asked) {
   $('app').classList.add('welcome');
   harnesses(box, list);
 }
-$('settings').onclick = $('dash-settings').onclick = () => $('settings').classList.contains('on') ? closePanel() : windowSettings();
+$('settings').onclick = $('dash-settings').onclick = openSettings;
 
 // ---- usage: one ring in the dock, filled to the fullest window of any harness; its detail beside it ----
 // Each harness's windows as its newest report lists them, whichever thread heard it: the harness says which windows
@@ -1472,36 +1471,13 @@ function openApp(name, url) {
   web.el.key = `app:${name}`;
   fill(web.el, { app: true });
 }
-$('dash-apps').onclick = () => sheet('Apps', [appGrid()]);
-// A dock popover: on the dashboard the dock lies along the top, so it drops below its button, centred; in a thread
-// the dock stands down the left edge, so it opens beside it.
-function popAt(menu, at, main) {
-  if ($('app').classList.contains('home')) { menu.style.top = `${at.bottom - main.top + 8}px`; menu.style.left = `${Math.max(8, at.left - main.left + at.width / 2 - menu.offsetWidth / 2)}px`; }
-  else { menu.style.left = ''; menu.style.top = `${Math.max(8, Math.min(main.height - menu.offsetHeight - 8, at.top - main.top + at.height / 2 - menu.offsetHeight / 2))}px`; }
-  scrim();
-}
-$('apps').onclick = () => {
-  if (!$('menu').hidden) return closeMenu();
-  const menu = $('menu'), at = $('apps').getBoundingClientRect(), main = $('main').getBoundingClientRect();
-  menu.replaceChildren(appGrid());
-  menu.className = 'pop apps-pop';
-  menu.hidden = false;
-  popAt(menu, at, main);
-};
-$('dash-usage').onclick = () => {
+// Settings, Apps, Usage, and This thread all open in the same unified sheet (bottom on phone, centered on desk).
+$('apps').onclick = $('dash-apps').onclick = () => sheet('Apps', [appGrid()]);
+$('usage').onclick = $('dash-usage').onclick = () => {
   const wrap = h('div');
   wrap.append(...usageDetail());
   sheet('Usage', [wrap]);
   refreshUsageIn(wrap);
-};
-$('usage').onclick = () => {
-  if (!$('menu').hidden) return closeMenu();
-  const menu = $('menu'), at = $('usage').getBoundingClientRect(), main = $('main').getBoundingClientRect();
-  menu.replaceChildren(...usageDetail());
-  menu.className = 'pop';
-  menu.hidden = false;
-  popAt(menu, at, main);
-  refreshUsageIn(menu);
 };
 
 // The keyboard covers the page rather than shrinking it (the Android shell):

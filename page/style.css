@@ -267,7 +267,6 @@ a { color: var(--accent-mark); }
 #menu { position: absolute; z-index: 45; right: max(16px, calc((100% - var(--col)) / 2 + 16px)); min-width: 200px; padding: var(--inset); border-radius: var(--c-surface); }
 #menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--control); padding: 0 16px; border-radius: var(--r-pill); font-weight: 500; }
 #menu button:hover { background: var(--fill); }
-#menu.pop { left: 4px; right: auto; bottom: auto; width: 300px; padding: var(--inset) var(--pad) var(--pad); }
 .harness .from { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; color: var(--ink); font-weight: 500; }
 .harness .hint, .harness .needs { margin: 4px 0; font-size: 13px; }
 .window .line { min-height: 28px; font-size: 13.5px; }
@@ -354,7 +353,6 @@ a { color: var(--accent-mark); }
 /* Sheets: from the foot on the phone, in the middle at the desk. */
 /* The dimming and the sheet run under the phone's bars too, so nothing there stays a lighter shade (his Pixel, 4 Dec). */
 #scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
-:root:has(#menu.pop:not([hidden])) #scrim { background: none; } /* usage grows from the dock, undimmed */
 #sheet { position: fixed; z-index: 50; left: var(--shell-left, 0px); right: var(--shell-right, 0px); bottom: 0; padding-bottom: var(--shell-bottom, 0px); display: flex; flex-direction: column; max-height: 88%; border-radius: var(--c-surface) var(--c-surface) 0 0; animation: rise 0.16s ease-out; }
 @media (max-width: 759px) { #sheet { clip-path: inset(-48px -48px 0 -48px); } } /* its shadow stays off the navigation bar */
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
@@ -393,10 +391,9 @@ a { color: var(--accent-mark); }
 
 /* Apps: web apps that open in the panel, as tiles; from the dock on the desk, from the head on the phone. */
 .app-grid { display: grid; grid-template-columns: repeat(3, 76px); gap: 8px; justify-content: center; }
-#menu .app-grid button, .app-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 10px 4px 8px; border-radius: var(--c); font-weight: 400; font-size: 12.5px; }
+.app-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 10px 4px 8px; border-radius: var(--c); font-weight: 400; font-size: 12.5px; }
 .app-grid button:hover { background: var(--fill); }
 .app-grid img { width: 44px; height: 44px; border-radius: 22%; corner-shape: var(--corner); }
-#menu.pop.apps-pop { width: auto; padding: var(--inset); }
 
 /* An app opened from Apps fills the whole window, over the dock and the dashboard, square to its edges. */
 #app.app-full #panel { grid-column: 1 / -1; position: absolute; z-index: 40; inset: 0; margin: 0; border-radius: 0; box-shadow: none; background: var(--ground); -webkit-backdrop-filter: none; backdrop-filter: none; }

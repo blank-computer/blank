@@ -544,6 +544,8 @@ http.on('upgrade', (req, sock, head) => {
   wss.handleUpgrade(req, sock, head, ws => window(ws, req));
 });
 await loadPlugins('server');
+// What a plugin leaves running by itself (a timer, a promise nobody waits for) may fail without taking the server down.
+process.on('unhandledRejection', e => console.error(`imperfect: unhandled: ${e?.stack ?? e}`));
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stopPlugins(); process.exit(0); });
 // The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
 http.listen(PORT, '127.0.0.1', async () => console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`));

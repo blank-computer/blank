@@ -5,7 +5,7 @@
 // events) and a thread's tool server (which tools to name). One that fails, loading or later, is said and left out:
 // the rest of imperfect carries on. A folder holding a file named `disabled` is not loaded.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { register } from 'node:module';
+import module from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { code, root } from './home.mjs';
@@ -18,12 +18,13 @@ const imperfect = { home: root, code,
 
 // A reload imports plugin.mjs anew under the next generation (?v=N); this hook hands the same generation to the
 // plugin's own modules, so the whole plugin is the new one, not only its first file.
+const prefix = pathToFileURL(dir).href + '/', again = /[?&](v=\d+)/;
+const fresh = (r, parent) => { const v = again.exec(parent ?? '')?.[1]; return v && r.url.startsWith(prefix) && !again.test(r.url) ? { ...r, url: `${r.url}?${v}` } : r; };
 try {
-  register(`data:text/javascript,${encodeURIComponent(`let dir; export const initialize = d => { dir = d; };
-    export async function resolve(specifier, context, next) {
-      const r = await next(specifier, context), v = /[?&]v=\\d+/.exec(context.parentURL ?? '')?.[0];
-      return v && r.url.startsWith(dir) && !/[?&]v=\\d+/.test(r.url) ? { ...r, url: r.url + '?' + v.slice(1) } : r;
-    }`)}`, { data: pathToFileURL(dir).href + '/' });
+  if (module.registerHooks) module.registerHooks({ resolve: (specifier, context, next) => fresh(next(specifier, context), context.parentURL) });
+  else module.register(`data:text/javascript,${encodeURIComponent(`let prefix; const again = /[?&](v=\\d+)/; export const initialize = d => { prefix = d; };
+    export async function resolve(specifier, context, next) { const r = await next(specifier, context), v = again.exec(context.parentURL ?? '')?.[1];
+      return v && r.url.startsWith(prefix) && !again.test(r.url) ? { ...r, url: r.url + '?' + v } : r; }`)}`, { data: prefix });
 } catch {}
 
 export const plugins = [], failed = [];

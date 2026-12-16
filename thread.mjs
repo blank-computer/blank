@@ -9,7 +9,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, ftruncateSync, linkSync
 import { createServer } from 'node:net';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { eventFor, promptsFor, toolsFor } from './plugins.mjs';
+import { eventFor, load as loadPlugins, promptsFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const id = process.argv[2];
@@ -48,6 +48,9 @@ const LIMIT_MARGIN_MS = Number(process.env.IMPERFECT_LIMIT_MARGIN_MS) || 30_000;
 const meta = readMeta(id);
 // What a plugin is handed: this thread, its summary (kept when it calls save), nothing else.
 const self = { id, meta, save: () => writeMeta(id, meta) };
+await loadPlugins('thread');
+// Asked to load them again (the server's POST /plugins): now if nothing runs, else when this turn is over.
+let reloadPlugins = false;
 // A harness imperfect no longer has (Grok Build, removed 15 Dec 2026): its thread still opens and reads as history; a new
 // message says so, and Switch agent carries the thread on with another.
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -105,6 +108,7 @@ function emit(event) {
   if (meta.doing) meta.doing.at = line.t; // when it last said anything: "quiet for N min"
   if (summarize(line) | track(line)) writeMeta(id, meta);
   eventFor(line, self);
+  if (reloadPlugins && line.type === 'turn.ended') { reloadPlugins = false; loadPlugins('thread', 'reload'); }
   limitWait(line);
   return line;
 }
@@ -397,6 +401,7 @@ async function handle(socket, msg) {
         e => reply({ op: 'tool', call: msg.call, result: { text: e?.message ?? String(e), error: true } }));
       return;
     }
+    case 'plugins': { if (session.busy()) reloadPlugins = true; else await loadPlugins('thread', 'reload'); return; }
     case 'status': return reply({ op: 'status', busy: session.busy(), subscribers: subs.size, pid: process.pid });
     default: return reply({ op: 'error', message: `unknown op ${msg?.op}` });
   }
@@ -414,6 +419,7 @@ async function stop(code = 0) {
   server.close();
   try { unlinkSync(sockPath(id)); } catch {}
   await Promise.race([session.close(), new Promise(r => setTimeout(r, 3000))]);
+  await stopPlugins();
   meta.busy = false;
   writeMeta(id, meta);
   closeSync(fd);

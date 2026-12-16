@@ -1,19 +1,30 @@
 // Plugins: the person's own additions to imperfect, one folder each in $IMPERFECT_HOME/plugins/, never in this code,
 // so updates leave them alone. PLUGINS.md says what a plugin is; this is all of the loading.
 //
-// Loaded once by each process that uses them: the server (routes, page files), every thread (prompt, tools, events)
-// and a thread's tool server (which tools to name). One that fails, loading or later, is said and left out: the rest
-// of imperfect carries on.
+// Each process that uses them loads them for itself: the server (routes, page files), every thread (prompt, tools,
+// events) and a thread's tool server (which tools to name). One that fails, loading or later, is said and left out:
+// the rest of imperfect carries on. A folder holding a file named `disabled` is not loaded.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { code, root } from './home.mjs';
 
-const dir = join(root, 'plugins');
+export const dir = join(root, 'plugins');
 // What a plugin is given: where things are, and the server, asked with the secret (its own routes are there).
 const imperfect = { home: root, code,
   server: (path, init = {}) => fetch(`http://127.0.0.1:${process.env.IMPERFECT_V2_PORT || 5070}${path}`,
     { ...init, headers: { ...init.headers, authorization: `Bearer ${readFileSync(join(root, 'secret'), 'utf8').trim()}` } }) };
+
+// A reload imports plugin.mjs anew under the next generation (?v=N); this hook hands the same generation to the
+// plugin's own modules, so the whole plugin is the new one, not only its first file.
+try {
+  register(`data:text/javascript,${encodeURIComponent(`let dir; export const initialize = d => { dir = d; };
+    export async function resolve(specifier, context, next) {
+      const r = await next(specifier, context), v = /[?&]v=\\d+/.exec(context.parentURL ?? '')?.[0];
+      return v && r.url.startsWith(dir) && !/[?&]v=\\d+/.test(r.url) ? { ...r, url: r.url + '?' + v.slice(1) } : r;
+    }`)}`, { data: pathToFileURL(dir).href + '/' });
+} catch {}
 
 export const plugins = [], failed = [];
 const fail = (name, what, e) => {
@@ -21,16 +32,42 @@ const fail = (name, what, e) => {
   console.error(`imperfect: the plugin "${name}" ${error}`);
   if (!failed.some(f => f.name === name && f.error === error)) failed.push({ name, error });
 };
-let names = [];
-try { names = readdirSync(dir).filter(n => /^[\w-]+$/.test(n) && existsSync(join(dir, n, 'plugin.mjs'))).sort(); } catch {}
-for (const name of names) {
-  try {
-    const made = (await import(pathToFileURL(join(dir, name, 'plugin.mjs')).href)).default;
-    const plugin = typeof made === 'function' ? await made(imperfect) : made;
-    if (!plugin || typeof plugin !== 'object') throw new Error('plugin.mjs has no default export');
-    plugins.push({ ...plugin, name });
-  } catch (e) { fail(name, 'did not load', e); }
+const folders = () => { try { return readdirSync(dir).filter(n => /^[\w-]+$/.test(n) && existsSync(join(dir, n, 'plugin.mjs'))).sort(); } catch { return []; } };
+const off = name => existsSync(join(dir, name, 'disabled'));
+// Every plugin folder, for the person and their agents: on or off, running or why not.
+export const list = () => folders().map(name => ({ name, enabled: !off(name), loaded: plugins.some(p => p.name === name), error: failed.find(f => f.name === name)?.error ?? null }));
+
+// start and stop are a plugin's own (PLUGINS.md); neither may stop the rest.
+const hook = async (p, name, arg) => { try { await p[name]?.(arg); } catch (e) { fail(p.name, `failed in ${name}`, e); } };
+let generation = 0, place = null;
+// Loads the plugins, or loads them again (reason 'reload'). The new ones are made whole first; only then are the old
+// ones stopped and the new started, so one that no longer loads keeps its earlier version running, and says so.
+export async function load(where, reason = 'startup') {
+  place = where;
+  const v = ++generation, next = [], problems = [];
+  for (const name of folders().filter(n => !off(n))) {
+    try {
+      const made = (await import(`${pathToFileURL(join(dir, name, 'plugin.mjs')).href}?v=${v}`)).default;
+      const plugin = typeof made === 'function' ? await made(imperfect) : made;
+      if (!plugin || typeof plugin !== 'object') throw new Error('plugin.mjs has no default export');
+      next.push({ ...plugin, name });
+    } catch (e) {
+      const before = plugins.find(p => p.name === name);
+      if (before) next.push(before);
+      problems.push([name, before ? 'did not reload (its earlier version keeps running)' : 'did not load', e]);
+    }
+  }
+  const old = plugins.filter(p => !next.includes(p)), fresh = next.filter(p => !plugins.includes(p));
+  failed.length = 0;
+  for (const [name, what, e] of problems) fail(name, what, e);
+  // The tool server only names tools: nothing of a plugin's is started there.
+  if (where !== 'tools') for (const p of old) await hook(p, 'stop', { where, reason: !folders().includes(p.name) ? 'removed' : off(p.name) ? 'disabled' : reason });
+  plugins.splice(0, plugins.length, ...next);
+  if (where !== 'tools') for (const p of fresh) await hook(p, 'start', { where, reason });
+  return list();
 }
+// The process is ending: each plugin may tidy up, briefly.
+export const stopAll = (reason = 'quit') => Promise.race([Promise.all(plugins.map(p => hook(p, 'stop', { where: place, reason }))), new Promise(r => setTimeout(r, 2000))]);
 
 // thread: { id, meta, save() }. Each of these asks every plugin and passes over one that throws.
 export function toolsFor(thread) {

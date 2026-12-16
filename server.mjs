@@ -13,7 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
-import { failed, pageFiles, routeFor } from './plugins.mjs';
+import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
@@ -430,6 +430,23 @@ const http = createServer(async (req, res) => {
       return json(res, 200, [...failed.map(f => `The plugin "${f.name}" ${f.error}. The rest of imperfect carries on without it; ask an agent to fix ${join(root, 'plugins', f.name)}.`),
         ...(files.length ? [`imperfect was updated, and you have your own version of ${files.join(', ')}. Yours still runs, without the update. Start a thread and ask its agent to merge the update into yours.`] : [])]);
     }
+    // The plugins there are, and one change to them: { name, enabled } turns one on or off (a file named `disabled`
+    // in its folder), anything else only loads them again. The server takes the new ones at once, each running
+    // thread when its turn is over.
+    if (path === '/plugins' && req.method === 'GET') return json(res, 200, pluginList());
+    if (path === '/plugins' && req.method === 'POST') {
+      let want = {};
+      try { want = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      if (want.name != null) {
+        if (!pluginList().some(p => p.name === want.name)) return json(res, 404, { error: `no plugin ${want.name}` });
+        const marker = join(pluginsDir, want.name, 'disabled');
+        if (want.enabled === false) writeFileSync(marker, '');
+        else if (want.enabled === true && existsSync(marker)) unlinkSync(marker);
+      }
+      const now = await loadPlugins('server', 'reload');
+      for (const id of readdirSync(threadsDir)) connect(sockPath(id)).on('error', () => {}).on('connect', function () { this.end('{"op":"plugins"}\n'); });
+      return json(res, 200, now);
+    }
     // A plugin's route, behind the secret like the rest. What it returns is sent as JSON, unless it answered itself.
     const route = routeFor(req.method, path);
     if (route) {
@@ -526,5 +543,7 @@ http.on('upgrade', (req, sock, head) => {
   if (new URL(req.url, 'http://x').pathname !== '/ws') { sock.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
   wss.handleUpgrade(req, sock, head, ws => window(ws, req));
 });
+await loadPlugins('server');
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stopPlugins(); process.exit(0); });
 // The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
 http.listen(PORT, '127.0.0.1', async () => console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`));

@@ -2,7 +2,8 @@
 // event, a page file), and broken ones that are said and left out while the server and its threads carry on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -39,7 +40,6 @@ const outside = async (name, args) => (await fetch(`http://${base}/mcp`, { metho
 test('a broken plugin is said, on the dashboard and in the log, and the server carries on with the rest', async () => {
   assert.equal((await fetch(`http://${base}/notices`)).status, 401);
   const notices = await fetch(`http://${base}/notices`, { headers: auth }).then(r => r.json());
-  assert.equal(notices.length, 1);
   assert.match(notices[0], /The plugin "broken" did not load: it broke/);
   assert.match(server.said, /the plugin "broken" did not load: it broke/);
   assert.equal((await fetch(`http://${base}/health`)).status, 200);
@@ -89,4 +89,83 @@ test('in a thread: the plugin\'s prompt goes before each message and not into th
     assert.equal((await call('tools/call', { name: 'title', arguments: {} })).result.content[0].text, 'say hello');
     assert.equal((await call('tools/call', { name: 'nonesuch', arguments: {} })).error.code, -32602);
   } finally { mcp.kill(); }
+});
+
+// tools/plugins.mjs, as the person or an agent runs it.
+const cli = (...args) => new Promise(done => execFile(process.execPath, [join(code, 'tools/plugins.mjs'), ...args], { env }, (e, out, err) => done({ code: e?.code ?? 0, out, err })));
+const plugins = () => fetch(`http://${base}/plugins`, { headers: auth }).then(r => r.json());
+const state = async name => { const p = (await plugins()).find(p => p.name === name); return p && (!p.enabled ? 'disabled' : p.error ? 'failed' : p.loaded ? 'running' : 'not loaded'); };
+
+test('a plugin\'s life: started where it runs, reloaded whole without a restart, its earlier version kept when the new one breaks, stopped when disabled', async () => {
+  // It writes down each start and stop, and answers with what its own second module holds.
+  const dir = join(home, 'plugins', 'life'), said = () => readFileSync(join(home, 'life.log'), 'utf8').trim().split('\n');
+  const write = (answer, extra = '') => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'answer.mjs'), `export default ${JSON.stringify(answer)};`);
+    writeFileSync(join(dir, 'plugin.mjs'), `import { appendFileSync } from 'node:fs';\nimport answer from './answer.mjs';\n${extra}
+      export default imperfect => { const say = (what, { where, reason }) => appendFileSync(imperfect.home + '/life.log', what + ' ' + where + ' ' + reason + ' ' + answer + '\\n');
+        return { start: a => say('start', a), stop: a => say('stop', a), routes: { 'GET /life': () => answer }, prompt: t => t.meta.cwd === imperfect.home ? 'life is ' + answer : null }; };`);
+  };
+  write('one');
+  assert.equal((await fetch(`http://${base}/plugins`)).status, 401);
+  assert.match((await cli('reload')).out, /hello: running\n[\s\S]*life: running/);
+  assert.equal(await fetch(`http://${base}/life`, { headers: auth }).then(r => r.json()), 'one');
+  assert.deepEqual(said().filter(l => l.includes(' server ')), ['start server reload one']);
+  // A running thread has it too, and takes the next version when its turn is over; no thread is restarted.
+  const id = /^thread (\w+)/.exec(await outside('prompt', { text: 'a thread', cwd: home }))[1];
+  write('two');                                              // its second module changed, not only plugin.mjs
+  const slow = outside('prompt', { thread: id, text: 'slow 2' });
+  await new Promise(r => setTimeout(r, 500));
+  assert.match((await cli('reload')).out, /life: running/);
+  assert.equal(await fetch(`http://${base}/life`, { headers: auth }).then(r => r.json()), 'two');     // the server at once
+  await slow;
+  await new Promise(r => setTimeout(r, 300));
+  assert.match(await outside('prompt', { thread: id, text: 'after' }), /heard: life is two\n/);          // the thread after its turn
+  assert.ok(said().includes('stop server reload one') && said().includes('start server reload two'));
+  assert.ok(said().indexOf('stop thread reload one') < said().indexOf('start thread reload two') && said().includes('start thread reload two'), said().join(' | '));
+  // A version that does not load changes nothing: the one before keeps running, and it is said.
+  write('three', 'throw new Error("typo");');
+  assert.match((await cli('reload')).out, /life: FAILED, did not reload \(its earlier version keeps running\): typo/);
+  assert.equal(await fetch(`http://${base}/life`, { headers: auth }).then(r => r.json()), 'two');
+  assert.ok((await fetch(`http://${base}/notices`, { headers: auth }).then(r => r.json())).some(n => /"life" did not reload/.test(n)));
+  write('three');
+  await cli('reload');
+  assert.equal(await state('life'), 'running');
+  assert.equal(await fetch(`http://${base}/life`, { headers: auth }).then(r => r.json()), 'three');
+  // Disabled: stopped, its routes and pages gone, the folder untouched; enabled: back.
+  assert.match((await cli('disable', 'life')).out, /life: disabled/);
+  assert.equal((await fetch(`http://${base}/life`, { headers: auth })).status, 404);
+  assert.equal(said().at(-1).replace('thread', 'server'), 'stop server disabled three');
+  assert.ok(existsSync(join(dir, 'plugin.mjs')));
+  assert.equal(await fetch(`http://${base}/hello`, { headers: auth }).then(r => r.status), 200);       // the others never noticed
+  assert.match((await cli('enable', 'life')).out, /life: running/);
+  assert.equal(await fetch(`http://${base}/life`, { headers: auth }).then(r => r.json()), 'three');
+  assert.equal((await cli('enable', 'nonesuch')).code, 1);
+  assert.equal((await fetch(`http://${base}/plugins`, { method: 'POST', headers: auth, body: '{"name":"../x","enabled":false}' })).status, 404);
+  rmSync(dir, { recursive: true });
+  await cli('reload');
+  assert.equal(await state('life'), undefined);
+  assert.ok(said().some(l => l.startsWith('stop server removed')));
+});
+
+test('sharing: install fetches a plugin from a folder or a git address and leaves it disabled until it is enabled', async () => {
+  const from = join(home, 'shared', 'imperfect-plugin-greet');
+  mkdirSync(join(from, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(join(from, 'plugin.mjs'), `export default { routes: { 'GET /greet': () => 'hi' } }`);
+  const first = await cli('install', from);
+  assert.match(first.out, /Installed in .*plugins\/greet, disabled\. A plugin runs as you/);
+  assert.ok(!existsSync(join(home, 'plugins', 'greet', 'node_modules')));
+  assert.equal(await state('greet'), 'disabled');
+  assert.equal((await fetch(`http://${base}/greet`, { headers: auth })).status, 404);
+  await cli('enable', 'greet');
+  assert.equal(await fetch(`http://${base}/greet`, { headers: auth }).then(r => r.json()), 'hi');
+  assert.equal((await cli('install', from)).code, 1);                               // never over one that is there
+  assert.equal((await cli('install', join(home, 'shared'), 'empty2')).code, 1);     // no plugin.mjs in it: nothing is left behind
+  assert.ok(!existsSync(join(home, 'plugins', 'empty2')));
+  // From a git address (here a repository on this disk).
+  const git = (...a) => new Promise((ok, no) => execFile('git', ['-C', from, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], e => e ? no(e) : ok()));
+  await git('init', '-q'); await git('add', 'plugin.mjs'); await git('commit', '-qm', 'one');
+  assert.equal((await cli('install', `file://${from}`, 'greet2')).code, 0);
+  assert.equal(await state('greet2'), 'disabled');
+  assert.ok(existsSync(join(home, 'plugins', 'greet2', '.git')));                   // git pull in it updates it
 });

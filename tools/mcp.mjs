@@ -7,7 +7,7 @@ import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { readMeta, root, sockPath } from '../home.mjs';
-import { toolsFor } from '../plugins.mjs';
+import { load as loadPlugins, toolsFor } from '../plugins.mjs';
 
 const id = process.argv[2];
 const TOOLS = [
@@ -37,6 +37,7 @@ const TOOLS = [
 ];
 
 // Plugins' tools for this thread ($IMPERFECT_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
+await loadPlugins('tools');
 try { TOOLS.push(...toolsFor({ id, meta: readMeta(id), save() {} }).filter(t => !TOOLS.some(c => c.name === t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema: inputSchema ?? { type: 'object', properties: {} } }))); } catch {}
 
 // The browser goes to the server, which hands it to the person's window.

@@ -62,12 +62,20 @@ export const upload = (thread, path) => `/file?thread=${thread}&upload=${encodeU
 export function turnsOf(events) {
   const turns = [];
   let turn = null;
+  const waiting = [];
   for (const e of events) {
     if (!turn || (turn.ended && e.type === 'prompt')) turns.push(turn = { key: e.seq, events: [], visible: 0, ended: false });
     turn.events.push(e);
     if (!e.parent && (e.type === 'prompt' || e.type === 'message' || pinned(e))) turn.visible++;
-    if (e.type === 'turn.ended') turn.ended = true;
+    if (e.type === 'prompt') {
+      if (!e.queued) waiting.length = 0;
+      else waiting.push([turn, e.seq]);
+    } else if (e.type === 'turn.ended') {
+      turn.ended = true;
+      if (waiting.length) waiting.shift();
+    }
   }
+  for (const [t, seq] of waiting) (t.queued ??= new Set()).add(seq);
   return turns;
 }
 
@@ -86,7 +94,16 @@ export function drawTurn(turn, ctx) {
     if (e.type !== 'prompt') segments.at(-1).events.push(e);
   }
   for (const s of segments) {
-    if (s.prompt) el.append(keep(ctx, s.prompt.seq, () => drawPrompt(s.prompt, ctx)));
+    if (s.prompt) {
+      const pNode = keep(ctx, s.prompt.seq, () => drawPrompt(s.prompt, ctx));
+      if (pNode.classList.contains('mine')) {
+        const stillQueued = Boolean(ctx.busy && turn.queued?.has(s.prompt.seq));
+        const note = pNode.querySelector('.note');
+        if (stillQueued && !note) pNode.append(h('div', 'note', 'queued'));
+        else if (!stillQueued && note) note.remove();
+      }
+      el.append(pNode);
+    }
     // Only what is said to him: the agent's words, and what was shown or asked. Tool steps and a sub-agent's own
     // events (those with a parent) are never drawn; the working line says that work is going on.
     for (const e of s.events.filter(e => !e.parent)) {
@@ -104,7 +121,7 @@ function drawPrompt(e, ctx) {
   if (e.from === 'carry') return h('p', 'sys', 'Carried on.');
   if (e.from === 'welcome') return h('p', 'sys', 'Welcome to imperfect.');
   if (e.from === 'answer') return h('p', 'sys', text);
-  return mine(text, (e.files ?? []).map(path => ({ name: path.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), src: upload(ctx.thread, path), image: /\.(png|jpe?g|gif|webp|avif)$/i.test(path) })), ctx, e.queued ? 'queued' : null);
+  return mine(text, (e.files ?? []).map(path => ({ name: path.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), src: upload(ctx.thread, path), image: /\.(png|jpe?g|gif|webp|avif)$/i.test(path) })), ctx, null);
 }
 
 // His words, sent or still on their way (note: "sending", "waiting for the connection").

@@ -483,14 +483,14 @@ function render({ bottom, held }) {
   const waiting = new Set((t?.asked ?? []).map(q => q.id));
   // A blocker, or the cut a restart left, is a card in place with Carry on.
   const blocked = t?.blocked ?? (t?.interrupted && !t.busy ? { kind: 'interrupted', seq: v.events.findLast(e => e.type === 'turn.ended' && e.reason === 'interrupted')?.seq } : null);
-  const ctx = { thread: v.id, harness: t?.harness, blocked, carry: () => carry(v.id), keep, answered, waiting, respond, openPage: openItem, settle,
+  const ctx = { thread: v.id, harness: t?.harness, busy: Boolean(t?.busy), blocked, carry: () => carry(v.id), keep, answered, waiting, respond, openPage: openItem, settle,
     lightbox: (src, name) => openItem({ kind: 'image', src, title: name }) };
   const sig = [...waiting].join() + [...answering.keys()].join() + JSON.stringify(blocked);
   let prev = null;
   const live = new Set();
   for (const turn of turnsOf(v.events)) {
     let node = nodes.get(turn.key);
-    const mine = `${turn.visible}|${sig}`;
+    const mine = `${turn.visible}|${t?.busy && turn.queued ? [...turn.queued].join(',') : ''}|${sig}`;
     if (!node || node.sig !== mine) {
       const fresh = drawTurn(turn, ctx);
       fresh.sig = mine;
@@ -1291,7 +1291,7 @@ $('settings').onclick = $('dash-settings').onclick = openSettings;
 // Token formatting & API-equivalent USD value: uses each harness's exact reported cost when provided (Claude SDK),
 // else transparent published flagship per-1M token estimates (marked with ~).
 const fmtTokens = n => !n ? '0' : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n));
-const fmtUsd = v => v >= 100 ? `$${v.toFixed(0)}` : v >= 10 ? `$${v.toFixed(1)}` : `$${v.toFixed(2)}`;
+const fmtUsd = v => v >= 100 ? `$${Math.round(v).toLocaleString()}` : v >= 10 ? `$${v.toFixed(1)}` : `$${v.toFixed(2)}`;
 const API_RATES = {
   claude: { in: 15, cache: 1.5, out: 75 },
   codex: { in: 2.5, cache: 0.25, out: 15 },

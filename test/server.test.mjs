@@ -389,13 +389,14 @@ test('their own page: a file in the data folder\'s page/ is served instead of th
 });
 
 test('an update that changed a core page file they have their own version of: listed for the dashboard, and told to every thread\'s agent', async () => {
-  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), []);
+  const notices = () => fetch(`http://${base}/notices`, { headers: auth }).then(r => r.json());
+  assert.deepEqual(await notices(), []);
   writeFileSync(join(home, 'page-updates'), 'aaa111 bbb222 page/style.css\nbbb222 ccc333 page/style.css\naaa111 bbb222 page/gone.js\nnot a line\n');
-  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), ['page/style.css']); // gone.js is no longer theirs: nothing to merge
+  assert.deepEqual((await notices()).map(n => /your own version of (.*?)\. Yours/.exec(n)[1]), ['page/style.css']); // gone.js is no longer theirs: nothing to merge
   const prompt = execFileSync(process.execPath, ['-e', 'import("./harness/instructions.mjs").then(m => console.log(m.openingPrompt()))'], { cwd: code, env: { ...process.env, IMPERFECT_HOME: home }, encoding: 'utf8' });
   assert.ok(prompt.includes(`diff aaa111 ccc333 -- page/style.css`), prompt);
   assert.ok(prompt.includes(join(home, 'page', 'style.css')) && prompt.includes(`${join(home, 'page')}/<path>`));
   assert.doesNotMatch(prompt, /gone\.js/);
   unlinkSync(join(home, 'page-updates'));
-  assert.deepEqual(await fetch(`http://${base}/page-updates`).then(r => r.json()), []);
+  assert.deepEqual(await notices(), []);
 });

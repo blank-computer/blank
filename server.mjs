@@ -13,6 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import { WebSocketServer } from 'ws';
 import { rpc } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
+import { failed, pageFiles, routeFor } from './plugins.mjs';
 import { alive, code, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 
 const PORT = Number(process.env.IMPERFECT_V2_PORT ?? 5070);
@@ -288,12 +289,11 @@ const http = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), path = url.pathname, thread = url.searchParams.get('thread');
   if (path === '/health') return json(res, 200, await health());
   // The page: plain files in page/, nothing above it. Their own page/ in the data folder comes first, file by file
-  // (a changed copy of a core file, or a file only they have), so an update of the code never touches what they changed.
+  // (a changed copy of a core file, or a file only they have), then a plugin's, so an update of the code never touches
+  // what they changed.
   const file = /^\/[\w./-]*$/.test(path) && !path.includes('..') && (path === '/' ? 'index.html' : path);
-  const own = req.method === 'GET' && file && [join(root, 'page', file), join(code, 'page', file)].find(f => existsSync(f) && statSync(f).isFile());
+  const own = req.method === 'GET' && file && [join(root, 'page', file), ...pageFiles(file), join(code, 'page', file)].find(f => existsSync(f) && statSync(f).isFile());
   if (own) return res.writeHead(200, { 'content-type': mimeOf(own), 'cache-control': 'no-cache' }).end(readFileSync(own));
-  // Core page files an update changed while they have their own version: only the names (page/updates.js says so on the dashboard).
-  if (path === '/page-updates' && req.method === 'GET') return json(res, 200, pageUpdates().map(u => u.file));
   // The icon is only a picture: it loads before pairing (the tab, the home screen). The name stays behind the secret.
   if (path === '/icon' && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, iconFile() ?? join(code, 'page', 'blank-icon.svg'));
   // Their theme: theme.css in the data folder, loaded after the core's style.css, so its variables win. Empty until made.
@@ -423,6 +423,21 @@ const http = createServer(async (req, res) => {
       if (!v) return json(res, 501, { error: 'voice is not installed on this computer (sherpa-onnx-node, ffmpeg and the model in ~/.imperfect/models)' });
       return json(res, 200, await v.hear(req));
     }
+    // What the dashboard should say by itself (page/updates.js): a plugin that failed, and core page files an update
+    // changed while they have their own version.
+    if (path === '/notices' && req.method === 'GET') {
+      const files = pageUpdates().map(u => u.file);
+      return json(res, 200, [...failed.map(f => `The plugin "${f.name}" ${f.error}. The rest of imperfect carries on without it; ask an agent to fix ${join(root, 'plugins', f.name)}.`),
+        ...(files.length ? [`imperfect was updated, and you have your own version of ${files.join(', ')}. Yours still runs, without the update. Start a thread and ask its agent to merge the update into yours.`] : [])]);
+    }
+    // A plugin's route, behind the secret like the rest. What it returns is sent as JSON, unless it answered itself.
+    const route = routeFor(req.method, path);
+    if (route) {
+      let value;
+      try { value = await route({ req, res, url, threads, harnesses: detected, body: () => body(req), sendFile: (file, name) => sendFile(req, res, file, 'sandbox', name) }); }
+      catch (e) { console.error(`imperfect: a plugin's ${req.method} ${path} failed: ${e.stack ?? e}`); throw e; }
+      return res.headersSent ? undefined : value === undefined ? res.writeHead(204).end() : json(res, 200, value);
+    }
     res.writeHead(404).end();
   } catch (e) { if (!res.headersSent) json(res, 500, { error: e.message }); else res.destroy(); }
 });
@@ -511,4 +526,5 @@ http.on('upgrade', (req, sock, head) => {
   if (new URL(req.url, 'http://x').pathname !== '/ws') { sock.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
   wss.handleUpgrade(req, sock, head, ws => window(ws, req));
 });
-http.listen(PORT, '127.0.0.1', async () => console.log(`imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`));
+// The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
+http.listen(PORT, '127.0.0.1', async () => console.log((process.env.IMPERFECT_V2_PORT = String(http.address().port)) && `imperfect v2 on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`));

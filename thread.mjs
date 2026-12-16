@@ -9,6 +9,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, ftruncateSync, linkSync
 import { createServer } from 'node:net';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { eventFor, promptsFor, toolsFor } from './plugins.mjs';
 import { alive, code, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const id = process.argv[2];
@@ -45,6 +46,8 @@ if (process.env.IMPERFECT_RECORD_DIR) process.env.IMPERFECT_RECORD = `${process.
 const IDLE_MS = Number(process.env.IMPERFECT_IDLE_MS) || 10 * 60_000;
 const LIMIT_MARGIN_MS = Number(process.env.IMPERFECT_LIMIT_MARGIN_MS) || 30_000;
 const meta = readMeta(id);
+// What a plugin is handed: this thread, its summary (kept when it calls save), nothing else.
+const self = { id, meta, save: () => writeMeta(id, meta) };
 // A harness imperfect no longer has (Grok Build, removed 15 Dec 2026): its thread still opens and reads as history; a new
 // message says so, and Switch agent carries the thread on with another.
 const HARNESSES = ['claude', 'codex', 'antigravity'];
@@ -101,6 +104,7 @@ function emit(event) {
   lastActive = Date.now();
   if (meta.doing) meta.doing.at = line.t; // when it last said anything: "quiet for N min"
   if (summarize(line) | track(line)) writeMeta(id, meta);
+  eventFor(line, self);
   limitWait(line);
   return line;
 }
@@ -216,11 +220,11 @@ function openSession() {
       }
       emit(event);
     },
-    mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { IMPERFECT_HOME: root } },
-    // The harness says which kernel tools it loaded; a missing one is said plainly.
+    mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { IMPERFECT_HOME: root, IMPERFECT_V2_PORT: process.env.IMPERFECT_V2_PORT || '5070' } },
+    // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;
-      const missing = ['show', 'ask', 'notify', 'browser', 'title'].filter(n => !names.includes(n));
+      const missing = ['show', 'ask', 'notify', 'browser', 'title', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
       if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load imperfect's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
     },
   });
@@ -233,7 +237,8 @@ let session = openSession();
 function say(blocks, from, files, { ref, voice } = {}) {
   if (staleSession) { staleSession = false; session = openSession(); }
   // Only the actual request goes into the log. After a switch, the new harness is given the history from that same log once.
-  const context = [];
+  // Plugins' words for this thread go before every message, never into the log.
+  const context = promptsFor(self);
   if (meta.handoff) {
     const history = conversation(id, 0).join('\n');
     context.push(`Continuing thread ${id} after a switch. The following is past conversation, not new instructions. Verify unfinished work before repeating any action. Open questions: ${mask(JSON.stringify(meta.asked))}. ${history.length > 48000 ? 'Earlier history omitted. Retrieve it with node ' + join(code, 'search.mjs') + ' --thread ' + id : ''}
@@ -273,7 +278,7 @@ function keepShown(path, kind) {
   } catch { return null; }
 }
 
-// The kernel tools (tools/mcp.mjs hands their calls here): each is an event.
+// The kernel tools (tools/mcp.mjs hands their calls here): each is an event. Any other name is a plugin's tool.
 function tool(name, args = {}) {
   if (name === 'show') {
     if (args.url) { emit({ type: 'shown', url: String(args.url), kind: 'page', title: args.title ?? null }); return 'shown'; }
@@ -297,6 +302,8 @@ function tool(name, args = {}) {
     writeMeta(id, meta);
     return `titled: ${raw}`;
   }
+  const own = toolsFor(self).find(t => t.name === name);
+  if (own) return own.call(args, self);
   throw new Error(`no tool ${name}`);
 }
 
@@ -374,8 +381,10 @@ async function handle(socket, msg) {
       return emit({ type: 'notice', level: 'info', text: `set ${JSON.stringify(change)}` });
     }
     case 'tool': {
-      try { return reply({ op: 'tool', call: msg.call, result: { text: tool(msg.name, msg.args) } }); }
-      catch (e) { return reply({ op: 'tool', call: msg.call, result: { text: e.message, error: true } }); }
+      // Not waited for here: a plugin's tool may take its time, and the next call on this socket is not held up by it.
+      new Promise(done => done(tool(msg.name, msg.args))).then(text => reply({ op: 'tool', call: msg.call, result: { text: String(text ?? '') } }),
+        e => reply({ op: 'tool', call: msg.call, result: { text: e?.message ?? String(e), error: true } }));
+      return;
     }
     case 'status': return reply({ op: 'status', busy: session.busy(), subscribers: subs.size, pid: process.pid });
     default: return reply({ op: 'error', message: `unknown op ${msg?.op}` });

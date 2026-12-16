@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { root, sockPath } from '../home.mjs';
+import { readMeta, root, sockPath } from '../home.mjs';
+import { toolsFor } from '../plugins.mjs';
 
 const id = process.argv[2];
 const TOOLS = [
@@ -34,6 +35,9 @@ const TOOLS = [
   { name: 'title', description: 'Check or update this thread\'s short title on the dashboard (3–6 clear, concise words naming what is being worked on). Leave `title` out to read the current title; pass `title` to set or update it.',
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
 ];
+
+// Plugins' tools for this thread ($IMPERFECT_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
+try { TOOLS.push(...toolsFor({ id, meta: readMeta(id), save() {} }).filter(t => !TOOLS.some(c => c.name === t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema: inputSchema ?? { type: 'object', properties: {} } }))); } catch {}
 
 // The browser goes to the server, which hands it to the person's window.
 async function browser(args) {

@@ -24,7 +24,8 @@ the core's style; override `:root` variables such as `--ground`, `--ink`, `--acc
 their additions to this prompt in `prompt.md`, and the interface itself in `page/`: a file at `{memory}/page/<path>` is served
 instead of the core's `page/<path>` (copy the core file there and edit the copy), and a file only they have is served too.
 Prefer the smallest: the theme, or a small file of their own, before a copy of a whole core file. Their `page/` is served
-before pairing, like the core's: nothing private in it.
+before pairing, like the core's: nothing private in it. What the page alone cannot do (a route of the server, a tool for
+agents, words for certain threads) is a plugin in `{memory}/plugins/<name>/`: `{plugins}` says how.
 
 Friction is a signal. When they hit it, or you hit it while working in this system, say so in your reply on a line
 starting "Friction:" with the change that would remove it.

@@ -73,12 +73,14 @@ keep_page_edits() {
     say "Your change to $f was in the code folder; it is now $to, where updates leave it alone."
   done
 }
-# A core page file this update changed while they have their own version: noted, for their agent to merge (harness/instructions.mjs).
+# A core page file this update changed while they have their own version (theirs, or a plugin's): noted, for their agent to merge (harness/instructions.mjs).
 note_page_updates() {
   [ "$1" = "$2" ] || git -C "$dir" -c core.quotePath=false diff --name-only "$1" "$2" -- page | while IFS= read -r f; do
-    [ -f "$data/$f" ] || continue
-    printf '%s %s %s\n' "$1" "$2" "$f" >> "$data/page-updates"
-    say "This update changed $f, and you have your own version: yours still runs; the next thread's agent is asked to merge the update into it."
+    for own in "$data/$f" "$data"/plugins/*/"$f"; do
+      [ -f "$own" ] || continue
+      printf '%s %s %s\n' "$1" "$2" "${own#"$data"/}" >> "$data/page-updates"
+      say "This update changed $f, and you have your own version (${own#"$data"/}): yours still runs; the next thread's agent is asked to merge the update into it."
+    done
   done
 }
 if [ -d "$dir/.git" ]; then

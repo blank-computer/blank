@@ -32,6 +32,7 @@ function setup() {
 test('an update leaves their own page alone, notes the core files it changed under them, and moves edits out of the code folder', () => {
   const { dir, data, git, publish, install, first } = setup();
   put(join(data, 'page', 'app.js'), 'their app\n');        // their own version of a core file the update changes
+  put(join(data, 'plugins', 'mine', 'page', 'app.js'), 'a plugin\'s app\n'); // a plugin of theirs has its own too
   put(join(data, 'page', 'voice.js'), 'their voice\n');    // ... and of one it does not
   put(join(dir, 'page', 'style.css'), 'edited in the code folder\n'); // a stray edit, of a file the update changes
   put(join(dir, 'page', 'mine.js'), 'a file of their own, left in the code folder\n');
@@ -49,13 +50,13 @@ test('an update leaves their own page alone, notes the core files it changed und
   assert.equal(read(join(data, 'page', 'mine.js')), 'a file of their own, left in the code folder\n');
   assert.ok(!existsSync(join(dir, 'page', 'mine.js')));
   // Noted: the two core files that changed under a version of theirs, with the commits either side. Not voice.js.
-  assert.deepEqual(read(join(data, 'page-updates')).trim().split('\n').sort(), [`${first} ${second} page/app.js`, `${first} ${second} page/style.css`]);
+  assert.deepEqual(read(join(data, 'page-updates')).trim().split('\n').sort(), [`${first} ${second} page/app.js`, `${first} ${second} page/style.css`, `${first} ${second} plugins/mine/page/app.js`]);
   assert.match(run.stdout, /page\/app\.js, and you have your own version/);
   assert.match(git(dir, 'diff', first, second, '--', 'page/app.js'), /\+core app 2/); // the diff their agent is pointed at
 
   // Again with nothing new: nothing more is noted.
   assert.equal(install().status, 0);
-  assert.equal(read(join(data, 'page-updates')).trim().split('\n').length, 2);
+  assert.equal(read(join(data, 'page-updates')).trim().split('\n').length, 3);
 });
 
 test('an edit in the code folder never replaces a version they already have: both are kept', () => {

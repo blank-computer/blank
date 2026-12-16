@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
       }
     }
     w.webChromeClient = object : WebChromeClient() {
-      override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread { micAsked(request) }
+      override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread { mediaAsked(request) }
       override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams) = chooseFiles(cb, params)
     }
     w.setDownloadListener { url, agent, disposition, mime, _ -> download(url, agent, disposition, mime) }
@@ -288,21 +288,38 @@ class MainActivity : AppCompatActivity() {
 
   // ---- the mic: Android asked the first time the page asks ----
 
-  private var micRequest: PermissionRequest? = null
-  private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    val r = micRequest ?: return@registerForActivityResult
-    micRequest = null
-    if (granted) r.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else r.deny()
+  private var mediaRequest: PermissionRequest? = null
+  private val askMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val r = mediaRequest ?: return@registerForActivityResult
+    mediaRequest = null
+    val allow = mutableListOf<String>()
+    if (r.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+      allow += PermissionRequest.RESOURCE_AUDIO_CAPTURE
+    if (r.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+      allow += PermissionRequest.RESOURCE_VIDEO_CAPTURE
+    if (allow.isNotEmpty()) r.grant(allow.toTypedArray()) else r.deny()
   }
 
-  private fun micAsked(request: PermissionRequest) {
-    if (!request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) { request.deny(); return }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-      request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)); return
+  internal fun mediaAsked(request: PermissionRequest) {
+    val need = mutableListOf<String>()
+    val want = mutableListOf<String>()
+    if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+      want += PermissionRequest.RESOURCE_AUDIO_CAPTURE
+      if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        need += Manifest.permission.RECORD_AUDIO
     }
-    micRequest?.deny()
-    micRequest = request
-    askMic.launch(Manifest.permission.RECORD_AUDIO)
+    if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+      want += PermissionRequest.RESOURCE_VIDEO_CAPTURE
+      if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+        need += Manifest.permission.CAMERA
+    }
+    if (want.isEmpty()) { request.deny(); return }
+    if (need.isEmpty()) { request.grant(want.toTypedArray()); return }
+    mediaRequest?.deny()
+    mediaRequest = request
+    askMedia.launch(need.toTypedArray())
   }
 
   private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}

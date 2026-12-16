@@ -3,9 +3,12 @@
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <!-- The page's mic (getUserMedia); asked the first time the page asks. -->
+  <!-- The page and panel's mic and camera (getUserMedia); asked the first time a page asks. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
   <!-- The service that turns what needs him into notifications (Watch.kt). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -14,8 +17,7 @@
   <!-- Its own update, from the paired server (Update.kt); Android asks the person every time. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-  <!-- The chooser offers the camera; no CAMERA permission on purpose: the phone's
-       own camera app needs none, and declaring one would make it required. -->
+  <!-- The file chooser also offers the phone's own camera app. -->
   <queries>
     <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
     <intent><action android:name="android.media.action.VIDEO_CAPTURE" /></intent>

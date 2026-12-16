@@ -207,6 +207,8 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     }
     v.webChromeClient = object : WebChromeClient() {
       override fun onReceivedTitle(view: WebView, title: String?) = tell(view)
+      override fun onPermissionRequest(request: android.webkit.PermissionRequest) =
+        activity.runOnUiThread { activity.mediaAsked(request) }
       override fun onShowFileChooser(w: WebView, cb: android.webkit.ValueCallback<Array<android.net.Uri>>, p: FileChooserParams) =
         activity.chooseFiles(cb, p)
     }

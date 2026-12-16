@@ -14,7 +14,7 @@ app owns only what a page cannot do on a phone:
   view from its foot (and with it the floating panel's), so the input bar and a focused field stay above it on every
   WebView version; with the keyboard open the navigation bar is the keyboard's own and takes its colour; a crashed renderer is rebuilt; back
   in front, a page that does not answer within four seconds is reloaded. Back goes to the page's history first.
-- **The mic, uploads, downloads.** Android is asked for the mic the first time the page asks. The page's file input
+- **The mic, camera, uploads, downloads.** Android is asked for the mic and camera the first time the page or floating panel asks (so video calls work inside the app's browser). The page's file input
   opens Android's chooser with the camera (photo and film). Downloads go to Downloads through `DownloadManager`.
 - **The floating panel's web view**: `imperfectShell.view({url?, rect: {x, y, w, h} | null, radius})` in CSS pixels
   places one real WebView over the page, with its own lasting cookies; `imperfectShell.viewDo('back' | 'forward' |

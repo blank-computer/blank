@@ -16,6 +16,8 @@ A meta harness is a new type of operating system: the labs' agents are its progr
 curl -fsSL https://imperfect.computer/install.sh | sh
 ```
 
+Or hand it to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and it reads the instructions, runs the same installer and fits the system to you. It comes flat-packed: [what you need](#what-you-need) is listed up front, so neither of you meets a surprise later.
+
 Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [imperfect.computer](https://imperfect.computer) · [What is a meta harness?](https://imperfect.computer/meta-harness)
 
 ![imperfect on desk and phone](brand/preview.png)
@@ -47,11 +49,24 @@ There are many good tools for running coding agents; [awesome-agent-orchestrator
 - **Terminal multiplexers and worktree runners** (claude-squad, herdr and the like) are the better fit for many parallel agents on git branches with diff review. imperfect has no worktree manager or diff view; it is one conversation per thread.
 - **Editor integrations** (Zed via ACP, GitHub Agent HQ) put agents inside an editor or a forge. imperfect sits outside any editor, on your whole computer.
 
-What imperfect does not do yet: no iPhone app (Safari works), no Cursor or OpenCode harness, no team or multi-user mode (it is built for one person), no hosted version.
+What imperfect does not do yet: no native iPhone app (Safari works, with a home-screen icon), no Cursor or OpenCode harness, no team or multi-user mode (it is built for one person), no hosted version.
+
+## What you need
+
+The whole flat-pack, before you start. Only the first line is required. The rest is for the parts you want.
+
+- **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64). On WSL, starting at login needs systemd turned on. This computer runs imperfect, and it has to stay awake while you use it from your phone. The phone runs nothing itself.
+- **An agent subscription of your own:** Claude Code, Codex or Antigravity. At least one, signed in by you.
+- **Phone access (Android and iPhone):** a free [Tailscale](https://tailscale.com) account, with Tailscale installed on both the computer and the phone, plus HTTPS from the computer: `tailscale serve --bg http://127.0.0.1:5070`.
+- **Android:** download the prebuilt APK from [GitHub Releases](https://github.com/imperfect-computer/imperfect/releases/latest), or have your agent build `shell/android` with your own name and icon.
+- **iPhone:** works today in Safari through your Tailscale link. Tap Share, then **Add to Home Screen**, for an app icon. There are no background push notifications yet. If you want your agent to build a native iOS app from [shell/ios/README.md](shell/ios/README.md), you need a **Mac with Xcode** and a **paid Apple Developer account (US$99 a year)**: that is what background push notifications (APNs) and builds that do not expire every 7 days require.
+- **Optional extras:** offline speech-to-text (`ffmpeg` and a model download of about 480 MB) and the Electron desk app (`shell/desk`, needs `npm install`).
 
 ## Install
 
-Runs on **macOS** and **Linux** (x64 or arm64). On **Windows** it runs inside WSL 2. imperfect starts itself at login only when WSL has systemd turned on. Your phone connects to that computer. It does not run imperfect itself.
+Two ways, same installer.
+
+### Run it yourself
 
 ```sh
 curl -fsSL https://imperfect.computer/install.sh | sh
@@ -67,7 +82,9 @@ If you already use Claude Code, Codex or Antigravity, paste this into it:
 
 ```text
 Set up imperfect for me from https://github.com/imperfect-computer/imperfect.
-Read README.md and install.sh first, tell me in a few lines what install.sh will change on this computer, then run it.
+Read README.md and install.sh first. Tell me in a few lines what install.sh will change on this computer, and go
+through "What you need" with me: say what I already have here and what each part I am missing would take (an
+account, a cost, a download), before anything is installed. Then run install.sh.
 Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me make or choose
 its icon (README: "Make it yours"). Finish with the local link it prints and which optional steps in
 "Getting started" are worth doing here.
@@ -109,7 +126,7 @@ Sharing is the folder: put it in a git repository and anyone can `node ~/imperfe
 ## Getting started
 
 1. **Open imperfect** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/imperfect/shell/desk && npm install && npm start`).
-2. **Sign in to at least one agent** on the opening screen—Claude Code, Codex or Antigravity—using your own subscription.
+2. **Sign in to at least one agent** on the opening screen (Claude Code, Codex or Antigravity), using your own subscription.
 3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.imperfect/models/`), the desk app, phone pairing, or additional harnesses.
 
 ### Switch agents in a thread
@@ -124,7 +141,7 @@ Between turns, open **⋯ → Switch agent** in a thread and pick another harnes
 
 ### Use it from your phone
 
-Install [Tailscale](https://tailscale.com) on your computer and phone, then expose your local server privately over HTTPS:
+Android and iPhone both reach your computer the same way. Install [Tailscale](https://tailscale.com) (a free account is enough) on your computer and your phone, then expose your local server privately over HTTPS:
 
 ```sh
 tailscale serve --bg http://127.0.0.1:5070
@@ -132,18 +149,18 @@ tailscale serve --bg http://127.0.0.1:5070
 
 Open **Settings → Pair your phone** to grab your private pairing link:
 
-- **Android:** download [`imperfect-android.apk`](https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk), install it, and paste your pairing link.
-- **iPhone:** open your pairing link in Safari (a native iOS app is planned—see [shell/ios/README.md](shell/ios/README.md) if you want to help build it).
+- **Android:** download [`imperfect-android.apk`](https://github.com/imperfect-computer/imperfect/releases/latest/download/imperfect-android.apk), install it, and paste your pairing link. Or have your agent build `shell/android` with your own name and icon.
+- **iPhone:** open your pairing link in Safari, then tap Share and **Add to Home Screen** for an app icon. No background push notifications yet. A native app is a plan your agent can build from [shell/ios/README.md](shell/ios/README.md): it needs a Mac with Xcode and a paid Apple Developer account (US$99 a year) for background notifications and builds that do not expire every 7 days.
 
 ## Ground-truth memory
 
-Hand-crafted memory systems—custom extraction pipelines, lossy summaries, proprietary schemas—bake in today's limits and quietly drift from what you actually said as models improve.
+Hand-crafted memory systems (custom extraction pipelines, lossy summaries, proprietary schemas) bake in today's limits and quietly drift from what you actually said as models improve.
 
 imperfect keeps **ground truth**, verbatim, in `~/.imperfect/v2`:
 
-- `threads/` — every thread's log, uploads, and kept `shown/` artifacts (copied in so they stay durable even if a working folder moves). Ephemeral tool-call exhaust is left out.
-- `record/` — optional imported conversation history.
-- `apps.json` and `prompt.md` — your Apps drawer entries and standing instructions appended to every agent.
+- `threads/`: every thread's log, uploads, and kept `shown/` artifacts (copied in so they stay durable even if a working folder moves). Ephemeral tool-call exhaust is left out.
+- `record/`: optional imported conversation history.
+- `apps.json` and `prompt.md`: your Apps drawer entries and standing instructions appended to every agent.
 
 Every agent queries the record directly with `search.mjs`:
 

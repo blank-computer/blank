@@ -32,10 +32,10 @@ function query({ prompt }) {
         yield frame({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Invalid API key · Please run /login'], usage: {} });
         continue;
       }
-      // "slow N": N steps a second apart, for a turn that is still going when something else happens (a release).
+      // "slow N [Tool]": N steps a second apart (of Bash, or the tool named), for a turn that is still going when something else happens (a release).
       if (said.startsWith('slow')) {
         for (let i = 0; i < (Number(said.split(' ')[1]) || 30); i++) {
-          yield frame({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `s${i}`, name: 'Bash', input: { command: 'sleep 1', description: `Step ${i}` } }] } });
+          yield frame({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `s${i}`, name: said.split(' ')[2] || 'Bash', input: { command: 'sleep 1', description: `Step ${i}` } }] } });
           await new Promise(r => setTimeout(r, 1000));
           yield frame({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `s${i}`, content: 'ok' }] } });
         }

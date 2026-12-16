@@ -85,8 +85,8 @@ Set up imperfect for me from https://github.com/imperfect-computer/imperfect.
 Read README.md and install.sh first. Tell me in a few lines what install.sh will change on this computer, and go
 through "What you need" with me: say what I already have here and what each part I am missing would take (an
 account, a cost, a download), before anything is installed. Then run install.sh.
-Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me make or choose
-its icon (README: "Make it yours"). Finish with the local link it prints and which optional steps in
+Do not handle my passwords or sign in for me. Then ask me what I want to call my system and help me design or choose
+its icon and colours/theme (README: "Make it yours"). Finish with the local link it prints and which optional steps in
 "Getting started" are worth doing here.
 ```
 

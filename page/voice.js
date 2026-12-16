@@ -23,8 +23,17 @@ export async function startRecording(deliver, button) {
   const rec = current = { deliver, button, cancelled: false, levels: [], peak: 0, n: 0 };
   opening(button, true);
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) {
+  // Prefer natural mono voice. Let the browser use its defaults where it can't honor a preference.
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: { ideal: false },
+        noiseSuppression: { ideal: false },
+        autoGainControl: { ideal: false },
+        channelCount: { ideal: 1 },
+      },
+    });
+  } catch (e) {
     if (current === rec) { opening(button, false); current = null; }
     if (rec.cancelled) return;
     throw new Error(e?.name === 'NotAllowedError' ? 'The microphone is not allowed for this page.' : `No microphone: ${e.message}`);

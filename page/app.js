@@ -201,31 +201,66 @@ function row(t, line, end, extra) {
   el.onkeydown = e => { if (e.key === 'Enter') openThread(t.id); };
   return el;
 }
-// An idle row swiped (or, on the desk, dragged with the mouse) left to right, past a third of its width, is put
-// away; short of that it springs back.
+// An idle row swiped (or dragged on desktop) left or right glides out, collapses its space, and is put away;
+// a quick flick counts too, and anything short springs back.
+const archiving = new Set();
 function swipeAway(el, t) {
-  let x0 = null, y0 = 0, dx = 0, sideways = false;
-  const start = (x, y) => { x0 = x; y0 = y; dx = 0; sideways = false; el.style.transition = 'none'; };
+  let x0 = null, y0 = 0, t0 = 0, lastX = 0, lastT = 0, vx = 0, dx = 0, dir = 0, sideways = false;
+  const reset = () => {
+    x0 = null;
+    el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease-out';
+    el.style.transform = ''; el.style.opacity = '';
+  };
+  const start = (x, y) => {
+    if (archiving.has(t.id)) return;
+    x0 = lastX = x; y0 = y; t0 = lastT = performance.now(); vx = 0; dx = 0; dir = 0; sideways = false;
+    el.style.transition = 'none';
+  };
   const move = (x, y, e) => {
     if (x0 == null) return;
     const mx = x - x0, my = y - y0;
-    if (!sideways && Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; } // a scroll, not a swipe
-    if (mx > 10) sideways = true;
-    if (!sideways) return;
+    if (!sideways) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; } // vertical scroll
+      if (Math.abs(mx) > 10) { sideways = true; dir = mx > 0 ? 1 : -1; }
+      else return;
+    }
     e.preventDefault();
-    dx = Math.max(0, mx); el.style.transform = `translateX(${dx}px)`; el.style.opacity = String(1 - Math.min(0.6, dx / el.offsetWidth));
+    const now = performance.now(), dt = now - lastT;
+    if (dt > 0) vx = 0.6 * vx + 0.4 * ((x - lastX) / dt);
+    lastX = x; lastT = now;
+    dx = mx - dir * 10;
+    const w = el.offsetWidth || 320;
+    el.style.transform = `translate3d(${dx}px, 0, 0)`;
+    el.style.opacity = String(Math.max(0.15, 1 - Math.abs(dx) / (w * 0.9)));
   };
   const end = () => {
     if (x0 == null) return; x0 = null;
-    el.style.transition = 'transform 0.18s ease-out, opacity 0.18s ease-out';
-    if (sideways && dx > el.offsetWidth / 3) {
-      el.style.transform = 'translateX(100%)'; el.style.opacity = '0';
-      setTimeout(() => send({ op: 'set', thread: t.id, archived: true }) || flash('Offline: put it away once it is back.'), 180);
-    } else { el.style.transform = ''; el.style.opacity = ''; }
+    const w = el.offsetWidth || 320, sign = dx >= 0 ? 1 : -1;
+    const flung = Math.abs(vx) > 0.38 && Math.sign(vx) === sign && Math.abs(dx) > 28;
+    if (sideways && (Math.abs(dx) > w * 0.32 || flung)) {
+      archiving.add(t.id);
+      const h0 = el.offsetHeight;
+      el.style.height = `${h0}px`; el.style.minHeight = '0'; el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
+      el.style.transition = 'transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.16s ease-out';
+      el.style.transform = `translate3d(${sign * (w + 24)}px, 0, 0)`; el.style.opacity = '0';
+      if (!send({ op: 'set', thread: t.id, archived: true })) {
+        archiving.delete(t.id);
+        el.style.height = ''; el.style.minHeight = ''; el.style.overflow = ''; el.style.pointerEvents = '';
+        flash('Offline: put it away once it is back.');
+        reset();
+        return;
+      }
+      setTimeout(() => {
+        el.style.transition = 'height 0.16s cubic-bezier(0.2, 0, 0, 1), padding 0.16s cubic-bezier(0.2, 0, 0, 1), margin 0.16s cubic-bezier(0.2, 0, 0, 1)';
+        el.style.height = '0px'; el.style.paddingTop = '0px'; el.style.paddingBottom = '0px'; el.style.marginTop = '0px'; el.style.marginBottom = '0px';
+      }, 110);
+      setTimeout(() => { archiving.delete(t.id); drawDash(); }, 280);
+    } else reset();
   };
   el.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
   el.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
   el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', reset);
   el.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     start(e.clientX, e.clientY);
@@ -259,11 +294,13 @@ function drawDash() {
   };
   // Only active sessions are on the dashboard (his word): one that needs him, has a reply he has not seen, or was
   // used in the last day. The rest, put away or just old, wait behind one quiet line.
-  const active = t => !t.archived && (t.asked.length || t.blocked || t.interrupted
+  const active = t => !t.archived && !archiving.has(t.id) && (t.asked.length || t.blocked || t.interrupted
     || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - (t.last?.t ?? t.created) < 864e5);
-  const shelf = rest.filter(active), away = rest.filter(t => !active(t));
-  $('threads').replaceChildren(...shelf.map(quietRow));
-  $('away').replaceChildren(...(state.showAway ? away.map(quietRow) : []));
+  const shelf = rest.filter(active), away = rest.filter(t => !active(t) && !archiving.has(t.id));
+  if (!archiving.size) {
+    $('threads').replaceChildren(...shelf.map(quietRow));
+    $('away').replaceChildren(...(state.showAway ? away.map(quietRow) : []));
+  }
   $('show-away').hidden = !away.length;
   $('show-away').textContent = state.showAway ? 'Hide earlier' : `Earlier · ${away.length}`;
   drawWaiting();

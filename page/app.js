@@ -21,7 +21,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], voice: null, online: false, view: null, showAway: false, stuck: true, gaps: 0, dashTop: 0 };
+const state = { threads: [], voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0 };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -136,7 +136,7 @@ function gotThread(updated) {
 function gotThreads(threads, full = false) {
   state.threads = threads;
   if (full && !seenReady) {
-    // A fresh device starts clean: threads quiet for over a day stay in Earlier instead of lighting up as unread.
+    // A fresh device starts clean: threads quiet for over a day stay off the dashboard instead of lighting up as unread.
     seenReady = true;
     const cutoff = Date.now() - 864e5;
     for (const t of threads) if ((t.last?.t ?? t.created ?? 0) <= cutoff) seen[t.id] = newestSeq(t);
@@ -295,27 +295,23 @@ function drawDash() {
     if (!t.archived && !t.busy) swipeAway(el, t);
     return el;
   };
-  // Only active sessions are on the dashboard (his word): one that needs him, has a reply he has not seen, or was
-  // used in the last day. The rest, put away or just old, wait behind one quiet line.
+  // Only active sessions are on the dashboard: one that needs him, has a reply he has not seen, or was used or
+  // restored in the last day. Everything older or put away stays in ground-truth memory for any agent to search or restore.
   const active = t => !t.archived && !archiving.has(t.id) && (t.asked.length || t.blocked || t.interrupted
-    || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - (t.last?.t ?? t.created) < 864e5);
-  const shelf = rest.filter(active), away = rest.filter(t => !active(t) && !archiving.has(t.id));
+    || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - Math.max(t.last?.t ?? t.created, t.restored ?? 0) < 864e5);
+  const shelf = rest.filter(active);
   if (!archiving.size) {
     const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length];
-    const shelfSig = JSON.stringify([state.showAway, shelf.map(keyOf), state.showAway ? away.map(keyOf) : away.length]);
+    const shelfSig = JSON.stringify(shelf.map(keyOf));
     if (shelfSig !== lastShelfSig) {
       lastShelfSig = shelfSig;
       $('threads').replaceChildren(...shelf.map(quietRow));
-      $('away').replaceChildren(...(state.showAway ? away.map(quietRow) : []));
     }
   } else lastShelfSig = '';
-  $('show-away').hidden = !away.length;
-  $('show-away').textContent = state.showAway ? 'Hide earlier' : `Earlier · ${away.length}`;
   drawWaiting();
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
 }
-$('show-away').onclick = () => { state.showAway = !state.showAway; drawDash(); };
 
 function drawWaiting() {
   // His open questions, and threads stopped until he acts (blocked, interrupted).

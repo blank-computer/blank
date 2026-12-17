@@ -147,7 +147,7 @@ a { color: var(--accent-mark); }
 .count, .asked { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--accent-ink); font: 500 12px var(--ui); }
 :is(#waiting, #offered) .ask { margin: 0 0 8px; }
 #invite { margin: 4px 12px 12px; color: var(--muted); }
-#threads, #away { overflow-x: clip; }
+#threads { overflow-x: clip; }
 .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border-radius: var(--c); cursor: pointer; touch-action: pan-y; will-change: transform; }
 .row:hover { background: var(--fill); }
 .row-main { display: grid; min-width: 0; justify-self: stretch; }
@@ -166,7 +166,6 @@ a { color: var(--accent-mark); }
 .needs { color: var(--accent-mark); font-weight: 500; }
 .dot { width: 8px; height: 8px; margin: 0 4px; border-radius: var(--r-round); background: var(--accent-mark); }
 .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--accent-mark); font-size: 14px; text-decoration: none; }
-#show-away { margin-left: 4px; color: var(--muted); }
 .mark { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; }
 .mark svg { width: 18px; height: 18px; display: block; }
 

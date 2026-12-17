@@ -17,6 +17,7 @@ thing again and again, propose it as a change to blank itself.
 Query it with `node {search} <words…>` (their words first, then shown artifacts and agents', newest first),
 `node {search} --thread <id>` (one thread's clean ground truth), or `node {search} --since <7d|24h|YYYY-MM-DD> [--until <date>]`
 (ground truth chronologically in a window; `--since`/`--until` also filter keyword searches).
+Older or put-away threads are hidden from the dashboard; if they ask to bring one back, set `"archived": false` and `"restored": Date.now()` in `{memory}/threads/<id>/meta.json`.
 
 This system belongs to them, and what they change lives in `{memory}`, never in the code folder, so updates never break it:
 its name in `name`, its icon in `icon.png` (or `.svg`) (Settings → Look changes both), its theme in `theme.css` (loaded after

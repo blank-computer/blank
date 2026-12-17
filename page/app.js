@@ -1171,24 +1171,6 @@ $('more').onclick = () => {
     line.append(h('span', 'what', 'Context'), h('span', 'since', `${fmtTokens(t.context.used)}${t.context.size ? ` / ${fmtTokens(t.context.size)}` : ''}${pct}`));
     threadStats.push(line);
   }
-  if (t.context?.compact || t.context?.used || t.compacted?.count) {
-    const line = h('p', 'line');
-    let text;
-    if (t.context?.compact) {
-      const win = t.context.size ? ` / ${fmtTokens(t.context.size)}` : '';
-      const left = t.context.used != null
-        ? (t.context.used >= t.context.compact ? ' · due' : ` · ${fmtTokens(t.context.compact - t.context.used)} left`)
-        : '';
-      const times = t.compacted?.count ? ` · ${t.compacted.count}×` : '';
-      text = `${fmtTokens(t.context.compact)}${win}${left}${times}`;
-    } else if (t.compacted?.count) {
-      text = `${t.compacted.before ? `~${fmtTokens(t.compacted.before)} ` : ''}auto (${t.compacted.count}×)`;
-    } else {
-      text = 'auto (not reported)';
-    }
-    line.append(h('span', 'what', 'Compacts at'), h('span', 'since', text));
-    threadStats.push(line);
-  }
   if (t.tokens) {
     const total = (t.tokens.in ?? 0) + (t.tokens.cache ?? 0) + (t.tokens.out ?? 0);
     const est = apiCostOf(t.harness, t.tokens);

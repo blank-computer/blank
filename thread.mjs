@@ -146,13 +146,8 @@ function summarize(e) {
     const plan = e.plan ?? meta.limits?.plan;
     meta.limits = { t: e.t, windows: e.limits, ...(plan ? { plan } : {}) };
   }
-  else if (e.type === 'compaction') meta.compacted = { count: (meta.compacted?.count ?? 0) + 1, at: e.t, before: e.before ?? meta.context?.used ?? null };
   else if (e.type === 'usage' && (e.tokens || e.cost != null || e.context)) {
-    if (e.context) {
-      const next = { ...meta.context };
-      for (const [k, v] of Object.entries(e.context)) if (v != null) next[k] = v;
-      meta.context = next;
-    }
+    if (e.context) meta.context = e.context;
     if (e.tokens || e.cost != null) {
       const prev = meta.tokens ?? { in: 0, cache: 0, out: 0, cost: 0, turns: 0 };
       meta.tokens = {

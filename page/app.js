@@ -24,6 +24,7 @@ const auth = { authorization: `Bearer ${secret}` };
 const state = { threads: [], voice: null, online: false, view: null, showAway: false, stuck: true, gaps: 0, dashTop: 0 };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
+let seenReady = localStorage.getItem('seen') !== null;
 // What he sent that the log has not yet said; kept across reloads. Its bytes not yet on the PC (a recording, a file)
 // wait in this device's IndexedDB until the log confirms the message, so closing the app, a reload or a crash
 // mid-upload loses nothing; the next start sends them again.
@@ -114,7 +115,7 @@ function receive(msg) {
     if (msg.identity) ownIdentity(msg.identity);
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
-  else if (msg.op === 'threads') gotThreads(msg.threads);
+  else if (msg.op === 'threads') gotThreads(msg.threads, true);
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
@@ -132,8 +133,15 @@ function gotThread(updated) {
   if (idx >= 0) state.threads[idx] = updated; else state.threads.unshift(updated);
   gotThreads(state.threads);
 }
-function gotThreads(threads) {
+function gotThreads(threads, full = false) {
   state.threads = threads;
+  if (full && !seenReady) {
+    // A fresh device starts clean: threads quiet for over a day stay in Earlier instead of lighting up as unread.
+    seenReady = true;
+    const cutoff = Date.now() - 864e5;
+    for (const t of threads) if ((t.last?.t ?? t.created ?? 0) <= cutoff) seen[t.id] = newestSeq(t);
+    store.set('seen', seen);
+  }
   markSeen();
   if (home()) drawDash();
   drawWorking(); drawBar(); drawUsage();

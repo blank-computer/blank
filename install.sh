@@ -116,6 +116,7 @@ if [ $os = mac ]; then
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$path</string><key>BLANK_PORT</key><string>$port</string><key>BLANK_HOME</key><string>$data</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>AbandonProcessGroup</key><true/>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/blank.log</string>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/blank.log</string>
 </dict></plist>
@@ -136,6 +137,7 @@ Environment=PATH=$path
 Environment=BLANK_PORT=$port
 Environment=BLANK_HOME=$data
 ExecStart=$node $dir/server.mjs
+KillMode=process
 Restart=always
 RestartSec=3
 

@@ -186,34 +186,46 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
     server?.refuse(rpc, `blank does not answer ${method}`);
   }
 
-  // One prompt after another: a later one waits its turn (neither harness takes one mid-turn).
+  function finish(r, error) {
+    sending--;
+    for (const e of said(ctx)) emit(e);
+    const used = r?._meta?.totalTokens;
+    const m = r?._meta;
+    const tokens = m && (m.inputTokens || m.outputTokens || m.totalTokens)
+      ? { in: Math.max(0, (m.inputTokens ?? m.totalTokens ?? 0) - (m.cachedTokens ?? 0)), cache: m.cachedTokens ?? 0, out: m.outputTokens ?? 0 } : null;
+    if (used || tokens) emit({ type: 'usage', ...(used ? { context: { used, size: models.find(x => x.modelId === r._meta.modelId)?._meta?.totalContextTokens ?? null } } : {}), ...(tokens ? { tokens } : {}) });
+    // A newer prompt took over: the harness ends the earlier RPC with end_turn while keeping the
+    // turn (and any background tasks) alive, so wait until the last in-flight prompt settles.
+    if (sending > 0) {
+      if (error && server) emit({ type: 'notice', level: 'error', text: error });
+      return;
+    }
+    if (error) emit({ type: 'notice', level: 'error', text: error });
+    else if (!['end_turn', 'cancelled'].includes(r?.stopReason)) emit({ type: 'notice', level: 'warn', text: `${h.name} stopped: ${r?.stopReason}` });
+    emit(error ? { type: 'turn.ended', reason: 'error', error } : { type: 'turn.ended', reason: r?.stopReason === 'cancelled' ? 'interrupted' : 'done' });
+    h.afterTurn?.(ctx, emit);
+  }
+
+  // Setup and settings stay ordered, but each prompt dispatches immediately without waiting for an
+  // earlier prompt's response (which stays open while background tasks or timers are running).
   function send(blocks) {
-    return async () => {
-      let r, error;
+    chain = chain.then(async () => {
+      let req;
       try {
         const current = await thread();
         await h.settle(current, sessionId, { model, effort, mode, cwd, mcp }, set, emit);
-        r = await current.request('session/prompt', { sessionId, prompt: blocks.map(toAcp) });
-      } catch (e) { error = e.message; }
-      for (const e of said(ctx)) emit(e);
-      const used = r?._meta?.totalTokens;
-      const m = r?._meta;
-      const tokens = m && (m.inputTokens || m.outputTokens || m.totalTokens)
-        ? { in: Math.max(0, (m.inputTokens ?? m.totalTokens ?? 0) - (m.cachedTokens ?? 0)), cache: m.cachedTokens ?? 0, out: m.outputTokens ?? 0 } : null;
-      if (used || tokens) emit({ type: 'usage', ...(used ? { context: { used, size: models.find(x => x.modelId === r._meta.modelId)?._meta?.totalContextTokens ?? null } } : {}), ...(tokens ? { tokens } : {}) });
-      if (error) emit({ type: 'notice', level: 'error', text: error });
-      else if (!['end_turn', 'cancelled'].includes(r?.stopReason)) emit({ type: 'notice', level: 'warn', text: `${h.name} stopped: ${r?.stopReason}` });
-      emit(error ? { type: 'turn.ended', reason: 'error', error } : { type: 'turn.ended', reason: r?.stopReason === 'cancelled' ? 'interrupted' : 'done' });
-      h.afterTurn?.(ctx, emit);
-    };
+        req = current.request('session/prompt', { sessionId, prompt: blocks.map(toAcp) });
+      } catch (e) { finish(null, e.message); return; }
+      req.then(r => finish(r, null), e => finish(null, e.message));
+    });
   }
 
   return {
     prompt(blocks) {
-      const queued = sending > 0;
+      if (sending > 0) for (const e of said(ctx)) emit(e);
       sending++;
-      chain = chain.then(send(blocks)).finally(() => { sending--; });
-      return { queued };
+      send(blocks);
+      return { queued: false };
     },
     interrupt() {
       if (!server || !sessionId || !sending) return;

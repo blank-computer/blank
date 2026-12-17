@@ -218,3 +218,47 @@ test('antigravity: refreshes usage meters mid-turn during long runs', async () =
     if (prev === undefined) delete process.env.BLANK_USAGE_POLL_MS; else process.env.BLANK_USAGE_POLL_MS = prev;
   }
 });
+
+test('antigravity: a prompt sent while an earlier turn stays open for a background task dispatches immediately without a premature turn.ended', async () => {
+  const prompts = [];
+  let onMessage;
+  const session = open({
+    cwd: '/tmp',
+    emit: e => events.push(e),
+    server: o => {
+      onMessage = o.onMessage;
+      return {
+        request(method, params) {
+          if (method === 'initialize') return Promise.resolve({});
+          if (method === 'session/new') return Promise.resolve({ sessionId: 's-bg' });
+          if (method === 'session/prompt') {
+            return new Promise(resolve => {
+              // Mirrors `agy acp`: a concurrent prompt hands off the earlier open RPC with end_turn.
+              if (prompts.length) prompts.at(-1).resolve({ stopReason: 'end_turn' });
+              prompts.push({ text: params.prompt[0].text, resolve });
+            });
+          }
+          return Promise.resolve({});
+        },
+        notify() {}, respond() {}, refuse() {}, close() {},
+      };
+    },
+  });
+  const events = [];
+  assert.deepEqual(session.prompt(text('start background job')), { queued: false });
+  while (prompts.length < 1) await tick();
+  onMessage({ method: 'session/update', params: { sessionId: 's-bg', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Started job.' } } } });
+  // First prompt stays open while the background job runs; a second prompt must dispatch right away.
+  assert.deepEqual(session.prompt(text('answer something else')), { queued: false });
+  while (prompts.length < 2) await tick();
+  assert.deepEqual(prompts.map(p => p.text), ['start background job', 'answer something else']);
+  assert.equal(session.busy(), true);
+  assert.equal(events.filter(e => e.type === 'turn.ended').length, 0, 'handoff of P1 must not emit turn.ended while P2 is in flight');
+  onMessage({ method: 'session/update', params: { sessionId: 's-bg', update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Second answer.' } } } });
+  prompts[1].resolve({ stopReason: 'end_turn' });
+  await idle(session);
+  assert.deepEqual(events.filter(e => e.type === 'message').map(e => e.text), ['Started job.', 'Second answer.']);
+  assert.equal(events.filter(e => e.type === 'turn.ended').length, 1);
+  assert.equal(session.busy(), false);
+  await session.close();
+});

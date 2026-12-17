@@ -194,3 +194,37 @@ test('claude: emits ephemeral message.delta only for top-level text deltas', () 
   assert.deepEqual(claudeEvents({ type: 'stream_event', parent_tool_use_id: 'sub1', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'sub' } } }, {}), []);
   assert.deepEqual(claudeEvents({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'hmm' } } }, {}), []);
 });
+
+test('claude: accepts prompts while background tasks run and steers a background wakeup with priority next', async () => {
+  const sent = [], events = [];
+  let releaseWakeup;
+  const query = ({ prompt }) => Object.assign((async function* () {
+    const it = prompt[Symbol.asyncIterator]();
+    yield { type: 'system', subtype: 'init', session_id: 's-bg', tools: [] };
+    sent.push((await it.next()).value);
+    yield { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bg1' }] };
+    yield { type: 'result', subtype: 'success', usage: {}, session_id: 's-bg' };
+    yield { type: 'system', subtype: 'session_state_changed', state: 'idle' };
+    sent.push((await it.next()).value);
+    yield { type: 'result', subtype: 'success', usage: {}, session_id: 's-bg' };
+    yield { type: 'system', subtype: 'session_state_changed', state: 'idle' };
+    // Background task finishes and wakes Claude up without a user prompt (turn=false, state=running).
+    yield { type: 'system', subtype: 'task_notification', task_id: 'bg1', status: 'completed', summary: 'done' };
+    yield { type: 'system', subtype: 'session_state_changed', state: 'running' };
+    await new Promise(r => { releaseWakeup = r; });
+    sent.push((await it.next()).value);
+    yield { type: 'result', subtype: 'success', usage: {}, session_id: 's-bg' };
+    yield { type: 'system', subtype: 'session_state_changed', state: 'idle' };
+  })(), { accountInfo: async () => undefined, close() {} });
+  const session = open({ cwd: '/tmp', emit: e => events.push(e), query });
+  assert.deepEqual(session.prompt([{ type: 'text', text: 'start bg' }]), { queued: false });
+  for (let i = 0; i < 40 && events.filter(e => e.type === 'turn.ended').length < 1; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(session.busy(), true, 'background task keeps the session busy');
+  assert.deepEqual(session.prompt([{ type: 'text', text: 'during bg idle' }]), { queued: false });
+  for (let i = 0; i < 40 && !releaseWakeup; i++) await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(session.prompt([{ type: 'text', text: 'during bg wakeup' }]), { queued: false });
+  releaseWakeup();
+  for (let i = 0; i < 40 && events.filter(e => e.type === 'turn.ended').length < 3; i++) await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(sent.map(m => m.priority), [undefined, undefined, 'next']);
+  await session.close();
+});

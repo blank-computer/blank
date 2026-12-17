@@ -11,7 +11,7 @@ export const id = 'antigravity';
 export async function detect() {
   let version = null;
   try { version = /\d+\.\d+\.\d+/.exec(execFileSync('agy', ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }))?.[0] ?? null; } catch {}
-  return { installed: Boolean(version), version, can: { steer: false, images: true, subagents: false, limits: true } };
+  return { installed: Boolean(version), version, can: { steer: true, images: true, subagents: false, limits: true } };
 }
 
 // Signing in (Settings): Antigravity's own sign-in, started and shown; blank never reads a credential.

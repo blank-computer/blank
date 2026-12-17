@@ -177,7 +177,7 @@ function summarize(e) {
 const short = name => name.replace(/^mcp__\w+?__/, '');
 function track(e) {
   const d = meta.doing;
-  if (e.type === 'prompt') { if (d) return false; meta.doing = { text: 'thinking', since: e.t, agents: [], jobs: [] }; return true; }
+  if (e.type === 'prompt') { if (d) { if (d.text) return false; d.text = 'thinking'; return true; } meta.doing = { text: 'thinking', since: e.t, agents: [], jobs: [] }; return true; }
   if (!d) return false;
   if (e.type === 'tool.started' && !e.parent) { d.text = e.title && e.title !== e.name ? `${short(e.name)}: ${e.title}` : short(e.name); d.tool = e.id; }
   else if (e.type === 'tool.ended' && e.id === d.tool) { d.text = 'thinking'; d.tool = null; }

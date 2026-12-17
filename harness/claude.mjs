@@ -340,7 +340,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
   return {
     prompt(blocks) {
       // Mid-turn it is taken at Claude Code's next step, as typing into its terminal is (v1 :305).
-      pending.push({ type: 'user', message: { role: 'user', content: blocks.map(toClaude) }, parent_tool_use_id: null, session_id: sessionId ?? '', ...(turn ? { priority: 'next' } : {}) });
+      pending.push({ type: 'user', message: { role: 'user', content: blocks.map(toClaude) }, parent_tool_use_id: null, session_id: sessionId ?? '', ...(turn || state !== 'idle' ? { priority: 'next' } : {}) });
       turn = true;
       if (!q) start();
       nudge();

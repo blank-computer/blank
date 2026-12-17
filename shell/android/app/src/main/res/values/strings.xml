@@ -16,4 +16,13 @@
   <string name="blocked_limit">Reached its usage limit.</string>
   <string name="question">Asks: %1$s</string>
   <string name="thread">A thread</string>
+  <string name="gate_service_label">blank app lock</string>
+  <string name="gate_service_desc">Locks chosen apps while a blank gate is active and opens blank until you finish.</string>
+  <string name="gate_admin_desc">Prevents uninstalling blank while active.</string>
+  <string name="gate_admin_disable">App lock uninstall protection is active.</string>
+  <string name="gate_offline_title">Your computer cannot be reached.\nApp lock is active.</string>
+  <string name="gate_offline_tailscale">Open Tailscale</string>
+  <string name="gate_offline_wait">Complete offline (%1$d min)</string>
+  <string name="gate_offline_hint">Stay on this screen until the timer finishes to unlock without your computer.</string>
+  <string name="gate_offline_done">Unlocked for today.</string>
 </resources>

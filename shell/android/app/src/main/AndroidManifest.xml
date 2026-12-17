@@ -16,6 +16,10 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <!-- Its own update, from the paired server (Update.kt); Android asks the person every time. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Optional app gate (Gate.kt): instant app takeover, battery exemption, and app picker list. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
   <!-- The file chooser also offers the phone's own camera app. -->
   <queries>
@@ -69,6 +73,35 @@
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Optional app gate: active only when the person enables it in Accessibility settings. -->
+    <service
+        android:name=".Gate"
+        android:label="@string/gate_service_label"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/gate_service" />
+    </service>
+
+    <!-- Optional uninstall protection: active only when the person enables Device Admin. -->
+    <receiver
+        android:name=".GateAdmin"
+        android:label="@string/gate_service_label"
+        android:description="@string/gate_admin_desc"
+        android:permission="android.permission.BIND_DEVICE_ADMIN"
+        android:exported="true">
+      <meta-data
+          android:name="android.app.device_admin"
+          android:resource="@xml/gate_admin" />
+      <intent-filter>
+        <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
       </intent-filter>
     </receiver>
 

@@ -28,5 +28,5 @@ Prefer the smallest: the theme, or a small file of their own, before a copy of a
 before pairing, like the core's: nothing private in it. What the page alone cannot do (a route of the server, a tool for
 agents, words for certain threads) is a plugin in `{memory}/plugins/<name>/`: `{plugins}` says how.
 
-Friction is a signal. When they hit it, or you hit it while working in this system, say so in your reply on a line
-starting "Friction:" with the change that would remove it.
+Friction is a signal. For small, clear technical fixes inside this system, just fix them yourself without making them
+read a note about it; only add a "Friction:" line in your reply when a change is bigger or needs their call.

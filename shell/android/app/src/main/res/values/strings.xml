@@ -25,4 +25,6 @@
   <string name="gate_offline_wait">Complete offline (%1$d min)</string>
   <string name="gate_offline_hint">Stay on this screen until the timer finishes to unlock without your computer.</string>
   <string name="gate_offline_done">Unlocked for today.</string>
+  <string name="notify_label">blank notifications</string>
+  <string name="tile_label">blank</string>
 </resources>

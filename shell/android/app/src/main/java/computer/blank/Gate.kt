@@ -79,12 +79,30 @@ object GateState {
   fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", false)
   fun isStrict(ctx: Context): Boolean = prefs(ctx).getBoolean("strict", true)
   fun gatePath(ctx: Context): String = prefs(ctx).getString("path", "")?.takeIf { it.startsWith("/") } ?: ""
+  fun focusPath(ctx: Context): String = prefs(ctx).getString("focusPath", "")?.takeIf { it.startsWith("/") } ?: ""
+  fun focusUntil(ctx: Context): Long = prefs(ctx).getLong("focusUntil", 0L)
   fun offlineMinutes(ctx: Context): Int = prefs(ctx).getInt("offlineMinutes", 3).coerceIn(1, 30)
   fun unlockedDay(ctx: Context): String = prefs(ctx).getString("unlockedDay", "") ?: ""
 
-  fun isLockedNow(ctx: Context): Boolean {
-    if (!isEnabled(ctx)) return false
-    return unlockedDay(ctx) != ritualDay(ctx)
+  fun isMorningLocked(ctx: Context): Boolean = isEnabled(ctx) && unlockedDay(ctx) != ritualDay(ctx)
+  fun isFocusLocked(ctx: Context): Boolean = System.currentTimeMillis() < focusUntil(ctx)
+  fun isLockedNow(ctx: Context): Boolean = isMorningLocked(ctx) || isFocusLocked(ctx)
+
+  fun activeGatePath(ctx: Context): String = when {
+    isMorningLocked(ctx) -> gatePath(ctx)
+    isFocusLocked(ctx) -> focusPath(ctx).ifEmpty { OsState.homePath(ctx) }
+    else -> ""
+  }
+
+  fun startFocus(ctx: Context, minutes: Int, path: String = "") {
+    val until = System.currentTimeMillis() + minutes.coerceIn(1, 480) * 60_000L
+    val e = prefs(ctx).edit().putLong("focusUntil", until)
+    if (path.startsWith("/")) e.putString("focusPath", path)
+    e.apply()
+  }
+
+  fun stopFocus(ctx: Context) {
+    prefs(ctx).edit().putLong("focusUntil", 0L).apply()
   }
 
   fun unlockToday(ctx: Context, day: String? = null) {
@@ -199,6 +217,9 @@ object GateState {
       .put("unlockedDay", unlockedDay(ctx))
     return JSONObject()
       .put("locked", isLockedNow(ctx))
+      .put("morningLocked", isMorningLocked(ctx))
+      .put("focusLocked", isFocusLocked(ctx))
+      .put("focusUntil", focusUntil(ctx))
       .put("day", ritualDay(ctx))
       .put("accessibility", isAccessibilityOn(ctx))
       .put("overlay", isOverlayOn(ctx))

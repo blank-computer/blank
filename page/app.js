@@ -116,7 +116,10 @@ function receive(msg) {
     if (msg.identity) ownIdentity(msg.identity);
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
-  else if (msg.op === 'threads') { if (msg.limits) state.limits = msg.limits; gotThreads(msg.threads, true); }
+  else if (msg.op === 'threads') {
+    if (msg.limits) for (const [h, l] of Object.entries(msg.limits)) if (l && !(state.limits[h]?.t >= l.t)) state.limits[h] = l;
+    gotThreads(msg.threads, true);
+  }
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
@@ -1160,7 +1163,8 @@ $('more').onclick = () => {
   }));
   showResets(limitsOf().get(t.harness)?.windows ?? []);
   if (t.harness === 'codex') {
-    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
+    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+      const windows = Array.isArray(d) ? d : d?.windows;
       if (windows && resets.isConnected && !$('sheet').hidden && state.view === v) showResets(windows);
     }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
   }
@@ -1391,13 +1395,27 @@ function apiCostOf(harness, tok) {
   if (!r) return { usd: 0, exact: false };
   return { usd: ((tok.in ?? 0) * r.in + (tok.cache ?? 0) * r.cache + (tok.out ?? 0) * r.out) / 1e6, exact: false };
 }
+function activeResetCredits(rc) {
+  if (!rc || !(rc.available > 0)) return null;
+  const now = Date.now();
+  const hasList = Array.isArray(rc.items) && rc.items.length > 0;
+  const items = hasList ? rc.items.filter(c => !c.expires || c.expires > now) : [];
+  if (hasList && !items.length) return null;
+  const available = hasList ? Math.max(items.length, rc.available - (rc.items.length - items.length)) : rc.available;
+  return available > 0 ? { available, items } : null;
+}
 function limitsOf() {
   const by = new Map();
   for (const id of state.signedIn ?? state.harnesses ?? []) by.set(id, null);
   const take = (harness, l) => {
     if (!by.has(harness)) by.set(harness, null);
     const m = by.get(harness);
-    if (l?.windows && !(m?.t >= l.t)) by.set(harness, { t: l.t, plan: l.plan ?? m?.plan ?? null, windows: l.windows.filter(w => w?.name).map(w => ({ ...w, used: Number(w.used) || 0 })) });
+    if (l?.windows && !(m?.t >= l.t)) by.set(harness, {
+      t: l.t,
+      plan: l.plan ?? m?.plan ?? null,
+      windows: l.windows.filter(w => w?.name).map(w => ({ ...w, used: Number(w.used) || 0 })),
+      resetCredits: activeResetCredits(l.resetCredits),
+    });
   };
   for (const [h, l] of Object.entries(state.limits ?? {})) take(h, l);
   for (const t of state.threads) take(t.harness, t.limits);
@@ -1494,9 +1512,13 @@ function drawTokensSection(stats) {
   paint();
   return wrap;
 }
-function usageDetail(extra = {}) {
-  const blocks = [...limitsOf()].map(([harness, l]) => {
-    const live = extra[harness] ? { t: Date.now(), plan: l?.plan ?? null, windows: extra[harness] } : l;
+const expiresWhen = t => {
+  if (!t) return '';
+  const d = new Date(t);
+  return t - Date.now() < 6 * 864e5 ? when(t) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+function usageDetail() {
+  const blocks = [...limitsOf()].map(([harness, live]) => {
     const block = h('div', 'harness'), name = h('p', 'from');
     name.append(mark(harness), h('span', null, harnessName(harness) + (live?.plan ? ` · ${live.plan}` : '')));
     block.append(name);
@@ -1516,6 +1538,32 @@ function usageDetail(extra = {}) {
       }
       block.append(row);
     }
+    if (live?.resetCredits?.available > 0) {
+      const rc = live.resetCredits;
+      const grouped = new Map();
+      for (const c of rc.items ?? []) {
+        const title = c.title || 'Usage reset';
+        const g = grouped.get(title) ?? { title, count: 0, expires: null };
+        g.count++;
+        if (c.expires && (!g.expires || c.expires < g.expires)) g.expires = c.expires;
+        grouped.set(title, g);
+      }
+      const rows = grouped.size
+        ? [...grouped.values()].map((g, _, all) => ({ ...g, count: all.length === 1 ? rc.available : g.count }))
+        : [{ title: 'Usage reset', count: rc.available, expires: null }];
+      if (grouped.size > 1) {
+        const listed = [...grouped.values()].reduce((s, g) => s + g.count, 0);
+        if (rc.available > listed) rows.push({ title: 'More resets', count: rc.available - listed, expires: null });
+      }
+      const box = h('div', 'window');
+      for (const r of rows) {
+        const line = h('p', 'line'), what = h('span', 'what', r.title);
+        what.title = r.title;
+        line.append(what, h('span', 'since', `${r.count} available${r.expires ? ` · expires ${expiresWhen(r.expires)}` : ''}`));
+        box.append(line);
+      }
+      block.append(box);
+    }
     const full = live?.windows.find(w => w.used >= 1 && w.resets);
     if (full) block.append(h('p', 'needs', `Limit reached. Continues by itself at ${when(full.resets)}.`));
     if (live && Date.now() - live.t > 600_000) block.append(h('p', 'hint', `as of ${ago(live.t)} ago`));
@@ -1525,8 +1573,7 @@ function usageDetail(extra = {}) {
   return blocks;
 }
 function refreshUsageIn(container) {
-  const extra = {};
-  const redraw = () => { if (container.isConnected) container.replaceChildren(...usageDetail(extra)); };
+  const redraw = () => { if (container.isConnected) container.replaceChildren(...usageDetail()); };
   fetch('/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
     if (!d) return;
     const changed = JSON.stringify(d) !== JSON.stringify(usageStats);
@@ -1534,8 +1581,18 @@ function refreshUsageIn(container) {
     if (changed) redraw();
   }).catch(() => {});
   if ((state.signedIn ?? state.harnesses ?? []).includes('codex')) {
-    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(windows => {
-      if (windows?.length) { extra.codex = windows; redraw(); }
+    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+      const windows = Array.isArray(d) ? d : d?.windows;
+      const resetCredits = Array.isArray(d) ? null : d?.resetCredits ?? null;
+      if (!windows?.length && !(resetCredits?.available > 0)) return;
+      state.limits.codex = {
+        t: Date.now(),
+        plan: (!Array.isArray(d) && d?.plan) || state.limits.codex?.plan || null,
+        windows: windows ?? [],
+        ...(resetCredits ? { resetCredits } : {}),
+      };
+      drawUsage();
+      redraw();
     }).catch(() => {});
   }
 }

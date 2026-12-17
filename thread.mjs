@@ -144,7 +144,8 @@ function summarize(e) {
   // The plan, when the harness names it, is kept until it names another.
   else if (e.type === 'usage' && e.limits) {
     const plan = e.plan ?? meta.limits?.plan;
-    meta.limits = { t: e.t, windows: e.limits, ...(plan ? { plan } : {}) };
+    const resetCredits = 'resetCredits' in e ? e.resetCredits : meta.limits?.resetCredits;
+    meta.limits = { t: e.t, windows: e.limits, ...(plan ? { plan } : {}), ...(resetCredits ? { resetCredits } : {}) };
   }
   else if (e.type === 'usage' && (e.tokens || e.cost != null || e.context)) {
     if (e.context) meta.context = e.context;

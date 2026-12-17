@@ -186,11 +186,25 @@ export function codexEvents(msg, ctx) {
 
 // Codex's limit snapshots (one per metered limit id, its primary and secondary
 // windows, either may be missing) as one usage event, with the plan as Codex
-// names it. Percent, reset in seconds. Every limit id is kept, known or not;
-// a shape not understood gives nothing.
+// names it and any available rate-limit reset credits. Percent, reset in seconds.
+// Every limit id is kept, known or not; a shape not understood gives nothing.
 const span = m => m === 300 ? '5 hours' : m === 10080 ? 'Week' : !m ? 'Limit' : m % 1440 === 0 ? `${m / 1440} days` : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`;
 const readable = s => { const w = String(s).replace(/[_-]+/g, ' ').trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
-export function codexLimits(snapshots, ctx) {
+export function codexResetCredits(summary) {
+  if (!summary || typeof summary !== 'object') return null;
+  const raw = Array.isArray(summary.credits) ? summary.credits : null;
+  const items = (raw ?? [])
+    .filter(c => c && typeof c === 'object' && (!c.status || c.status === 'available'))
+    .map(c => ({
+      ...(typeof c.id === 'string' && c.id ? { id: c.id } : {}),
+      ...(typeof c.title === 'string' && c.title ? { title: c.title } : {}),
+      expires: typeof c.expiresAt === 'number' && Number.isFinite(c.expiresAt) ? c.expiresAt * 1000 : null,
+    }));
+  const n = Number(summary.availableCount);
+  const available = Number.isFinite(n) && n >= 0 ? Math.floor(n) : items.length;
+  return available > 0 ? { available, items } : null;
+}
+export function codexLimits(snapshots, ctx, resetCredits) {
   const limits = [];
   let plan = null;
   try {
@@ -203,21 +217,24 @@ export function codexLimits(snapshots, ctx) {
       }
     }
   } catch { return []; }
+  if (resetCredits !== undefined) ctx.resetCredits = resetCredits;
+  const curCredits = ctx.resetCredits ?? null;
   ctx.full = limits.filter(l => l.used >= 1 && l.resets).map(l => l.resets);
-  const key = JSON.stringify([limits, plan]), now = Date.now();
-  if (!limits.length || (key === ctx.limits && now - (ctx.limitsAt ?? 0) < USAGE_POLL_MS)) return [];
+  const key = JSON.stringify([limits, plan, curCredits]), now = Date.now();
+  if ((!limits.length && !curCredits) || (key === ctx.limits && now - (ctx.limitsAt ?? 0) < USAGE_POLL_MS)) return [];
   ctx.limits = key; ctx.limitsAt = now;
-  return [{ type: 'usage', limits, ...(plan ? { plan } : {}) }];
+  return [{ type: 'usage', limits, ...(plan ? { plan } : {}), ...(resetCredits !== undefined || curCredits ? { resetCredits: curCredits } : {}) }];
 }
 const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
 
 function rateLimits(r, ctx) {
   const byId = Object.values(r?.rateLimitsByLimitId ?? {});
-  return codexLimits(byId.length ? byId : [r?.rateLimits], ctx);
+  const resetCredits = r && typeof r === 'object' && 'rateLimitResetCredits' in r ? codexResetCredits(r.rateLimitResetCredits) : undefined;
+  return codexLimits(byId.length ? byId : [r?.rateLimits], ctx, resetCredits);
 }
-export async function usage() {
-  const [event] = rateLimits(await once('account/rateLimits/read', {}, appServer, 8000), {});
-  return event?.limits ?? [];
+export async function usage({ server = appServer } = {}) {
+  const [event] = rateLimits(await once('account/rateLimits/read', {}, server, 8000), {});
+  return { windows: event?.limits ?? [], plan: event?.plan ?? null, resetCredits: event?.resetCredits ?? null };
 }
 
 const toCodex = b => b.type === 'image' ? { type: 'image', url: `data:${b.mimeType};base64,${b.data}` } : { type: 'text', text: String(b.text ?? ''), text_elements: [] };

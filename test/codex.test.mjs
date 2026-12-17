@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { adapterMade, essence, fixture } from '../tools/replay.mjs';
-const { open, codexEvents, codexLimits } = await import('../harness/codex.mjs');
+const { open, codexEvents, codexLimits, codexResetCredits, usage } = await import('../harness/codex.mjs');
 
 const blocksOf = input => input.map(b => b.type === 'image' ? { type: 'image', mimeType: /^data:([^;]+)/.exec(b.url)[1], data: b.url.split(',')[1] } : { type: 'text', text: b.text });
 const tick = () => new Promise(r => setImmediate(r));
@@ -169,4 +169,35 @@ test('codex: thread.started reports active model default effort and supported ef
 test('codex: emits ephemeral message.delta on item/agentMessage/delta', () => {
   assert.deepEqual(codexEvents({ method: 'item/agentMessage/delta', params: { delta: 'Hello ' } }, {}), [{ type: 'message.delta', text: 'Hello ' }]);
   assert.deepEqual(codexEvents({ method: 'item/agentMessage/delta', params: { delta: '' } }, {}), []);
+});
+
+test('codex: available rate-limit reset credits are extracted, preserved across updates, and returned by usage()', async () => {
+  const credit = { id: 'c1', resetType: 'codexRateLimits', status: 'available', grantedAt: 1795664573, expiresAt: 1798256573, title: 'Full reset (Weekly + 5 hr)', description: 'One free reset' };
+  const used = { id: 'c2', resetType: 'codexRateLimits', status: 'redeemed', grantedAt: 1795000000, expiresAt: 1798000000, title: 'Old reset', description: null };
+  assert.deepEqual(codexResetCredits({ availableCount: 1, credits: [credit, used] }), {
+    available: 1,
+    items: [{ id: 'c1', title: 'Full reset (Weekly + 5 hr)', expires: 1798256573000 }],
+  });
+  assert.deepEqual(codexResetCredits({ availableCount: 2, credits: null }), { available: 2, items: [] });
+  for (const empty of [null, undefined, {}, { availableCount: 0, credits: [] }, { availableCount: 0, credits: null }]) {
+    assert.equal(codexResetCredits(empty), null);
+  }
+
+  const [read] = fixture('codex.usage.jsonl');
+  const withReset = { ...read.result, rateLimitResetCredits: { availableCount: 1, credits: [credit] } };
+  const live = await usage({ server: () => ({ request: async () => withReset, close() {} }) });
+  assert.equal(live.plan, 'Plus');
+  assert.equal(live.windows.length, 2);
+  assert.deepEqual(live.resetCredits, { available: 1, items: [{ id: 'c1', title: 'Full reset (Weekly + 5 hr)', expires: 1798256573000 }] });
+
+  // A subsequent rateLimits/updated notification (which omits rateLimitResetCredits) preserves known reset credits.
+  const events = [];
+  let onMessage;
+  const session = open({ cwd: '/tmp', emit: e => events.push(e), server: o => { onMessage = o.onMessage; return { request: async () => withReset, close() {} }; } });
+  await tick();
+  onMessage({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1796307689 } } } });
+  const usageEvents = events.filter(e => e.limits);
+  assert.equal(usageEvents.length, 2);
+  assert.deepEqual(usageEvents[0].resetCredits, usageEvents[1].resetCredits);
+  await session.close();
 });

@@ -21,6 +21,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
       // The page's history first (a thread, the floating panel); leave only when there is none.
       override fun handleOnBackPressed() {
         val w = web
+        if (GateState.isLockedNow(this@MainActivity)) { moveTaskToBack(true); return }
         if (w != null && cover == null && w.canGoBack()) w.goBack() else moveTaskToBack(true)
       }
     })
@@ -114,6 +116,7 @@ class MainActivity : AppCompatActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     Pairing.fromIntent(intent)?.let { Pairing.save(this, it); link = it; restart(); return }
+    if (intent.getBooleanExtra(GateState.EXTRA_GATE, false) || GateState.isLockedNow(this)) { openGate(); return }
     intent.getStringExtra(Watch.THREAD)?.let { openThread(it) }
   }
 
@@ -136,7 +139,29 @@ class MainActivity : AppCompatActivity() {
   private fun load() {
     val l = link ?: return
     loaded = false; failed = false
-    web?.loadUrl(l.page + "#" + l.secret)
+    val gp = GateState.gatePath(this)
+    val target = if (GateState.isLockedNow(this) && gp.isNotEmpty()) l.origin + gp else l.page
+    web?.loadUrl(target + "#" + l.secret)
+  }
+
+  private fun onGateUrl(url: String?): Boolean {
+    val l = link ?: return false
+    val path = GateState.gatePath(this)
+    if (path.isEmpty()) return true
+    val u = url ?: return false
+    return u.startsWith(l.origin + path)
+  }
+
+  private fun openGate() {
+    val l = link ?: return
+    panel.act("close")
+    if (cover != null && failed) { load(); return }
+    val w = web ?: return
+    val gp = GateState.gatePath(this)
+    if (gp.isNotEmpty() && !onGateUrl(w.url)) {
+      loaded = false; failed = false
+      w.loadUrl(l.origin + gp + "#" + l.secret)
+    }
   }
 
   // ---- the page ----
@@ -156,7 +181,13 @@ class MainActivity : AppCompatActivity() {
       "viewEval:function(i,j){blankAndroid.viewEval(String(i),String(j))}," +
       "viewShot:function(i,a){blankAndroid.viewShot(String(i),String(a))}," +
       "viewType:function(t){blankAndroid.viewType(String(t))},viewKey:function(k){blankAndroid.viewKey(String(k))}," +
-      "edges:function(){return JSON.parse(blankAndroid.edges())}};"
+      "edges:function(){return JSON.parse(blankAndroid.edges())}," +
+      "gateStatus:function(){return JSON.parse(blankAndroid.gateStatus())}," +
+      "gateConfig:function(o){blankAndroid.gateConfig(typeof o==='string'?o:JSON.stringify(o))}," +
+      "gateUnlock:function(d){blankAndroid.gateUnlock(d?String(d):'')}," +
+      "gateLockNow:function(){blankAndroid.gateLockNow()}," +
+      "gateApps:function(){return JSON.parse(blankAndroid.gateApps())}," +
+      "gateAsk:function(w){blankAndroid.gateAsk(String(w))}};"
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
       WebViewCompat.addDocumentStartJavaScript(w, seam, setOf(link!!.origin))
     w.webViewClient = object : WebViewClient() {
@@ -182,6 +213,8 @@ class MainActivity : AppCompatActivity() {
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url
         if (url.toString().startsWith(link!!.origin)) return false
+        // Never leave to another app while locked.
+        if (GateState.isLockedNow(this@MainActivity)) return true
         // Links that leave go to the phone's browser.
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
         return true
@@ -243,6 +276,12 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun viewType(text: String) = runOnUiThread { panel.type(text) }
     @JavascriptInterface fun viewKey(key: String) = runOnUiThread { panel.key(key) }
     @JavascriptInterface fun edges(): String = edgesNow
+    @JavascriptInterface fun gateStatus(): String = GateState.statusJson(this@MainActivity)
+    @JavascriptInterface fun gateConfig(json: String) { GateState.applyConfig(this@MainActivity, json) }
+    @JavascriptInterface fun gateUnlock(day: String) { GateState.unlockToday(this@MainActivity, day.takeIf { it.isNotEmpty() }) }
+    @JavascriptInterface fun gateLockNow() = runOnUiThread { GateState.lockNow(this@MainActivity); openGate() }
+    @JavascriptInterface fun gateApps(): String = GateState.installedAppsJson(this@MainActivity)
+    @JavascriptInterface fun gateAsk(which: String) = runOnUiThread { GateState.openSetting(this@MainActivity, which) }
   }
   // Read by the page's first script on the WebView's own thread: kept as text whenever the insets change.
   @Volatile private var edgesNow = "{}"
@@ -263,8 +302,10 @@ class MainActivity : AppCompatActivity() {
     Watch.front = true
     Watch.clear(this)
     link?.let { Update.check(this, it) }
+    if (GateState.isLockedNow(this)) openGate()
     val w = web ?: return
     if (!loaded) { if (cover != null && link != null && failed) load(); return }
+    w.evaluateJavascript("window.blankGateRefresh&&blankGateRefresh()", null)
     // The page reconnects by itself on visibilitychange; this only catches a dead one.
     val mine = ++asked
     var answered = false
@@ -274,6 +315,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onStop() {
     Watch.front = false
+    stopOfflineTimer()
     asked++
     CookieManager.getInstance().flush()
     panel.pause()
@@ -474,13 +516,73 @@ class MainActivity : AppCompatActivity() {
     showCover(s)
   }
 
+  private var offlineTick: Runnable? = null
+
+  private fun stopOfflineTimer() {
+    offlineTick?.let { main.removeCallbacks(it) }
+    offlineTick = null
+    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  }
+
   private fun unreachable() {
+    stopOfflineTimer()
+    val locked = GateState.isLockedNow(this)
     val s = screen()
-    s.addView(TextView(this).apply {
-      setText(R.string.unreachable); setTextColor(getColor(R.color.ink))
+    val msg = TextView(this).apply {
+      setText(if (locked) R.string.gate_offline_title else R.string.unreachable)
+      setTextColor(getColor(R.color.ink))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(20f))
-    })
-    s.addView(button(R.string.retry).apply { setOnClickListener { load() } }, LinearLayout.LayoutParams(dp(160f), dp(48f)))
+    }
+    s.addView(msg)
+    s.addView(button(R.string.retry).apply { setOnClickListener { load() } },
+      LinearLayout.LayoutParams(dp(220f), dp(48f)).apply { bottomMargin = dp(12f) })
+    if (locked) {
+      packageManager.getLaunchIntentForPackage("com.tailscale.ipn")?.let { ts ->
+        s.addView(button(R.string.gate_offline_tailscale).apply {
+          background = GradientDrawable().apply { setStroke(dp(1f), getColor(R.color.muted)); cornerRadius = dp(12f).toFloat() }
+          setTextColor(getColor(R.color.ink))
+          setOnClickListener { runCatching { startActivity(ts.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }, LinearLayout.LayoutParams(dp(220f), dp(48f)).apply { bottomMargin = dp(12f) })
+      }
+      val mins = GateState.offlineMinutes(this)
+      val hint = TextView(this).apply {
+        setText(R.string.gate_offline_hint); setTextColor(getColor(R.color.muted))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); gravity = Gravity.CENTER; setPadding(0, dp(12f), 0, dp(10f))
+      }
+      val clock = TextView(this).apply {
+        setTextColor(getColor(R.color.ink)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+        gravity = Gravity.CENTER; visibility = View.GONE; setPadding(0, dp(8f), 0, dp(12f))
+      }
+      val waitBtn = button(R.string.retry).apply {
+        text = getString(R.string.gate_offline_wait, mins)
+        background = GradientDrawable().apply { setStroke(dp(1f), getColor(R.color.muted)); cornerRadius = dp(12f).toFloat() }
+        setTextColor(getColor(R.color.ink))
+      }
+      waitBtn.setOnClickListener {
+        if (offlineTick != null) return@setOnClickListener
+        waitBtn.isEnabled = false; waitBtn.alpha = 0.5f; clock.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        var left = mins * 60
+        lateinit var step: Runnable
+        step = Runnable {
+          if (left <= 0) {
+            stopOfflineTimer()
+            GateState.unlockToday(this@MainActivity)
+            msg.setText(R.string.gate_offline_done)
+            clock.visibility = View.GONE; hint.visibility = View.GONE; waitBtn.visibility = View.GONE
+            return@Runnable
+          }
+          clock.text = String.format("%d:%02d", left / 60, left % 60)
+          left--
+          main.postDelayed(step, 1000)
+        }
+        offlineTick = step
+        step.run()
+      }
+      s.addView(hint)
+      s.addView(clock)
+      s.addView(waitBtn, LinearLayout.LayoutParams(dp(240f), dp(48f)))
+    }
     showCover(s)
   }
 }

@@ -37,6 +37,11 @@ app owns only what a page cannot do on a phone:
 - **Notifications.** A small foreground service keeps one WebSocket to the server's `/ws` and turns an agent's
   `notify`, a new question and a new blocker into Android notifications (not while the app is in front). A tap opens
   the thread through `window.blankOpen(threadId)`. It starts again after a restart.
+- **App gate (`Gate.kt`).** Optional foreground app lock for plugins (morning routines, focus gates) driven by an
+  `AccessibilityService`, `SYSTEM_ALERT_WINDOW` takeover, and `DeviceAdminReceiver` uninstall protection. Exposes
+  `blankShell.gateStatus()`, `gateConfig(o)`, `gateUnlock(day)`, `gateLockNow()`, `gateApps()`, and `gateAsk(which)`;
+  state stays in `SharedPreferences` across reboots and offline periods, with an on-device offline fallback timer if
+  the server cannot be reached.
 
 App id `computer.blank`. Each release's APK is attached to the release on GitHub.
 

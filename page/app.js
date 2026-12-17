@@ -821,7 +821,7 @@ async function openItem(e) {
   if (e.kind === 'file') body = shown(e, { thread: threadId, settle, openPage: () => {}, lightbox: () => {} });
   else {
     body = h({ image: 'img', video: 'video', audio: 'audio' }[e.kind]);
-    body.src = file;
+    body.src = e.kind === 'video' && !e.src ? `${file}&stream=1` : file;
     if (e.kind !== 'image') { body.controls = true; body.playsInline = true; }
     if (e.kind === 'video' && e.seq) body.poster = `/thumb?thread=${threadId}&seq=${e.seq}`;
   }

@@ -174,7 +174,7 @@ export function shown(e, ctx) {
   const media = { image: 'img', video: 'video', audio: 'audio' }[e.kind];
   if (media && !e.url) {
     const el = h(media);
-    el.src = src;
+    el.src = media === 'video' ? `${src}&stream=1` : src;
     if (media === 'img') { el.alt = name; el.loading = 'lazy'; el.decoding = 'async'; el.onclick = () => ctx.lightbox(src, name); el.onload = ctx.settle; }
     else {
       el.controls = true; el.preload = 'none'; el.playsInline = true; el.onloadedmetadata = ctx.settle;

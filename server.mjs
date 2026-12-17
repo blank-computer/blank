@@ -310,6 +310,38 @@ function videoThumb(thread, seq, file) {
   return job;
 }
 
+// Cached 720p mobile stream copy for large shown videos (> 4 MB), serialized to one ffmpeg job at a time.
+// Inline <video> uses ?stream=1 for fast mobile playback; downloads always serve the untouched master file.
+const streaming = new Map();
+let streamQueue = Promise.resolve();
+function videoStream(thread, seq, file) {
+  let st;
+  try { st = statSync(file); } catch { return Promise.resolve(file); }
+  if (st.size <= 4_000_000) return Promise.resolve(file);
+  const dir = join(threadDir(thread), 'shown'), dest = join(dir, `.stream-${seq}.mp4`);
+  try { const dst = statSync(dest); if (dst.size > 0 && dst.mtimeMs >= st.mtimeMs) return Promise.resolve(dest); } catch {}
+  if (streaming.has(dest)) return streaming.get(dest);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const job = (streamQueue = streamQueue.then(() => new Promise(ok => {
+    const tmp = `${dest}.${randomUUID().slice(0, 8)}.tmp`;
+    execFile('ffmpeg', ['-y', '-loglevel', 'error', '-threads', '4', '-i', file, '-map', '0:v:0', '-map', '0:a:0?',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', '4M', '-bufsize', '8M',
+      '-vf', "scale='if(gt(iw,ih),min(1280,iw),min(720,iw))':-2", '-pix_fmt', 'yuv420p', '-g', '30',
+      '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '128k', '-f', 'mp4', tmp], { timeout: 60_000 }, e => {
+      try {
+        if (!e && existsSync(tmp)) {
+          const outSize = statSync(tmp).size;
+          if (outSize > 0 && outSize < st.size) { renameSync(tmp, dest); return ok(dest); }
+        }
+      } catch {}
+      try { unlinkSync(tmp); } catch {}
+      ok(file);
+    });
+  })).catch(() => file)).finally(() => streaming.delete(dest));
+  streaming.set(dest, job);
+  return job;
+}
+
 // Cached 320px JPEG thumbnail for shown images too, so phones never download multi-MB PNGs for dashboard strips.
 function imageThumb(thread, seq, file) {
   try { if (statSync(file).size <= 32_768) return Promise.resolve(file); } catch { return Promise.resolve(null); }
@@ -480,7 +512,9 @@ const http = createServer(async (req, res) => {
       const file = upload ? join(threadDir(thread), 'uploads', basename(upload)) : shown;
       if (!file || !existsSync(file) || !statSync(file).isFile()) return json(res, 404, { error: 'nothing shown there' });
       const label = upload ? basename(file).replace(/^[0-9a-f]{8}-/, '') : basename(event.path ?? file);
-      return sendFile(req, res, file, 'sandbox', label, 'private, max-age=3600');
+      const out = event?.kind === 'video' && url.searchParams.get('stream') === '1'
+        ? await videoStream(thread, Number(url.searchParams.get('seq')), file) : file;
+      return sendFile(req, res, out, 'sandbox', label, 'private, max-age=3600');
     }
     if (path === '/thumb' && ['GET', 'HEAD'].includes(req.method)) {
       const seq = Number(url.searchParams.get('seq'));

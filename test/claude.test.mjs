@@ -172,3 +172,26 @@ test('sign-in: the link to open, then the pasted code (code#state) handed to Cla
   flow.close();
   assert.ok(closed);
 });
+
+test('claude: leaves auto-compact to lab default and reports autoCompactThreshold from getContextUsage', async () => {
+  const events = [];
+  let seenEnv = null;
+  const query = ({ prompt, options }) => {
+    seenEnv = options.env;
+    return Object.assign((async function* () {
+      yield { type: 'system', subtype: 'init', session_id: 's', tools: [] };
+      for await (const _ of prompt) yield { type: 'result', subtype: 'success', usage: { input_tokens: 120000 }, modelUsage: { m: { contextWindow: 1000000 } }, session_id: 's' };
+    })(), {
+      accountInfo: async () => undefined,
+      getContextUsage: async () => ({ totalTokens: 120000, rawMaxTokens: 1000000, autoCompactThreshold: 835000, isAutoCompactEnabled: true }),
+      close() {},
+    });
+  };
+  const session = open({ cwd: '/tmp', emit: e => events.push(e), query });
+  session.prompt([{ type: 'text', text: 'hi' }]);
+  for (let i = 0; i < 30 && !events.some(e => e.type === 'usage' && e.context?.compact); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(seenEnv.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, undefined);
+  const u = events.find(e => e.type === 'usage' && e.context?.compact);
+  assert.deepEqual(u.context, { used: 120000, size: 1000000, compact: 835000 });
+  await session.close();
+});

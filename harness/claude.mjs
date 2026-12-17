@@ -135,7 +135,7 @@ export function claudeEvents(msg, ctx) {
     const cost = totalCost != null ? Math.max(0, totalCost - (ctx.cost ?? 0)) : null;
     if (totalCost != null) ctx.cost = totalCost;
     const hasTok = Boolean(tokens.in || tokens.cache || tokens.out);
-    out.push({ type: 'usage', context: { used, size: size || null }, ...(hasTok ? { tokens, ...(cost != null ? { cost: Math.round(cost * 1e6) / 1e6 } : {}) } : {}) });
+    out.push({ type: 'usage', context: { used, size: size || null, ...(ctx.compact ? { compact: ctx.compact } : {}) }, ...(hasTok ? { tokens, ...(cost != null ? { cost: Math.round(cost * 1e6) / 1e6 } : {}) } : {}) });
     const reason = ctx.interrupted ? 'interrupted' : ctx.limited ? 'limit' : msg.subtype === 'success' && !msg.is_error ? 'done' : 'error';
     out.push({ type: 'turn.ended', reason, ...(reason === 'error' ? { error: (msg.errors ?? []).join('\n') || msg.result || msg.subtype } : {}) });
     ctx.interrupted = ctx.limited = false;
@@ -259,8 +259,27 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     if (msg.type === 'result') turn = false;
     // Which kernel tools Claude Code loaded, from its first frame.
     if (msg.type === 'system' && msg.subtype === 'init' && Array.isArray(msg.tools)) loaded(msg.tools.filter(n => n.startsWith('mcp__blank__')).map(n => n.slice(12)));
+    if (msg.type === 'system' && msg.subtype === 'init') contextUsage(q);
     for (const e of claudeEvents(msg, ctx)) emit(e);
-    if (msg.type === 'result') usage(q);
+    if (msg.type === 'result') { usage(q); contextUsage(q); }
+  }
+
+  // Ask Claude Code for its live auto-compact threshold (never hardcoded, follows the lab's default).
+  function contextUsage(current) {
+    if (typeof current?.getContextUsage !== 'function') return;
+    let timer;
+    Promise.race([Promise.resolve().then(() => current.getContextUsage()), new Promise((_, no) => { timer = setTimeout(no, 10_000); })])
+      .then(c => {
+        if (!c || typeof c !== 'object') return;
+        const compact = c.isAutoCompactEnabled === false ? null : (Number(c.autoCompactThreshold) || null);
+        const size = Number(c.rawMaxTokens ?? c.maxTokens) || null;
+        const used = Number.isFinite(Number(c.totalTokens)) ? Number(c.totalTokens) : null;
+        const changed = compact !== (ctx.compact ?? null) || (size && size !== (ctx.contextSize ?? null));
+        ctx.compact = compact;
+        if (size) ctx.contextSize = size;
+        if (changed && (compact || size)) emit({ type: 'usage', context: { ...(used != null ? { used } : {}), ...(size ? { size } : {}), ...(compact ? { compact } : {}) } });
+      })
+      .catch(() => {}).finally(() => clearTimeout(timer));
   }
 
   // Asked when Claude Code starts and after each turn. Its list is the whole list (what Claude Code's own /usage
@@ -281,7 +300,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     const current = q = query({
       prompt: outbound(own, ready),
       options: {
-        cwd, env: { ...env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '40', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_DOCTOR_COMMAND: '1' },
+        cwd, env: { ...env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_DOCTOR_COMMAND: '1' },
         pathToClaudeCodeExecutable: executable() ?? undefined,
         ...(sessionId ? { resume: sessionId } : {}),
         ...(model ? { model } : {}), ...(effort ? { effort } : {}),

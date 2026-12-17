@@ -42,6 +42,7 @@ const TYPES = {
   html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', pdf: 'application/pdf',
   js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2',
   txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', json: 'application/json',
+  apk: 'application/vnd.android.package-archive',
 };
 export const mimeOf = path => TYPES[extname(path).slice(1).toLowerCase()] ?? 'application/octet-stream';
 export const kindOf = path => /^(image|video|audio)\//.exec(mimeOf(path))?.[1] ?? (/^text\/html/.test(mimeOf(path)) ? 'page' : 'file');

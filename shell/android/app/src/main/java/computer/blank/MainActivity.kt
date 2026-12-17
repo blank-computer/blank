@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.text.InputType
-import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -69,9 +68,6 @@ class MainActivity : AppCompatActivity() {
   private var failed = false
   private var cover: View? = null   // the pairing screen or the one line with Retry
   private var openWhenLoaded: String? = null
-  @Volatile private var pendingShare: String? = null
-  private var startVoice = false
-  private var startHome = false
   private lateinit var panel: Panel
   private val main = Handler(Looper.getMainLooper())
 
@@ -106,66 +102,22 @@ class MainActivity : AppCompatActivity() {
       // The page's history first (a thread, the floating panel); leave only when there is none.
       override fun handleOnBackPressed() {
         val w = web
-        if (GateState.isMorningLocked(this@MainActivity)) { moveTaskToBack(true); return }
-        val hp = OsState.homePath(this@MainActivity)
-        if (OsState.isDefaultHome(this@MainActivity) && hp.isNotEmpty() && w?.url?.startsWith((link?.origin ?: "") + hp) == true) return
+        if (GateState.isLockedNow(this@MainActivity)) { moveTaskToBack(true); return }
         if (w != null && cover == null && w.canGoBack()) w.goBack() else moveTaskToBack(true)
       }
     })
 
     Pairing.fromIntent(intent)?.let { Pairing.save(this, it) }
-    captureIntent(intent)
     openWhenLoaded = intent?.getStringExtra(Watch.THREAD)
     link = Pairing.load(this)
     if (link == null) askPairing() else start()
   }
 
-  private fun captureIntent(i: Intent?) {
-    if (i == null) return
-    startHome = i.hasCategory(Intent.CATEGORY_HOME)
-    startVoice = i.action == Intent.ACTION_ASSIST || i.getBooleanExtra(OsState.EXTRA_VOICE, false)
-    if (i.action == Intent.ACTION_SEND) {
-      val mime = i.type ?: ""
-      val obj = JSONObject().put("time", System.currentTimeMillis()).put("mime", mime)
-      i.getStringExtra(Intent.EXTRA_SUBJECT)?.let { obj.put("title", it) }
-      i.getStringExtra(Intent.EXTRA_TEXT)?.let { obj.put("text", it) }
-      @Suppress("DEPRECATION")
-      val uri = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-      if (uri != null && mime.startsWith("image/")) {
-        runCatching {
-          contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
-            if (bytes.size <= 10 * 1024 * 1024) {
-              obj.put("dataBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
-              obj.put("name", "shared.${mime.substringAfter('/', "jpg").substringBefore(';')}")
-            }
-          }
-        }
-      }
-      pendingShare = obj.toString()
-    }
-  }
-
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     Pairing.fromIntent(intent)?.let { Pairing.save(this, it); link = it; restart(); return }
-    captureIntent(intent)
-    if (intent.getBooleanExtra(GateState.EXTRA_GATE, false) || GateState.isMorningLocked(this)) { openGate(); return }
-    val l = link
-    if (pendingShare != null && l != null) {
-      val hp = OsState.homePath(this)
-      if (hp.isNotEmpty()) { openPath("$hp?share=1"); web?.evaluateJavascript("window.blankShared&&blankShared()", null); return }
-    }
-    if (startVoice && l != null) {
-      val hp = OsState.homePath(this)
-      if (hp.isNotEmpty()) { openPath("$hp?voice=1"); web?.evaluateJavascript("window.blankVoice&&blankVoice()", null); return }
-    }
-    intent.getStringExtra(Watch.THREAD)?.let { openThread(it); return }
-    if (startHome && l != null) {
-      val hp = OsState.homePath(this)
-      if (hp.isNotEmpty()) { openPath(hp); return }
-    }
-    if (GateState.isFocusLocked(this)) openGate()
+    if (intent.getBooleanExtra(GateState.EXTRA_GATE, false) || GateState.isLockedNow(this)) { openGate(); return }
+    intent.getStringExtra(Watch.THREAD)?.let { openThread(it) }
   }
 
   private fun start() {
@@ -187,33 +139,14 @@ class MainActivity : AppCompatActivity() {
   private fun load() {
     val l = link ?: return
     loaded = false; failed = false
-    val gp = GateState.activeGatePath(this)
-    val hp = OsState.homePath(this)
-    val target = when {
-      GateState.isMorningLocked(this) && gp.isNotEmpty() -> l.origin + gp
-      pendingShare != null && hp.isNotEmpty() -> l.origin + hp + "?share=1"
-      startVoice && hp.isNotEmpty() -> l.origin + hp + "?voice=1"
-      GateState.isFocusLocked(this) && gp.isNotEmpty() -> l.origin + gp
-      (startHome || (openWhenLoaded == null && hp.isNotEmpty())) && hp.isNotEmpty() -> l.origin + hp
-      else -> l.page
-    }
-    startVoice = false; startHome = false
+    val gp = GateState.gatePath(this)
+    val target = if (GateState.isLockedNow(this) && gp.isNotEmpty()) l.origin + gp else l.page
     web?.loadUrl(target + "#" + l.secret)
-  }
-
-  private fun openPath(pathWithQuery: String) {
-    val l = link ?: return
-    panel.act("close")
-    val w = web ?: return
-    val base = pathWithQuery.substringBefore('?')
-    if (w.url?.startsWith(l.origin + base) == true && !pathWithQuery.contains('?')) return
-    loaded = false; failed = false
-    w.loadUrl(l.origin + pathWithQuery + "#" + l.secret)
   }
 
   private fun onGateUrl(url: String?): Boolean {
     val l = link ?: return false
-    val path = GateState.activeGatePath(this)
+    val path = GateState.gatePath(this)
     if (path.isEmpty()) return true
     val u = url ?: return false
     return u.startsWith(l.origin + path)
@@ -224,7 +157,7 @@ class MainActivity : AppCompatActivity() {
     panel.act("close")
     if (cover != null && failed) { load(); return }
     val w = web ?: return
-    val gp = GateState.activeGatePath(this)
+    val gp = GateState.gatePath(this)
     if (gp.isNotEmpty() && !onGateUrl(w.url)) {
       loaded = false; failed = false
       w.loadUrl(l.origin + gp + "#" + l.secret)
@@ -254,22 +187,7 @@ class MainActivity : AppCompatActivity() {
       "gateUnlock:function(d){blankAndroid.gateUnlock(d?String(d):'')}," +
       "gateLockNow:function(){blankAndroid.gateLockNow()}," +
       "gateApps:function(){return JSON.parse(blankAndroid.gateApps())}," +
-      "gateAsk:function(w){blankAndroid.gateAsk(String(w))}," +
-      "focusStart:function(m,p){blankAndroid.focusStart(Number(m)||25,p?String(p):'')}," +
-      "focusStop:function(){blankAndroid.focusStop()}," +
-      "osStatus:function(){return JSON.parse(blankAndroid.osStatus())}," +
-      "osSetHome:function(p){blankAndroid.osSetHome(p?String(p):'')}," +
-      "osQuietNotifs:function(on){blankAndroid.osQuietNotifs(Boolean(on))}," +
-      "osAsk:function(w){blankAndroid.osAsk(String(w))}," +
-      "deviceInfo:function(){return JSON.parse(blankAndroid.deviceInfo())}," +
-      "launchApp:function(p){return blankAndroid.launchApp(String(p))}," +
-      "appIcon:function(p){return blankAndroid.appIcon(String(p))}," +
-      "notifs:function(){return JSON.parse(blankAndroid.notifs())}," +
-      "notifDismiss:function(k){blankAndroid.notifDismiss(String(k))}," +
-      "notifOpen:function(k){return blankAndroid.notifOpen(String(k))}," +
-      "notifReply:function(k,t){return blankAndroid.notifReply(String(k),String(t))}," +
-      "notifClearHeld:function(){blankAndroid.notifClearHeld()}," +
-      "takeShare:function(){var s=blankAndroid.takeShare();return s?JSON.parse(s):null}};"
+      "gateAsk:function(w){blankAndroid.gateAsk(String(w))}};"
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
       WebViewCompat.addDocumentStartJavaScript(w, seam, setOf(link!!.origin))
     w.webViewClient = object : WebViewClient() {
@@ -364,21 +282,6 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun gateLockNow() = runOnUiThread { GateState.lockNow(this@MainActivity); openGate() }
     @JavascriptInterface fun gateApps(): String = GateState.installedAppsJson(this@MainActivity)
     @JavascriptInterface fun gateAsk(which: String) = runOnUiThread { GateState.openSetting(this@MainActivity, which) }
-    @JavascriptInterface fun focusStart(minutes: Int, path: String) { GateState.startFocus(this@MainActivity, minutes, path) }
-    @JavascriptInterface fun focusStop() { GateState.stopFocus(this@MainActivity) }
-    @JavascriptInterface fun osStatus(): String = OsState.statusJson(this@MainActivity)
-    @JavascriptInterface fun osSetHome(path: String) { OsState.setHomePath(this@MainActivity, path) }
-    @JavascriptInterface fun osQuietNotifs(on: Boolean) { OsState.setQuietNotifs(this@MainActivity, on) }
-    @JavascriptInterface fun osAsk(which: String) = runOnUiThread { OsState.openSetting(this@MainActivity, which) }
-    @JavascriptInterface fun deviceInfo(): String = OsState.deviceInfoJson(this@MainActivity)
-    @JavascriptInterface fun launchApp(pkg: String): Boolean = OsState.launchApp(this@MainActivity, pkg)
-    @JavascriptInterface fun appIcon(pkg: String): String = OsState.appIconBase64(this@MainActivity, pkg)
-    @JavascriptInterface fun notifs(): String = Notify.listJson(this@MainActivity)
-    @JavascriptInterface fun notifDismiss(key: String) { Notify.dismiss(key) }
-    @JavascriptInterface fun notifOpen(key: String): Boolean = Notify.open(this@MainActivity, key)
-    @JavascriptInterface fun notifReply(key: String, text: String): Boolean = Notify.reply(this@MainActivity, key, text)
-    @JavascriptInterface fun notifClearHeld() { Notify.clearHeld() }
-    @JavascriptInterface fun takeShare(): String { val s = pendingShare ?: ""; pendingShare = null; return s }
   }
   // Read by the page's first script on the WebView's own thread: kept as text whenever the insets change.
   @Volatile private var edgesNow = "{}"
@@ -399,12 +302,10 @@ class MainActivity : AppCompatActivity() {
     Watch.front = true
     Watch.clear(this)
     link?.let { Update.check(this, it) }
-    Notify.onChange = { runOnUiThread { web?.evaluateJavascript("window.blankNotifsChanged&&blankNotifsChanged()", null) } }
-    if (GateState.isMorningLocked(this)) openGate()
+    if (GateState.isLockedNow(this)) openGate()
     val w = web ?: return
     if (!loaded) { if (cover != null && link != null && failed) load(); return }
     w.evaluateJavascript("window.blankGateRefresh&&blankGateRefresh()", null)
-    w.evaluateJavascript("window.blankNotifsChanged&&blankNotifsChanged()", null)
     // The page reconnects by itself on visibilitychange; this only catches a dead one.
     val mine = ++asked
     var answered = false
@@ -414,7 +315,6 @@ class MainActivity : AppCompatActivity() {
 
   override fun onStop() {
     Watch.front = false
-    Notify.onChange = null
     stopOfflineTimer()
     asked++
     CookieManager.getInstance().flush()

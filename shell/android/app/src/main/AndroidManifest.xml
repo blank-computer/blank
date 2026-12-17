@@ -52,28 +52,6 @@
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="blank" android:host="pair" />
       </intent-filter>
-      <!-- Optional default Home screen / launcher. -->
-      <intent-filter>
-        <action android:name="android.intent.action.MAIN" />
-        <category android:name="android.intent.category.HOME" />
-        <category android:name="android.intent.category.DEFAULT" />
-      </intent-filter>
-      <!-- Optional default Digital Assistant (hold power button / corner swipe). -->
-      <intent-filter>
-        <action android:name="android.intent.action.ASSIST" />
-        <category android:name="android.intent.category.DEFAULT" />
-      </intent-filter>
-      <!-- Share links, text or pictures from any app straight into blank. -->
-      <intent-filter>
-        <action android:name="android.intent.action.SEND" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <data android:mimeType="text/*" />
-      </intent-filter>
-      <intent-filter>
-        <action android:name="android.intent.action.SEND" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <data android:mimeType="image/*" />
-      </intent-filter>
     </activity>
 
     <!-- specialUse, because the others do not fit a sideloaded app that holds one
@@ -126,29 +104,6 @@
         <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
       </intent-filter>
     </receiver>
-
-    <!-- Optional calm notification bridge: reads & replies to notifications inside blank. -->
-    <service
-        android:name=".Notify"
-        android:label="@string/notify_label"
-        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-        android:exported="true">
-      <intent-filter>
-        <action android:name="android.service.notification.NotificationListenerService" />
-      </intent-filter>
-    </service>
-
-    <!-- Quick Settings tile for instant voice / OS access from anywhere. -->
-    <service
-        android:name=".QuickTile"
-        android:label="@string/tile_label"
-        android:icon="@drawable/ic_note"
-        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-        android:exported="true">
-      <intent-filter>
-        <action android:name="android.service.quicksettings.action.QS_TILE" />
-      </intent-filter>
-    </service>
 
     <!-- Where the camera writes a photo or film on its way to the page. -->
     <provider

@@ -3,6 +3,7 @@
 // working line, the composer and its mic; the floating panel; settings. The log is the truth: what he sends shows as "sending" until
 // it comes back from the log, and what is not known is not drawn.
 import { h, ago, clock, span, turnsOf, drawTurn, mine, askCard, shown, blockerCard } from './thread.js';
+import { renderMarkdown } from './markdown.js';
 import { mark, harnessName } from './marks.js';
 import { canRecord, startRecording, stopRecording, recording, readying } from './voice.js';
 import { makeBrowser } from './browse.js';
@@ -66,7 +67,7 @@ let ws = null, heard = 0, retry = 0, retryTimer = null, offlineTimer = null;
 function connect() {
   clearTimeout(retryTimer);
   const sock = ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
-  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, deltas: true, shell: globalThis.blankShell?.kind === 'electron' ? 'desk' : globalThis.blankShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
+  sock.onopen = () => sock.send(JSON.stringify({ op: 'hello', secret, deltas: true, stream: streamOn(), shell: globalThis.blankShell?.kind === 'electron' ? 'desk' : globalThis.blankShell?.viewEval ? 'phone' : false, local: ['127.0.0.1', 'localhost'].includes(location.hostname), focused: document.hasFocus() })); // a shell that can carry the agent's browser, and which kind
   sock.onmessage = m => { if (ws === sock) { heard = Date.now(); receive(JSON.parse(m.data)); } };
   sock.onclose = ev => {
     if (ws !== sock) return;
@@ -122,6 +123,7 @@ function receive(msg) {
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
   else if (msg.op === 'event') gotEvent(msg.thread, msg.event);
+  else if (msg.op === 'delta') gotDelta(msg.thread, msg.text);
   else if (msg.op === 'closed' && state.view?.id === msg.thread) state.view.subscribed = false;
   else if (msg.op === 'browse') browse(msg);
   else if (msg.op === 'error') flash(msg.message);
@@ -383,6 +385,7 @@ function enter(entry, pop) {
   saveDraft();
   $('app').classList.remove('home');
   nodes.clear(); keep.clear();
+  clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
 }
 function openThread(id, seq, pop) {
@@ -405,6 +408,7 @@ function openFresh(harness) {
 function goHome(pop) {
   if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
   saveDraft();
+  clearLive();
   state.view = null;
   $('app').classList.add('home');
   $('dash').scrollTop = state.dashTop;
@@ -435,7 +439,26 @@ function resume() {
   else if (v?.id) send({ op: 'read', thread: v.id });
 }
 
-let renderFrame = 0;
+let renderFrame = 0, liveText = '', liveFrame = 0;
+const streamOn = () => store.get('replies', 'whole') === 'live';
+function clearLive() {
+  liveText = '';
+  if (liveFrame) { cancelAnimationFrame(liveFrame); liveFrame = 0; }
+  $('live').hidden = true;
+  $('live').innerHTML = '';
+}
+function drawLive() {
+  liveFrame = 0;
+  if (!liveText || !streamOn() || !state.view?.ready) return clearLive();
+  $('live').innerHTML = renderMarkdown(liveText);
+  $('live').hidden = false;
+  settle();
+}
+function gotDelta(id, text) {
+  if (!streamOn() || !text || state.view?.id !== id || !state.view?.ready) return;
+  liveText += text;
+  if (!liveFrame) liveFrame = requestAnimationFrame(drawLive);
+}
 function scheduleRender() {
   if (renderFrame) return;
   renderFrame = requestAnimationFrame(() => { renderFrame = 0; if (state.view?.ready) render({}); });
@@ -458,6 +481,7 @@ function gotEvent(id, e) {
   if (e.type === 'prompt' && e.ref) confirm(e.ref);
   const v = state.view;
   if (!v || v.id !== id || !v.ready || e.seq <= v.last) return;
+  if (e.type === 'message' || e.type === 'turn.ended') clearLive();
   v.events.push(e);
   v.last = e.seq;
   scheduleRender();
@@ -1247,6 +1271,7 @@ function openSettings() {
   sheet('Settings', [
     h('h3', null, 'Harnesses'), box,
     field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
+    field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair'), pairBox,
     footer,

@@ -195,3 +195,9 @@ test('claude: leaves auto-compact to lab default and reports autoCompactThreshol
   assert.deepEqual(u.context, { used: 120000, size: 1000000, compact: 835000 });
   await session.close();
 });
+
+test('claude: emits ephemeral message.delta only for top-level text deltas', () => {
+  assert.deepEqual(claudeEvents({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hel' } } }, {}), [{ type: 'message.delta', text: 'Hel' }]);
+  assert.deepEqual(claudeEvents({ type: 'stream_event', parent_tool_use_id: 'sub1', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'sub' } } }, {}), []);
+  assert.deepEqual(claudeEvents({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'hmm' } } }, {}), []);
+});

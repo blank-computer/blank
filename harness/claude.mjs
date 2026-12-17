@@ -87,6 +87,11 @@ export function subscription(a) {
 // One SDK frame as log events. ctx carries what spans frames.
 export function claudeEvents(msg, ctx) {
   const out = [];
+  if (msg.type === 'stream_event') {
+    if (!msg.parent_tool_use_id && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta' && msg.event.delta.text)
+      return [{ type: 'message.delta', text: msg.event.delta.text }];
+    return [];
+  }
   if (msg.type === 'system') {
     if (msg.subtype === 'init' && !ctx.announced) {
       ctx.announced = true;
@@ -313,7 +318,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         permissionMode: permission(mode), allowDangerouslySkipPermissions: true,
         // Fast mode: on unless the thread says off. The SDK needs the opt-in per session.
         extraArgs: { 'fast-mode': fast === false ? 'off' : 'on' },
-        canUseTool, includePartialMessages: false,
+        canUseTool, includePartialMessages: true,
       },
     });
     usage(current);

@@ -99,6 +99,11 @@ const cut = (() => { for (let i = lines.length - 1; i >= 0; i--) { const t = par
 // Tool steps are kept as breadcrumbs for the working line, never raw inputs or outputs.
 const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
 function emit(event) {
+  // Ephemeral streaming deltas: fanned out live to subscribers, never written to the verbatim log.
+  if (event.type === 'message.delta') {
+    if (event.text) { const raw = JSON.stringify(event) + '\n'; for (const s of subs) s.write(raw); }
+    return null;
+  }
   if (event.type === 'tool.started') { const { input, ...rest } = event; event = { ...rest, title: oneLine(rest.title) }; }
   else if (event.type === 'tool.ended') { const { output, ...rest } = event; event = rest; }
   const line = { seq: ++seq, t: Date.now(), ...event };

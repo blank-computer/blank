@@ -611,7 +611,7 @@ const deltaWindows = new Set(); // clients that understand single-thread { op: '
 function window(ws, req) {
   const localReq = !req?.headers?.['x-forwarded-for'] && /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req?.headers?.host || '');
   const sockets = new Map();
-  let slim = false;
+  let slim = false, live = false;
   const send = obj => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); };
   async function socket(id) {
     if (sockets.has(id)) return sockets.get(id);
@@ -623,6 +623,7 @@ function window(ws, req) {
     createInterface({ input: s }).on('error', () => {}).on('line', line => {
       let msg;
       try { msg = JSON.parse(line); } catch { return; }
+      if (msg.type === 'message.delta') { if (live) send({ op: 'delta', thread: id, text: msg.text }); return; }
       if (msg.seq && slim && !uiEvent(msg)) return;
       send(msg.seq ? { op: 'event', thread: id, event: msg } : { ...msg, thread: id });
     });
@@ -643,10 +644,12 @@ function window(ws, req) {
       if (msg?.op !== 'hello' || !paired(msg.secret)) return ws.close(4001, 'hello');
       hello = true; clearTimeout(shut); windows.add(send);
       if (msg.deltas) { slim = true; deltaWindows.add(send); }
+      live = Boolean(msg.stream);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
       return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
     }
     if (!msg) return send({ op: 'error', message: 'bad json' });
+    if (msg.op === 'stream') { live = Boolean(msg.on); return; }
     if (msg.op === 'used') { if (shells.has(send)) shells.get(send).used = Date.now(); return; }
     if (msg.op === 'browsed') { const r = browsing.get(msg.id); if (r?.to === send) r.done(msg.error ? { status: 502, error: String(msg.error) } : { result: msg.result }); return; }
     try {

@@ -170,7 +170,7 @@ a { color: var(--accent-mark); }
 .mark svg { width: 18px; height: 18px; display: block; }
 
 /* The conversation: one readable column. */
-#turns, #cut, #pending, #older, #working { max-width: var(--col); margin: 0 auto; }
+#turns, #cut, #pending, #live, #older, #working { max-width: var(--col); margin: 0 auto; }
 #older { text-align: center; font-size: 13px; color: var(--muted); padding: 12px 0; }
 .turn { padding: 4px 0; }
 .mine { margin: 16px 0 12px auto; width: fit-content; max-width: min(82%, 600px); padding: 10px 16px; border-radius: var(--c) var(--c) var(--c-xs) var(--c); background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge), 0 6px 18px rgb(0 0 0 / 0.12); overflow-wrap: anywhere; }

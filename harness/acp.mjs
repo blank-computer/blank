@@ -75,7 +75,9 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
       const type = u.sessionUpdate === 'agent_message_chunk' ? 'message' : 'thinking';
       const out = ctx.saying && ctx.saying.type !== type ? said(ctx) : [];
       ctx.saying ??= type === 'message' ? { type, role: 'assistant', text: '' } : { type, text: '' };
-      ctx.saying.text += u.content?.text ?? '';
+      const chunk = u.content?.text ?? '';
+      ctx.saying.text += chunk;
+      if (type === 'message' && chunk) out.push({ type: 'message.delta', text: chunk });
       return out;
     }
     case 'tool_call': {

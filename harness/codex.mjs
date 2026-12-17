@@ -148,6 +148,7 @@ export function codexEvents(msg, ctx) {
       const tool = item && toolOf(item);
       return tool ? [{ type: 'tool.started', id: item.id, name: tool[0], title: tool[1] ?? tool[0] }] : [];
     }
+    case 'item/agentMessage/delta': return p.delta ? [{ type: 'message.delta', text: p.delta }] : [];
     case 'item/completed': {
       if (item?.type === 'agentMessage') return item.text ? [{ type: 'message', role: 'assistant', text: item.text }] : [];
       if (item?.type === 'reasoning') { const t = joined(item.summary) || joined(item.content); return t ? [{ type: 'thinking', text: t }] : []; }

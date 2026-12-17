@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { adapterMade, essence, fixture } from '../tools/replay.mjs';
-const { open, codexLimits } = await import('../harness/codex.mjs');
+const { open, codexEvents, codexLimits } = await import('../harness/codex.mjs');
 
 const blocksOf = input => input.map(b => b.type === 'image' ? { type: 'image', mimeType: /^data:([^;]+)/.exec(b.url)[1], data: b.url.split(',')[1] } : { type: 'text', text: b.text });
 const tick = () => new Promise(r => setImmediate(r));
@@ -164,4 +164,9 @@ test('codex: thread.started reports active model default effort and supported ef
   for (let i = 0; i < 40 && events.filter(e => e.type === 'turn.ended').length < 2; i++) await new Promise(r => setTimeout(r, 5));
   assert.equal('effort' in sent.filter(([m]) => m === 'turn/start').at(-1)[1], false);
   await session.close();
+});
+
+test('codex: emits ephemeral message.delta on item/agentMessage/delta', () => {
+  assert.deepEqual(codexEvents({ method: 'item/agentMessage/delta', params: { delta: 'Hello ' } }, {}), [{ type: 'message.delta', text: 'Hello ' }]);
+  assert.deepEqual(codexEvents({ method: 'item/agentMessage/delta', params: { delta: '' } }, {}), []);
 });

@@ -42,9 +42,10 @@ test('antigravity: a new session gets the folder, the kernel tools and blank\'s 
   assert.deepEqual(made.mcpServers, [{ name: 'blank', command: 'node', args: ['mcp.mjs', 't1'], env: [{ name: 'BLANK_HOME', value: '/h' }] }]);
   assert.match(made._meta.antigravity.systemPrompt.append, /blank/);
   assert.match(made._meta.antigravity.systemPrompt.append, /ask_question/);
-  assert.deepEqual(events.map(e => [e.type, e.text ?? e.name ?? e.status ?? e.reason ?? e.context?.used ?? null]), [
+  assert.deepEqual(events.filter(e => e.type !== 'message.delta').map(e => [e.type, e.text ?? e.name ?? e.status ?? e.reason ?? e.context?.used ?? null]), [
     ['thread.started', null], ['thinking', 'Looking for the plan first.'], ['tool.started', 'show'], ['tool.ended', 'ok'],
     ['message', 'Here is the plan, on your screen.'], ['usage', 2048], ['turn.ended', 'done']]);
+  assert.equal(events.filter(e => e.type === 'message.delta').map(e => e.text).join(''), 'Here is the plan, on your screen.');
   assert.equal(events[0].harness, 'antigravity');
   assert.equal('input' in events.find(e => e.type === 'tool.started'), false);
   assert.equal('output' in events.find(e => e.type === 'tool.ended'), false);

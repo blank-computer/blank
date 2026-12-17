@@ -584,6 +584,16 @@ const http = createServer(async (req, res) => {
       try { await launch(JSON.parse(await body(req)).app); } catch (e) { error = e.message; }
       return json(res, error ? 400 : 200, { error });
     }
+    // Direct phone notification outside any thread (e.g. a lead alert opening the Leads app).
+    if (path === '/notify' && req.method === 'POST') {
+      let data = {};
+      try { data = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      const title = String(data.title ?? '').trim().slice(0, 120), msg = String(data.body ?? '').trim().slice(0, 400);
+      const app = String(data.app ?? '').trim().slice(0, 80), tag = String(data.tag ?? '').trim().slice(0, 80);
+      if (!title && !msg) return json(res, 400, { error: 'send { "title": "…", "body": "…" }' });
+      const item = pushNotify({ title, body: msg, app, tag });
+      return json(res, 200, { ok: true, id: item.id });
+    }
     if (path === '/signin' && req.method === 'POST') {
       let error = null;
       try { await signin(JSON.parse(await body(req))); } catch (e) { error = e.message; }
@@ -642,6 +652,16 @@ const http = createServer(async (req, res) => {
 // Commands are sent once and never replayed.
 const windows = new Set();
 const deltaWindows = new Set(); // clients that understand single-thread { op: 'thread', thread } deltas
+let notifyId = 0;
+const recentNotifies = []; // direct app notifications kept briefly for reconnecting phones
+const pushNotify = n => {
+  notifyId = Math.max(notifyId + 1, Date.now());
+  const item = { op: 'notify', id: notifyId, t: Date.now(), title: n.title, body: n.body, app: n.app || '', tag: n.tag || '' };
+  recentNotifies.push(item);
+  while (recentNotifies.length > 20 || (recentNotifies.length && Date.now() - recentNotifies[0].t > 600_000)) recentNotifies.shift();
+  for (const send of windows) send(item);
+  return item;
+};
 function window(ws, req) {
   const localReq = !req?.headers?.['x-forwarded-for'] && /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req?.headers?.host || '');
   const sockets = new Map();
@@ -680,7 +700,10 @@ function window(ws, req) {
       if (msg.deltas) { slim = true; deltaWindows.add(send); }
       live = Boolean(msg.stream);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
-      return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
+      send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
+      const cutoff = Date.now() - 600_000;
+      for (const n of recentNotifies) if (n.t >= cutoff) send(n);
+      return;
     }
     if (!msg) return send({ op: 'error', message: 'bad json' });
     if (msg.op === 'stream') { live = Boolean(msg.on); return; }

@@ -1620,8 +1620,17 @@ const fitViewport = () => {
 if (vv) { vv.addEventListener('resize', fitViewport); vv.addEventListener('scroll', fitViewport); fitViewport(); }
 
 globalThis.blank = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
-// A tapped notification (the phone's shell) enters its thread; the threads may not have arrived yet.
-globalThis.blankOpen = id => openThread(id);
+// A tapped notification (the phone's shell) enters its thread or opens an app directly (app:<name>).
+globalThis.blankOpen = id => {
+  if (typeof id === 'string' && id.startsWith('app:')) {
+    const want = id.slice(4).toLowerCase();
+    return loadApps().then(list => {
+      const a = list.find(x => x.name?.toLowerCase() === want && x.url);
+      if (a) { closeMenu(); closeSheet(); openApp(a.name, a.url); }
+    });
+  }
+  return openThread(id);
+};
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
 if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }

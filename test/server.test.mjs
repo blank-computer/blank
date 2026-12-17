@@ -429,3 +429,26 @@ test('slim windows omit archived threads (keeping freshest per-harness limits) a
   assert.deepEqual(read.events.map(e => e.seq), [1, 5, 7], 'only visible events sent to slim windows');
   w.ws.close();
 });
+
+test('POST /notify: behind the secret, broadcasts direct app alerts to connected and reconnecting windows without touching any thread', async () => {
+  const waitFor = async (fn, ms = 2000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 20)); } throw new Error('timed out'); };
+  assert.equal((await fetch(`http://${base}/notify`, { method: 'POST', body: '{"title":"Hi"}' })).status, 401);
+  assert.equal((await fetch(`http://${base}/notify`, { method: 'POST', headers: auth, body: '{}' })).status, 400);
+  const w1 = window({ op: 'hello', secret });
+  await waitFor(() => w1.got.some(m => m.op === 'hello'));
+  const r = await fetch(`http://${base}/notify`, {
+    method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'New lead', body: 'BLK-123456', app: 'Leads', tag: 'leads:1' }),
+  });
+  assert.equal(r.status, 200);
+  const res = await r.json();
+  assert.equal(res.ok, true);
+  const live = await waitFor(() => w1.got.find(m => m.op === 'notify' && m.id === res.id));
+  assert.deepEqual([live.title, live.body, live.app, live.tag], ['New lead', 'BLK-123456', 'Leads', 'leads:1']);
+  w1.ws.close();
+  // A phone reconnecting right after still gets the recent alert.
+  const w2 = window({ op: 'hello', secret });
+  const replayed = await waitFor(() => w2.got.find(m => m.op === 'notify' && m.id === res.id));
+  assert.equal(replayed.app, 'Leads');
+  w2.ws.close();
+});

@@ -120,6 +120,7 @@ class Watch : Service() {
           when (msg.optString("op")) {
             "hello" -> { open = true; tries = 0; ws.send("""{"op":"threads"}""") }
             "threads" -> threads(msg.optJSONArray("threads") ?: JSONArray())
+            "notify" -> directNotify(msg)
           }
         }
       }
@@ -181,16 +182,33 @@ class Watch : Service() {
     edit.putBoolean("baseline", true).apply()
   }
 
-  private fun announce(thread: String, title: String, body: String) {
+  /** Direct notification outside any thread (e.g. an app alert that opens Leads on tap). */
+  private fun directNotify(msg: JSONObject) {
+    val id = msg.optLong("id", 0L)
+    val title = msg.optString("title")
+    val body = msg.optString("body")
+    if (title.isEmpty() && body.isEmpty()) return
+    val prefs = getSharedPreferences("announced", Context.MODE_PRIVATE)
+    val first = !prefs.getBoolean("baseline", false)
+    val last = prefs.getLong("direct_notify", 0L)
+    if (id > 0L && id <= last) return
+    if (id > last) prefs.edit().putLong("direct_notify", id).apply()
+    val app = msg.optString("app")
+    val tag = msg.optString("tag").ifEmpty { if (app.isNotEmpty()) "app:$app" else "notify" }
+    val target = app.takeIf { it.isNotEmpty() }?.let { "app:$it" }
+    if (!first && !front) announce(tag, title.ifEmpty { app }, body, target)
+  }
+
+  private fun announce(tag: String, title: String, body: String, target: String? = tag) {
     val n = NotificationCompat.Builder(this, "waiting")
       .setSmallIcon(R.drawable.ic_note)
       .setContentTitle(title)
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
-      .setContentIntent(opening(thread))
+      .setContentIntent(opening(target))
       .build()
-    runCatching { getSystemService(NotificationManager::class.java).notify(thread, 2, n) }
+    runCatching { getSystemService(NotificationManager::class.java).notify(tag, 2, n) }
   }
 
   private fun opening(thread: String?): PendingIntent {

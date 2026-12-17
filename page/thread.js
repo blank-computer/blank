@@ -175,7 +175,7 @@ export function shown(e, ctx) {
   if (media && !e.url) {
     const el = h(media);
     el.src = src;
-    if (media === 'img') { el.alt = name; el.onclick = () => ctx.lightbox(src, name); el.onload = ctx.settle; }
+    if (media === 'img') { el.alt = name; el.loading = 'lazy'; el.decoding = 'async'; el.onclick = () => ctx.lightbox(src, name); el.onload = ctx.settle; }
     else {
       el.controls = true; el.preload = 'none'; el.playsInline = true; el.onloadedmetadata = ctx.settle;
       if (media === 'video') el.poster = `/thumb?thread=${ctx.thread}&seq=${e.seq}`;

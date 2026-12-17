@@ -21,7 +21,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0 };
+const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0 };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -115,7 +115,7 @@ function receive(msg) {
     if (msg.identity) ownIdentity(msg.identity);
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
-  else if (msg.op === 'threads') gotThreads(msg.threads, true);
+  else if (msg.op === 'threads') { if (msg.limits) state.limits = msg.limits; gotThreads(msg.threads, true); }
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
@@ -458,7 +458,6 @@ function gotEvent(id, e) {
   if (e.type === 'prompt' && e.ref) confirm(e.ref);
   const v = state.view;
   if (!v || v.id !== id || !v.ready || e.seq <= v.last) return;
-  if (e.seq !== v.last + 1) state.gaps++;
   v.events.push(e);
   v.last = e.seq;
   scheduleRender();
@@ -469,7 +468,7 @@ $('log').addEventListener('scroll', () => {
   state.stuck = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   if (v?.ready && !v.done && !v.loading && log.scrollTop < 800) {
     v.loading = true;
-    send({ op: 'read', thread: v.id, from: Math.max(1, v.first - 200), to: v.first - 1 }) || (v.loading = false);
+    send({ op: 'read', thread: v.id, to: v.first - 1 }) || (v.loading = false);
   }
 }, { passive: true });
 const settle = () => { if (state.stuck) $('log').scrollTop = $('log').scrollHeight; };
@@ -1388,11 +1387,13 @@ function apiCostOf(harness, tok) {
 function limitsOf() {
   const by = new Map();
   for (const id of state.signedIn ?? state.harnesses ?? []) by.set(id, null);
-  for (const t of state.threads) {
-    if (!by.has(t.harness)) by.set(t.harness, null);
-    const l = t.limits, m = by.get(t.harness);
-    if (l?.windows && !(m?.t >= l.t)) by.set(t.harness, { t: l.t, plan: l.plan ?? m?.plan ?? null, windows: l.windows.filter(w => w?.name).map(w => ({ ...w, used: Number(w.used) || 0 })) });
-  }
+  const take = (harness, l) => {
+    if (!by.has(harness)) by.set(harness, null);
+    const m = by.get(harness);
+    if (l?.windows && !(m?.t >= l.t)) by.set(harness, { t: l.t, plan: l.plan ?? m?.plan ?? null, windows: l.windows.filter(w => w?.name).map(w => ({ ...w, used: Number(w.used) || 0 })) });
+  };
+  for (const [h, l] of Object.entries(state.limits ?? {})) take(h, l);
+  for (const t of state.threads) take(t.harness, t.limits);
   for (const [k, m] of by) if (m) m.windows = m.windows.map(w => w.resets && w.resets < Date.now() ? { ...w, used: 0, resets: null } : w);
   return by;
 }

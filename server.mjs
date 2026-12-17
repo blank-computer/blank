@@ -185,20 +185,53 @@ const usageTracker = createUsageTracker({
 });
 const usageStatsCache = cached(300_000, 30_000, () => usageTracker.compute());
 
+// Events the page actually draws (everything else—thinking, tool calls, sub-agent internals, usage—stays in log.jsonl).
+const uiEvent = e => !e.parent && (['prompt', 'message', 'answered', 'turn.ended', 'shown', 'question.asked', 'permission.asked', 'notify', 'compaction'].includes(e.type)
+  || (e.type === 'notice' && !/^set \{/.test(e.text ?? ''))
+  || (e.type === 'usage' && Boolean(e.limit)));
+
+// Freshest usage limits per harness across all threads (so archived threads need not be sent just for usage rings).
+const latestLimits = list => {
+  const by = {};
+  for (const t of list) if (t.limits?.windows && !(by[t.harness]?.t >= t.limits.t)) by[t.harness] = t.limits;
+  return by;
+};
+
 // Reads lines from..to directly from a thread's append-only log without spawning a thread process.
 // Scans newline byte offsets in the raw Buffer so only the requested slice is decoded and parsed.
-function readLogSlice(id, reqFrom, reqTo) {
+// When `visible` is true, walks backwards from `to` collecting up to 60 UI-visible events (stopping on a prompt boundary).
+function readLogSlice(id, reqFrom, reqTo, visible = false) {
   let bytes;
   try { bytes = readFileSync(logPath(id)); } catch (e) { if (e.code === 'ENOENT') return { from: 1, to: 0, last: 0, events: [] }; throw e; }
   const ends = [];
   for (let i = bytes.indexOf(0x0a); i !== -1; i = bytes.indexOf(0x0a, i + 1)) ends.push(i);
   const last = ends.length;
   const to = Math.min(last, Number(reqTo) || last);
+  if (visible && !reqFrom) {
+    const events = [];
+    let from = to + 1;
+    for (let n = to; n >= 1; n--) {
+      from = n;
+      const start = n === 1 ? 0 : ends[n - 2] + 1;
+      try {
+        const e = JSON.parse(bytes.subarray(start, ends[n - 1]).toString('utf8'));
+        if (uiEvent(e)) {
+          events.push(e);
+          if (events.length >= 60 && e.type === 'prompt' || events.length >= 100) break;
+        }
+      } catch {}
+    }
+    events.reverse();
+    return { from: to ? from : 1, to, last, events };
+  }
   const from = Math.max(1, Number(reqFrom) || to - 199);
   const events = [];
   for (let n = from; n <= to; n++) {
     const start = n === 1 ? 0 : ends[n - 2] + 1;
-    try { events.push(JSON.parse(bytes.subarray(start, ends[n - 1]).toString('utf8'))); } catch {}
+    try {
+      const e = JSON.parse(bytes.subarray(start, ends[n - 1]).toString('utf8'));
+      if (!visible || uiEvent(e)) events.push(e);
+    } catch {}
   }
   return { from, to, last, events };
 }
@@ -578,6 +611,7 @@ const deltaWindows = new Set(); // clients that understand single-thread { op: '
 function window(ws, req) {
   const localReq = !req?.headers?.['x-forwarded-for'] && /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req?.headers?.host || '');
   const sockets = new Map();
+  let slim = false;
   const send = obj => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); };
   async function socket(id) {
     if (sockets.has(id)) return sockets.get(id);
@@ -589,6 +623,7 @@ function window(ws, req) {
     createInterface({ input: s }).on('error', () => {}).on('line', line => {
       let msg;
       try { msg = JSON.parse(line); } catch { return; }
+      if (msg.seq && slim && !uiEvent(msg)) return;
       send(msg.seq ? { op: 'event', thread: id, event: msg } : { ...msg, thread: id });
     });
     await new Promise((ok, fail) => { s.once('connect', ok); s.once('error', fail); });
@@ -607,7 +642,7 @@ function window(ws, req) {
     if (!hello) {
       if (msg?.op !== 'hello' || !paired(msg.secret)) return ws.close(4001, 'hello');
       hello = true; clearTimeout(shut); windows.add(send);
-      if (msg.deltas) deltaWindows.add(send);
+      if (msg.deltas) { slim = true; deltaWindows.add(send); }
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
       return send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
     }
@@ -615,7 +650,10 @@ function window(ws, req) {
     if (msg.op === 'used') { if (shells.has(send)) shells.get(send).used = Date.now(); return; }
     if (msg.op === 'browsed') { const r = browsing.get(msg.id); if (r?.to === send) r.done(msg.error ? { status: 502, error: String(msg.error) } : { result: msg.result }); return; }
     try {
-      if (msg.op === 'threads') return send({ op: 'threads', threads: await threads() });
+      if (msg.op === 'threads') {
+        const list = await threads();
+        return send(slim ? { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list) } : { op: 'threads', threads: list });
+      }
       if (msg.op === 'new') {
         if (!HARNESSES.includes(msg.harness)) throw new Error(`unknown harness ${msg.harness}`);
         const id = randomUUID().slice(0, 8);
@@ -629,7 +667,7 @@ function window(ws, req) {
       if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
       if (shells.has(send) && ['prompt', 'respond'].includes(msg.op)) shells.get(send).used = Date.now();
       if (!validId(msg.thread) || !existsSync(threadDir(msg.thread))) throw new Error(`no thread ${msg.thread}`);
-      if (msg.op === 'read') return send({ op: 'read', thread: msg.thread, ...readLogSlice(msg.thread, msg.from, msg.to) });
+      if (msg.op === 'read') return send({ op: 'read', thread: msg.thread, ...readLogSlice(msg.thread, msg.from, msg.to, slim) });
       const { thread, ...rest } = msg;
       if (msg.op === 'sub') { sockets.get(thread)?.destroy(); sockets.delete(thread); } // a fresh replay on a fresh socket
       (await socket(thread)).write(JSON.stringify(rest) + '\n');
@@ -651,7 +689,11 @@ const changed = id => {
     if (!windows.size) return;
     if (all || deltaWindows.size < windows.size) {
       const list = await threads();
-      for (const send of windows) if (all || !deltaWindows.has(send)) send({ op: 'threads', threads: list });
+      const active = { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list) };
+      for (const send of windows) {
+        if (all && deltaWindows.has(send)) send(active);
+        else if (!deltaWindows.has(send)) send({ op: 'threads', threads: list });
+      }
     }
     if (!all && deltaWindows.size && ids.length) {
       for (const tid of ids) {
@@ -672,7 +714,7 @@ function watchAll() {
 watch(threadsDir, () => { watchAll(); changed(); });
 watchAll();
 
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 } });
 http.on('upgrade', (req, sock, head) => {
   if (new URL(req.url, 'http://x').pathname !== '/ws') { sock.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
   wss.handleUpgrade(req, sock, head, ws => window(ws, req));

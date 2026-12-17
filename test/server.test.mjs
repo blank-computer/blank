@@ -400,3 +400,32 @@ test('an update that changed a core page file they have their own version of: li
   unlinkSync(join(home, 'page-updates'));
   assert.deepEqual(await notices(), []);
 });
+
+test('slim windows omit archived threads (keeping freshest per-harness limits) and filter hidden events on read', async () => {
+  mkdirSync(join(home, 'threads', 'arch1'), { recursive: true });
+  writeFileSync(join(home, 'threads', 'arch1', 'meta.json'), JSON.stringify({
+    harness: 'codex', cwd: home, created: 1, archived: true,
+    limits: { t: 9999, windows: [{ name: '5 hours', used: 0.25, resets: 9999999999999 }] },
+  }));
+  writeFileSync(join(home, 'threads', 'arch1', 'log.jsonl'), [
+    { seq: 1, t: 1, type: 'prompt', blocks: [{ type: 'text', text: 'hi' }] },
+    { seq: 2, t: 2, type: 'thinking', text: 'hidden thought' },
+    { seq: 3, t: 3, type: 'tool.started', id: 't1', name: 'Bash', title: 'ls' },
+    { seq: 4, t: 4, type: 'message', role: 'assistant', text: 'subagent msg', parent: 'sub1' },
+    { seq: 5, t: 5, type: 'message', role: 'assistant', text: 'visible reply' },
+    { seq: 6, t: 6, type: 'usage', context: { used: 100, size: 1000 } },
+    { seq: 7, t: 7, type: 'turn.ended', reason: 'done' },
+  ].map(e => JSON.stringify(e)).join('\n') + '\n');
+  const w = window({ op: 'hello', secret, deltas: true });
+  for (let i = 0; i < 50 && !w.got.some(m => m.op === 'hello'); i++) await new Promise(r => setTimeout(r, 20));
+  w.ws.send(JSON.stringify({ op: 'threads' }));
+  for (let i = 0; i < 50 && !w.got.some(m => m.op === 'threads'); i++) await new Promise(r => setTimeout(r, 20));
+  const msg = w.got.find(m => m.op === 'threads');
+  assert.ok(!msg.threads.some(t => t.id === 'arch1'), 'archived threads omitted from slim dashboard payload');
+  assert.equal(msg.limits.codex.windows[0].used, 0.25, 'archived thread limits preserved for usage rings');
+  w.ws.send(JSON.stringify({ op: 'read', thread: 'arch1' }));
+  for (let i = 0; i < 50 && !w.got.some(m => m.op === 'read'); i++) await new Promise(r => setTimeout(r, 20));
+  const read = w.got.find(m => m.op === 'read');
+  assert.deepEqual(read.events.map(e => e.seq), [1, 5, 7], 'only visible events sent to slim windows');
+  w.ws.close();
+});

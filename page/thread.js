@@ -176,7 +176,10 @@ export function shown(e, ctx) {
     const el = h(media);
     el.src = src;
     if (media === 'img') { el.alt = name; el.onclick = () => ctx.lightbox(src, name); el.onload = ctx.settle; }
-    else { el.controls = true; el.preload = 'metadata'; el.playsInline = true; el.onloadedmetadata = ctx.settle; }
+    else {
+      el.controls = true; el.preload = 'none'; el.playsInline = true; el.onloadedmetadata = ctx.settle;
+      if (media === 'video') el.poster = `/thumb?thread=${ctx.thread}&seq=${e.seq}`;
+    }
     fig.append(el);
   }
   const bar = h('figcaption');

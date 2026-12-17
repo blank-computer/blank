@@ -318,7 +318,9 @@ function sendFile(req, res, path, policy = 'sandbox', name = null, cacheControl 
     return res.writeHead(200, { ...headers, 'content-length': body.length }).end(req.method === 'HEAD' ? undefined : body);
   } else res.writeHead(200, { ...headers, 'content-length': size });
   if (!size || req.method === 'HEAD') return res.end();
-  createReadStream(path, { start, end }).on('error', () => res.destroy()).pipe(res);
+  const rs = createReadStream(path, { start, end });
+  res.on('close', () => rs.destroy());
+  rs.on('error', () => res.destroy()).pipe(res);
 }
 
 // The agent's browser: a request is handed to one window and waited for: the device he named (`window`:
@@ -445,7 +447,7 @@ const http = createServer(async (req, res) => {
       const file = upload ? join(threadDir(thread), 'uploads', basename(upload)) : shown;
       if (!file || !existsSync(file) || !statSync(file).isFile()) return json(res, 404, { error: 'nothing shown there' });
       const label = upload ? basename(file).replace(/^[0-9a-f]{8}-/, '') : basename(event.path ?? file);
-      return sendFile(req, res, file, 'sandbox', label);
+      return sendFile(req, res, file, 'sandbox', label, 'private, max-age=3600');
     }
     if (path === '/thumb' && ['GET', 'HEAD'].includes(req.method)) {
       const seq = Number(url.searchParams.get('seq'));

@@ -800,6 +800,7 @@ async function openItem(e) {
     body = h({ image: 'img', video: 'video', audio: 'audio' }[e.kind]);
     body.src = file;
     if (e.kind !== 'image') { body.controls = true; body.playsInline = true; }
+    if (e.kind === 'video' && e.seq) body.poster = `/thumb?thread=${threadId}&seq=${e.seq}`;
   }
   fill(body, { name, tab: file, down: file });
 }

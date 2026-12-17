@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- blank's one look: the page's grey ground, ink and blue, for the bars, the moment before the page loads and
-       the pairing screen; the launcher icon is the outline tile on its light ground. -->
+       the pairing screen; the launcher icon is a pure blank soft-grey tile. -->
   <color name="ground">#BFBDBD</color>
   <color name="ink">#121212</color>
   <color name="muted">#3D3B3B</color>

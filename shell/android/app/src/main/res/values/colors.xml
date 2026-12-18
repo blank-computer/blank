@@ -2,7 +2,7 @@
 <resources>
   <!-- blank's one look: the page's grey ground, ink and blue, for the bars, the moment before the page loads and
        the pairing screen; the launcher icon is a pure blank soft-grey tile. -->
-  <color name="ground">#BFBDBD</color>
+  <color name="ground">#E6E5E5</color>
   <color name="ink">#121212</color>
   <color name="muted">#3D3B3B</color>
   <color name="accent">#5A78FF</color>

@@ -645,7 +645,7 @@ const http = createServer(async (req, res) => {
     if (path === '/manifest.webmanifest' && req.method === 'GET') {
       const { name, icon } = identity(), file = iconFile() ?? 'blank-icon.svg';
       return res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' }).end(JSON.stringify({
-        name, short_name: name, start_url: '/', display: 'standalone', background_color: '#BFBDBD', theme_color: '#BFBDBD',
+        name, short_name: name, start_url: '/', display: 'standalone', background_color: '#E6E5E5', theme_color: '#E6E5E5',
         icons: [{ src: `/icon?v=${icon}`, sizes: file.endsWith('.png') ? '512x512' : 'any', type: mimeOf(file), purpose: 'any' }] }));
     }
     if (path === '/identity' && req.method === 'POST') {

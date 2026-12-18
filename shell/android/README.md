@@ -8,7 +8,7 @@ app owns only what a page cannot do on a phone:
   Address and secret stay in the app's private storage. To unpair, clear the app's storage in Android's settings.
 - **The page** in one WebView, edge to edge. It finds `window.blankShell = {kind: 'android', view, viewDo,
   viewEval, edges}` before its script runs. The status and navigation bars are transparent, with no contrast
-  scrim and dark icons, and the page's view runs under them, so what shows there is the page's own grey #BFBDBD;
+  scrim and dark icons, and the page's view runs under them, so what shows there is the page's own grey #E6E5E5;
   `blankShell.edges()` (and `window.blankEdges(e)` when they change) gives the page the bars' sizes in CSS
   pixels to keep clear of (the navigation bar's as 0 while the keyboard covers it). The keyboard shrinks the page's
   view from its foot (and with it the floating panel's), so the input bar and a focused field stay above it on every

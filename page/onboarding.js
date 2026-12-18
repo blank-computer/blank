@@ -1030,12 +1030,12 @@ The picture follows you. Start any reply that moves to a topic with exactly one 
 Put any choice I make into the directive (for example \`<!-- stage: identity theme=sage -->\`).
 
 Walk me through, in this order:
-1. Memory. Offer to copy my past sessions into ~/.blank/record/ so every agent can search them (copies only; the originals stay untouched). If I agree, run \`node ~/blank/import.mjs\` and tell me how many came in, then use \`memory unified\`. Mention I can bring ChatGPT or Cursor history later.
+1. Where my agents live & memory. First check briefly if I run agents on other machines or in the cloud (desktop + laptop, VPS, etc.): blank works best with ONE home machine holding ~/.blank/ as the single source of truth so verbatim logs never split and go stale, while other devices connect to it over Tailscale (and old logs from other machines or tools like ChatGPT/Cursor can be pulled in once). Then offer to copy this computer's past sessions into ~/.blank/record/ so every agent can search them (copies only; originals stay untouched). If I agree, run \`node ~/blank/import.mjs\` and tell me how many came in, then use \`memory unified\`.
 2. My computer. Say in a sentence what is already here (read only; nothing moved).
 3. Where new work goes: workbench, organize, or my own folders. Show each one as I consider it.
 4. A name for my blank (default "blank") and a light.
 5. Finish with \`<!-- stage: done -->\` and one line.
-Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself: the setup screen saves my choices from your directives when I press Open blank.
+Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself (unless I asked for custom folder notes beyond the three presets, which you may note in ~/.blank/prompt.md after setup): the setup screen saves my choices from your directives when I press Open blank.
 
 What is on this computer (read just now):
 Agents: ${agents}

@@ -339,6 +339,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       search_memory: 'Searching memory…',
       show_in_view: 'Pulling into view…',
       show_question: 'Pulling question into view…',
+      open_thread: 'Opening thread…',
       open_browser: 'Opening browser…',
       clear_view: 'Clearing view…',
     };
@@ -361,6 +362,8 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
         } else if (res.stage) {
           if (res.stage.kind === 'clear') {
             stageItem = null; renderStageCard();
+          } else if (res.stage.kind === 'thread') {
+            onOpenThread?.(res.stage.threadId);
           } else if (res.stage.kind === 'browser') {
             onOpenBrowser?.(res.stage.url);
           } else if (res.stage.kind === 'media' || res.stage.kind === 'question') {

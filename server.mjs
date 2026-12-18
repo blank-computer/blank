@@ -856,6 +856,12 @@ const http = createServer(async (req, res) => {
             stage: { kind: 'question', threadId: tid, threadTitle: meta.title || 'Thread', harness: meta.harness, question: q },
           }));
         }
+        if (name === 'open_thread') {
+          const tid = String(args.thread_id || '').trim();
+          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
+          const meta = readMetaCached(tid);
+          return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', stage: { kind: 'thread', threadId: tid, title: meta.title || 'Untitled' } }));
+        }
         if (name === 'open_browser') {
           const u = typeof args.url === 'string' && args.url.trim() ? args.url.trim() : null;
           return json(res, 200, { ok: true, stage: { kind: 'browser', url: u } });

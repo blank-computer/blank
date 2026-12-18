@@ -144,6 +144,18 @@ export const LIVE_TOOLS = [
   },
   {
     type: 'function',
+    name: 'open_thread',
+    description: 'Open a thread directly on the person\'s screen so they can view its full conversation and replies while Live keeps running.',
+    parameters: {
+      type: 'object',
+      properties: {
+        thread_id: { type: 'string', description: 'The thread id to open on screen.' },
+      },
+      required: ['thread_id'],
+    },
+  },
+  {
+    type: 'function',
     name: 'open_browser',
     description: 'Bring the shared browser panel into view (optionally navigating to a URL).',
     parameters: {
@@ -322,7 +334,7 @@ export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL
     `You are the live speech-to-speech front door for ${name}, running on OpenAI's \`${model}\` real-time voice model.`,
     `You are talking out loud directly with the person who owns this computer. Keep replies crisp, warm, natural, and spoken (1 to 3 short sentences — never read out raw code, long paths, markdown syntax, or bullet lists).`,
     `Your job is to be their fast, calm voice orchestrator: listen to what they want, relay prompts into existing threads (send_to_thread), spawn new threads for new tasks (start_thread), switch a thread's harness when needed or when one hits a usage limit (switch_harness), read back status or answers (list_threads, read_thread), answer waiting questions (answer_question), stop runaway work (stop_thread), close/archive finished threads (close_thread), call connected MCP tools (call_mcp), and check verbatim history (search_memory) before guessing.`,
-    `You also control the calm open canvas right in front of them: pull images, videos, animations, or pages from any thread straight into view (show_in_view), pull a waiting question card into view (show_question), open the browser (open_browser), or clear the stage (clear_view) whenever it helps them see what you're talking about.`,
+    `You also control the calm open canvas right in front of them: pull images, videos, animations, or pages from any thread straight into view (show_in_view), pull a waiting question card into view (show_question), open a thread right onto their screen (open_thread), open the browser (open_browser), or clear the stage (clear_view) whenever it helps them see what you're talking about.`,
     `When they ask you to do substantive work (coding, building, researching, editing), immediately spawn or relay to a thread and tell them briefly which agent is on it — do not pretend you edited files yourself.`,
     `If a [Thread update] system note arrives during the conversation, relay the key news naturally in a sentence without interrupting awkwardly.`,
     `Installed harnesses on this computer: ${hList}.`,

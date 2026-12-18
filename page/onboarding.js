@@ -907,7 +907,7 @@ function createStage(canvas, card) {
       ctx.restore();
     }
 
-    // Computer frosted tile
+    // Computer frosted tile (labelled with their real OS / hostname)
     ctx.save();
     ctx.globalAlpha = phoneState.comp.a * M;
     const cs = phoneState.comp.s;
@@ -915,26 +915,37 @@ function createStage(canvas, card) {
     // minimal screen inner bezel + stand line
     rr(lx - (cw * cs) / 2 + 12, ly - (ch * cs) / 2 + 12, cw * cs - 24, ch * cs - 30, 7);
     ctx.strokeStyle = INK(0.18); ctx.lineWidth = 1.1; ctx.stroke();
+    const osBadge = data.hostOsLabel || 'Computer';
+    text(fitText(osBadge, `500 11px ${MONO}`, cw * cs - 32), lx, ly - 3, `500 11px ${MONO}`, INK(0.5), 'center');
     ctx.beginPath(); ctx.moveTo(lx - 24, ly + (ch * cs) / 2 + 10); ctx.lineTo(lx + 24, ly + (ch * cs) / 2 + 10);
     ctx.strokeStyle = INK(0.28); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
-    text('This computer', lx, ly + (ch * cs) / 2 + 30, `500 12.5px "Inter Tight", Inter, sans-serif`, INK(0.8), 'center');
+    text(fitText(data.hostName || 'This computer', `500 12.5px "Inter Tight", Inter, sans-serif`, 170), lx, ly + (ch * cs) / 2 + 30, `500 12.5px "Inter Tight", Inter, sans-serif`, INK(0.8), 'center');
     ctx.restore();
 
-    // Phone frosted tile
+    // Phone frosted tile (adapts to Android pinhole vs iPhone Dynamic Island)
     ctx.save();
     ctx.globalAlpha = phoneState.mob.a * M;
     const ms = phoneState.mob.s;
+    const phoneOs = String(data.phoneOs || '').toLowerCase();
     glassRect(rx - (pw * ms) / 2, ry - (ph * ms) / 2, pw * ms, ph * ms, 18, { a: 1, lift: 0.45, body: 0.64 });
-    // top speaker capsule + bottom home indicator
-    ctx.beginPath(); ctx.moveTo(rx - 10, ry - (ph * ms) / 2 + 12); ctx.lineTo(rx + 10, ry - (ph * ms) / 2 + 12);
-    ctx.strokeStyle = INK(0.22); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
+    if (phoneOs === 'iphone' || phoneOs === 'ios') {
+      rr(rx - 13, ry - (ph * ms) / 2 + 9, 26, 7, 3.5);
+      ctx.fillStyle = INK(0.28); ctx.fill();
+    } else if (phoneOs === 'android') {
+      ctx.fillStyle = INK(0.28);
+      ctx.beginPath(); ctx.arc(rx, ry - (ph * ms) / 2 + 12, 2.6, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.moveTo(rx - 10, ry - (ph * ms) / 2 + 12); ctx.lineTo(rx + 10, ry - (ph * ms) / 2 + 12);
+      ctx.strokeStyle = INK(0.22); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
+    }
     ctx.beginPath(); ctx.moveTo(rx - 14, ry + (ph * ms) / 2 - 10); ctx.lineTo(rx + 14, ry + (ph * ms) / 2 - 10);
     ctx.strokeStyle = INK(0.22); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
     if (cB > 0.1) {
       ctx.fillStyle = rgba(pal.mark, 0.85 * cB);
       ctx.beginPath(); ctx.arc(rx, ry, 4.5, 0, Math.PI * 2); ctx.fill();
     }
-    text('Your phone', rx, ry + (ph * ms) / 2 + 24, `500 12.5px "Inter Tight", Inter, sans-serif`, INK(0.8), 'center');
+    const mobLabel = (phoneOs === 'iphone' || phoneOs === 'ios') ? 'iPhone · Safari' : phoneOs === 'android' ? 'Android · app' : 'Your phone';
+    text(mobLabel, rx, ry + (ph * ms) / 2 + 24, `500 12.5px "Inter Tight", Inter, sans-serif`, INK(0.8), 'center');
     ctx.restore();
   }
 
@@ -1081,6 +1092,9 @@ if (KIT_MODE) {
     mcpUnified: qs.get('unified') === '1',
     phoneConnected: qs.get('connected') === '1',
     pairOrigin: qs.get('connected') === '1' ? 'https://my-computer.tailnet.ts.net' : null,
+    phoneOs: qs.get('phone') || '',
+    hostOsLabel: qs.get('os') || 'Linux',
+    hostName: qs.get('host') || 'laptop-1',
   });
 } else {
   runOnboarding();
@@ -1102,8 +1116,8 @@ async function runOnboarding() {
   const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
   const st = {
-    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 },
-    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 }, platform: { os: 'linux', label: 'Linux', host: 'This computer' },
+    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
@@ -1146,6 +1160,7 @@ async function runOnboarding() {
     st.scan = d.scan || st.scan;
     st.mcps = d.mcps || st.mcps;
     if (d.pair) { st.pair = d.pair; if (d.pair.origin) st.phoneConnected = true; }
+    if (d.platform) st.platform = d.platform;
     if (d.identity?.name && d.identity.name !== 'blank') st.name = d.identity.name;
     if (d.identity?.icon) syncIcon(d.identity.icon);
     st.chosen ??= st.harnesses.find(h => h.signedIn)?.id ?? null;
@@ -1405,8 +1420,8 @@ Your **animation kit** — put one hidden directive line at the start of any rep
 <!-- stage: workbench items="a,b,c,d" repos="r1,r2" -->         one permanent ~/workbench/ folder for creations (never moved, linked to ground truth)
 <!-- stage: organize items="a,b,c,d" repos="r1,r2" -->          loose folders/files lifting into ~/workbench/ while git repos glow protected
 <!-- stage: custom dir="~/path" items="a,b,c" repos="r1" -->    a custom folder of my own; nothing moved automatically
-<!-- stage: phone -->                                           computer & phone awaiting private Tailscale link
-<!-- stage: phone connected -->                                 computer & phone bridged over private Tailscale HTTPS
+<!-- stage: phone os=android|iphone -->                          computer & phone awaiting private Tailscale link (set os once known)
+<!-- stage: phone os=android|iphone connected -->                computer & phone bridged over private Tailscale HTTPS
 <!-- stage: identity theme=paper name=Studio -->                my app tile, name and light (theme: stock, paper, slate or sage; both optional)
 <!-- stage: done -->                                            ready to enter
 
@@ -1417,12 +1432,17 @@ Core principles to guide a natural, personal setup (adapt the flow to what is ac
   1. \`Use ~/workbench (new work only)\` — leave my existing folders untouched; new agent creations live permanently in \`~/workbench/\`.
   2. \`Organize my existing folders too\` — set up \`~/workbench/\` and open a guided tidy thread right after setup (proposes a move plan first; git repos stay untouched).
   3. \`Keep my current folder setup\` — I already have a folder system; tell blank where new work goes and don't move anything.
-- **Phone & Tailscale (\`phone\` → \`phone connected\`):** Emit \`<!-- stage: phone -->\` (or \`<!-- stage: phone connected -->\` if Tailscale Serve is already active) and ask if I want to connect my phone now or later (Android app or iPhone Safari, privately over Tailscale). If I want to set it up now: help install/check Tailscale if needed, run \`tailscale serve --bg http://127.0.0.1:${st.pair?.port || 5070}\` if it isn't serving yet, emit \`<!-- stage: phone connected -->\`, and tell me the quick pairing step (Android: install \`https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk\` and copy my pairing link from **Settings → Pair your phone**; iPhone: open that link in Safari → Add to Home Screen). If I choose Later, move straight on.
+- **Phone & Tailscale (\`phone\` → \`phone connected\`):** Emit \`<!-- stage: phone -->\` (or \`<!-- stage: phone connected -->\` if Tailscale Serve is already active) and ask which phone I want to connect (\`Android\`, \`iPhone\`, or \`Later\`). Tailor every instruction strictly to MY actual computer OS (**${st.platform?.label || 'this computer'}**) and chosen phone:
+  - **Tailscale on ${st.platform?.label || 'this computer'}:** ${st.platform?.os === 'macos' ? 'if not installed, install Tailscale via Homebrew (`brew install --cask tailscale`) or the Mac App Store, sign in, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.' : st.platform?.os === 'wsl' || st.platform?.os === 'windows' ? 'install Tailscale inside WSL (or on Windows with WSL forwarding), sign in, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.' : 'if not installed, install via `curl -fsSL https://tailscale.com/install.sh | sh` and `sudo tailscale up`, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.'}
+  - **Android (\`<!-- stage: phone os=android connected -->\`):** Install Tailscale on Android (same account), install \`https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk\`, and paste the private pairing link from **Settings → Pair your phone** (native Android app + notifications; can also build \`shell/android\` with custom name/icon later).
+  - **iPhone (\`<!-- stage: phone os=iphone connected -->\`):** Install Tailscale on iPhone (same account), open the private pairing link from **Settings → Pair your phone** in **Safari**, and tap **Share → Add to Home Screen** (full-screen web app with custom icon; native \`shell/ios\` build is available if they have a Mac + Apple Developer account).
+  - If I choose \`Later\`, skip straight to look & name without nagging.
 - **Make it mine (\`identity\`):** Preview light (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`) with \`theme=...\`, then ask if I want to give blank my own name or custom icon. **Fast icon rule:** if I ask for a custom icon, write ONE clean minimal \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">\` directly to \`~/.blank/icon.svg\` in a single file write — DO NOT inspect blank's source files or render PNG previews with rsvg/magick; keep it under ~30 lines of crisp bold vector shapes on a transparent background so it appears live on the tile within seconds.
 - **Finish (\`done\`):** Confirm what we set up (if I chose \`Organize my existing folders too\`, mention that pressing Open will start a fresh thread ready to plan the tidy), emit \`<!-- stage: done -->\`, and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
 Do not write \`~/.blank/prompt.md\`, \`name\`, \`theme.css\`, or \`onboarded\` yourself unless I ask for custom folder notes, a custom icon, or \`~/.blank/mcp.json\`: pressing Open saves my workspace, theme, and name from your directives and archives this setup thread cleanly.
 
 What is on this computer right now (read-only snapshot):
+Computer: ${st.platform?.label || 'Unknown OS'} (${st.platform?.host || 'local'})
 Agents: ${agents}
 Tailscale: ${tailscaleLine}
 Past sessions:
@@ -1822,9 +1842,10 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
       }
     }
     if (scene === 'phone') {
+      if (kv.os) st.phoneOs = kv.os.toLowerCase();
       if (rest.includes('connected')) {
         st.phoneConnected = true;
-        fetchState(true).then(() => stage.updateData({ phoneConnected: true, pairOrigin: st.pair?.origin || null }));
+        fetchState(true).then(() => stage.updateData({ phoneConnected: true, pairOrigin: st.pair?.origin || null, phoneOs: st.phoneOs, hostOsLabel: st.platform?.label, hostName: st.platform?.host }));
       } else {
         st.phoneConnected = Boolean(st.pair?.origin);
       }
@@ -1843,7 +1864,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     if (scene === 'agents') return { harnesses: harnessData() };
     if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
     if (scene === 'mcp') return { discovered: st.mcps.discovered, existing: st.mcps.existing, mcpNames: st.mcpItems, mcpUnified: st.mcpUnified };
-    if (scene === 'phone') return { phoneConnected: st.phoneConnected, pairOrigin: st.pair?.origin || null };
+    if (scene === 'phone') return { phoneConnected: st.phoneConnected, pairOrigin: st.pair?.origin || null, phoneOs: st.phoneOs, hostOsLabel: st.platform?.label, hostName: st.platform?.host };
     if (scene === 'scan') return { clusters: st.scan.clusters };
     if (['workbench', 'organize', 'custom'].includes(scene)) {
       return { customDir: st.customDir || '~/projects', toDir: st.toDir || '~/workbench/', itemNames: itemNames(), repoNames: repoNames() };

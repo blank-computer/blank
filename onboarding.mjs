@@ -2,7 +2,7 @@
 // Everything here is non-destructive: scanning never touches disk, and applying only writes
 // to $BLANK_HOME/ (prompt.md, name, theme.css, onboarded) and creates ~/workbench if chosen.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { importSessions } from './import.mjs';
 
@@ -36,6 +36,20 @@ function countFolder(dir) {
   }
   if (items === 0) return null;
   return { items, dirs, files, repos, sample };
+}
+
+/** Detect the host OS (distinguishing WSL from native Linux) and computer name for personalized onboarding. */
+export function detectPlatform() {
+  let os = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
+  if (os === 'linux') {
+    try {
+      const v = readFileSync('/proc/version', 'utf8');
+      if (/microsoft|wsl/i.test(v)) os = 'wsl';
+    } catch {}
+  }
+  const labels = { macos: 'macOS', linux: 'Linux', wsl: 'Windows (WSL)', windows: 'Windows' };
+  const host = String(hostname() || '').replace(/\.local$/, '').slice(0, 32) || 'This computer';
+  return { os, label: labels[os] || os, host };
 }
 
 /** Fast, read-only scan of the user's home directory so onboarding can visualize existing folders. */

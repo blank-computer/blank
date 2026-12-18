@@ -297,3 +297,19 @@ export function markOnboarded(root, data = { skipped: true }) {
   writeFileSync(join(root, 'onboarded'), JSON.stringify({ at: Date.now(), ...data }, null, 2) + '\n');
   return { ok: true };
 }
+
+export function feedbackDismissed(root) {
+  try { return Boolean(JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'))?.feedbackDismissed); }
+  catch { return false; }
+}
+
+export function dismissFeedback(root) {
+  const file = join(root, 'onboarded');
+  let cur = {};
+  try { cur = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+  const next = { ...cur, feedbackDismissed: true, feedbackAt: Date.now() };
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
+  renameSync(tmp, file);
+  return { ok: true };
+}

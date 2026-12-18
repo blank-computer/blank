@@ -316,6 +316,9 @@ function drawDash() {
     }
   } else lastShelfSig = '';
   drawWaiting();
+  const realCount = state.threads.filter(t => !t.archived && t.last).length;
+  const fb = $('feedback');
+  if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 3;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
 }
@@ -1403,6 +1406,10 @@ async function welcome(asked) {
   }
   if (!asked) {
     const ob = await fetch('/onboarding/state', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
+    if (ob) {
+      state.feedbackDismissed = Boolean(ob.feedbackDismissed);
+      drawDash();
+    }
     if (ob && !ob.onboarded && !ob.hasThreads) {
       location.href = '/onboarding.html';
       return;
@@ -1427,6 +1434,13 @@ async function welcome(asked) {
   $('app').classList.add('welcome');
   harnesses(box, list);
 }
+const dismissFounderCard = () => {
+  state.feedbackDismissed = true;
+  if ($('feedback')) $('feedback').hidden = true;
+  fetch('/onboarding/feedback', { method: 'POST', headers: auth }).catch(() => {});
+};
+if ($('feedback-dismiss')) $('feedback-dismiss').onclick = dismissFounderCard;
+if ($('feedback-book')) $('feedback-book').onclick = dismissFounderCard;
 $('settings').onclick = $('dash-settings').onclick = openSettings;
 
 // ---- usage: one ring in the dock, filled to the fullest window of any harness; its detail beside it ----

@@ -149,7 +149,7 @@ a { color: var(--accent-mark); }
 /* The dashboard's dock: a frosted island at the foot of the main panel. #app already ends above the phone's navigation
    bar (--shell-bottom); the dock keeps clear of the iPhone's home indicator too (the safe area, less what the shell
    keeps clear already), with room to breathe either way. Live's orb is its centre. */
-:root { --dock-gap: max(16px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 10px)); --dock-h: 58px; }
+:root { --dock-gap: max(22px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px)); --dock-h: 58px; }
 #dash-bar { position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 25;
   width: max-content; max-width: calc(100% - 20px); height: var(--dock-h); display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px;
   border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); }
@@ -373,7 +373,8 @@ button.live-chip:hover { filter: brightness(1.03); }
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
    word, 4 Dec): the words scroll on under it and show around and below it; only its parts take a touch. Both are
    capsules; the working line's dot and its stop sit the same distance from either end. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 12px max(12px, env(safe-area-inset-bottom)); pointer-events: none; }
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(24px, env(safe-area-inset-bottom)); pointer-events: none; }
+@media (min-width: 760px) { #foot { padding: 4px 12px max(16px, env(safe-area-inset-bottom)); } }
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }

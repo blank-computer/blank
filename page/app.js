@@ -458,6 +458,7 @@ function goHome(pop) {
   $('dash').scrollTop = state.dashTop;
   live.syncView();
   drawBar(); drawWorking(); drawDash();
+  requestAnimationFrame(syncDockGap);
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
@@ -1865,9 +1866,23 @@ $('home-live')?.addEventListener('click', () => {
   live.toggle();
 });
 
+// On phones, keep the floating home dock's bottom clearance equal to its left/right screen margin.
+function syncDockGap() {
+  const bar = $('dash-bar');
+  if (!bar) return;
+  if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
+  const w = bar.offsetWidth;
+  if (!w) return;
+  const side = Math.max(16, Math.min(48, Math.round((innerWidth - w) / 2)));
+  document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px))`);
+}
+if ($('dash-bar')) new ResizeObserver(syncDockGap).observe($('dash-bar'));
+addEventListener('resize', syncDockGap);
+
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
 if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }
+syncDockGap();
 connect();
 
 // After a reload for a new version: the browser he had open, where it was.

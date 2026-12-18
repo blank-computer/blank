@@ -1175,12 +1175,13 @@ $('more').onclick = () => {
     return row;
   }));
   showResets(limitsOf().get(t.harness)?.windows ?? []);
-  if (t.harness === 'codex') {
-    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
-      const windows = Array.isArray(d) ? d : d?.windows;
-      if (windows && resets.isConnected && !$('sheet').hidden && state.view === v) showResets(windows);
-    }).catch(() => {}); // Keep the last reported reset times if Codex is unavailable.
-  }
+  fetch(`/limits?harness=${encodeURIComponent(t.harness)}`, { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+    const live = d?.[t.harness];
+    if (!live) return;
+    state.limits[t.harness] = { ...live, plan: live.plan ?? state.limits[t.harness]?.plan ?? null };
+    drawUsage();
+    if (resets.isConnected && !$('sheet').hidden && state.view === v) showResets(live.windows ?? []);
+  }).catch(() => {}); // Keep the last reported reset times if the harness is unavailable.
   const threadStats = [];
   if (t.context?.used) {
     const pct = t.context.size ? ` (${Math.round((t.context.used / t.context.size) * 100)}%)` : '';
@@ -1631,21 +1632,16 @@ function refreshUsageIn(container) {
     usageStats = d;
     if (changed) redraw();
   }).catch(() => {});
-  if ((state.signedIn ?? state.harnesses ?? []).includes('codex')) {
-    fetch('/codex/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
-      const windows = Array.isArray(d) ? d : d?.windows;
-      const resetCredits = Array.isArray(d) ? null : d?.resetCredits ?? null;
-      if (!windows?.length && !(resetCredits?.available > 0)) return;
-      state.limits.codex = {
-        t: Date.now(),
-        plan: (!Array.isArray(d) && d?.plan) || state.limits.codex?.plan || null,
-        windows: windows ?? [],
-        ...(resetCredits ? { resetCredits } : {}),
-      };
-      drawUsage();
-      redraw();
-    }).catch(() => {});
-  }
+  fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d || typeof d !== 'object') return;
+    let updated = false;
+    for (const [h, live] of Object.entries(d)) {
+      if (!live || (!live.windows?.length && !(live.resetCredits?.available > 0))) continue;
+      state.limits[h] = { ...live, plan: live.plan ?? state.limits[h]?.plan ?? null };
+      updated = true;
+    }
+    if (updated) { drawUsage(); redraw(); }
+  }).catch(() => {});
 }
 // Apps: the person's own, from apps.json in their data folder (see server.mjs). A program runs on the computer
 // itself, so it is offered only in the desk app on that computer.

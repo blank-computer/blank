@@ -545,3 +545,13 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
     assert.match(ninth.result.content[0].text, /8 messages/);
   } finally { mcp.kill(); }
 });
+
+test('GET /limits: behind the secret, universal across harnesses, and 404 on unknown harness', async () => {
+  assert.equal((await fetch(`http://${base}/limits`)).status, 401);
+  const bad = await fetch(`http://${base}/limits?harness=nope`, { headers: auth });
+  assert.equal(bad.status, 404);
+  const all = await fetch(`http://${base}/limits`, { headers: auth });
+  assert.equal(all.status, 200);
+  const body = await all.json();
+  assert.equal(typeof body, 'object');
+});

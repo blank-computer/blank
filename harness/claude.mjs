@@ -197,6 +197,34 @@ export function claudeUsage(a) {
   } catch { return { limits: [], plan: null }; }
 }
 
+// Standalone live usage probe (same SDK call as inside a thread, zero prompts/tokens).
+export async function usage({ query = sdkQuery, timeoutMs = 15_000 } = {}) {
+  let stop;
+  const done = new Promise(r => { stop = r; });
+  const q = query({
+    prompt: (async function* () { await done; })(),
+    options: {
+      cwd: homedir(),
+      env: { ...plain(), CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_DOCTOR_COMMAND: '1' },
+      pathToClaudeCodeExecutable: executable() ?? undefined,
+      settingSources: [], skills: [], disallowedTools: NOISE,
+      settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
+    },
+  });
+  let timer;
+  try {
+    const ask = q?.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+    if (typeof ask !== 'function') return { windows: [], plan: null };
+    const raw = await Promise.race([
+      Promise.resolve().then(() => ask.call(q, { skipBehaviors: true })),
+      new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), timeoutMs); }),
+    ]);
+    const { limits, plan } = claudeUsage(raw);
+    return { windows: limits, plan };
+  } catch { return { windows: [], plan: null }; }
+  finally { clearTimeout(timer); stop(); q?.close?.(); }
+}
+
 const toClaude = b => b.type === 'image'
   ? { type: 'image', source: { type: 'base64', media_type: b.mimeType, data: b.data } }
   : { type: 'text', text: String(b.text ?? '') };

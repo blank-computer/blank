@@ -69,6 +69,12 @@ export function antigravityUsage(raw, fallbackPlan = null) {
     return { limits, plan: planOf(a) ?? fallbackPlan ?? null };
   } catch { return { limits: [], plan: fallbackPlan ?? null }; }
 }
+export async function usage({ run = () => cli(['usage', '--json']), server } = {}) {
+  try {
+    const { limits, plan } = antigravityUsage(await run(), cachedPlan);
+    return { windows: limits, plan: plan ?? (limits.length ? (cachedPlan ||= await fetchPlan(server)) : null) };
+  } catch { return { windows: [], plan: null }; }
+}
 // Out: its ACP server's own logout.
 export async function signOut({ server = acpServer('Antigravity', 'agy', ['acp']) } = {}) {
   cachedPlan = null;

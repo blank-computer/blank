@@ -54,7 +54,7 @@ function launch(name) {
     child.once('spawn', () => { child.unref(); ok(); }).once('error', () => no(new Error(`${name} could not be opened.`)));
   });
 }
-// Small stale-while-revalidate cache for slow external CLI queries (/harnesses, /codex/models, /codex/usage).
+// Small stale-while-revalidate cache for slow external CLI queries (/harnesses, /codex/models, /limits).
 function cached(ttlMs, staleMs, load) {
   let value = null, at = 0, inflight = null;
   const refresh = () => inflight ??= Promise.resolve().then(load).then(v => { value = v; at = Date.now(); return v; }).finally(() => { inflight = null; });
@@ -79,12 +79,25 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(HARNESSES.map(asyn
   return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
-const codexUsageCache = cached(30_000, 10_000, () => import('./harness/codex.mjs').then(m => m.usage()));
+const harnessUsageCache = new Map();
+const usageFor = h => {
+  if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
+    const m = await import(`./harness/${h}.mjs`);
+    if (typeof m.usage !== 'function') return null;
+    const d = await m.usage();
+    const windows = Array.isArray(d?.windows) ? d.windows : [];
+    const resetCredits = d?.resetCredits ?? null;
+    return windows.length || resetCredits?.available > 0
+      ? { t: Date.now(), plan: d?.plan ?? null, windows, ...(resetCredits ? { resetCredits } : {}) }
+      : null;
+  }));
+  return harnessUsageCache.get(h).get().catch(() => null);
+};
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
-function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); }
+function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
 async function signin({ harness: id, op, code }) {
-  harnessCache.clear();
+  harnessCache.clear(); harnessUsageCache.get(id)?.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await import(`./harness/${id}.mjs`);
   if (op === 'out') return m.signOut();
@@ -619,7 +632,16 @@ const http = createServer(async (req, res) => {
     }
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
-    if (path === '/codex/usage' && req.method === 'GET') return json(res, 200, await codexUsageCache.get());
+    if (path === '/limits' && req.method === 'GET') {
+      const one = url.searchParams.get('harness');
+      if (one) {
+        if (!detected.includes(one)) return json(res, 404, { error: `no harness ${one}` });
+        const live = await usageFor(one);
+        return json(res, 200, live ? { [one]: live } : {});
+      }
+      const entries = await Promise.all(detected.map(async h => [h, await usageFor(h)]));
+      return json(res, 200, Object.fromEntries(entries.filter(([, v]) => v)));
+    }
     if (path === '/manifest.webmanifest' && req.method === 'GET') {
       const { name, icon } = identity(), file = iconFile() ?? 'blank-icon.svg';
       return res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' }).end(JSON.stringify({

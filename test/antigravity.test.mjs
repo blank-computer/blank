@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fixture } from '../tools/replay.mjs';
-const { open, signedIn, signIn, antigravityUsage } = await import('../harness/antigravity.mjs');
+const { open, signedIn, signIn, antigravityUsage, usage } = await import('../harness/antigravity.mjs');
 const { globalInstructions } = await import('../harness/instructions.mjs');
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -261,4 +261,15 @@ test('antigravity: a prompt sent while an earlier turn stays open for a backgrou
   assert.equal(events.filter(e => e.type === 'turn.ended').length, 1);
   assert.equal(session.busy(), false);
   await session.close();
+});
+
+test('antigravity: standalone usage() returns normalized windows and plan', async () => {
+  const res = await usage({
+    run: async () => JSON.stringify({
+      plan: 'Google AI Ultra',
+      command: { data: { groups: [{ name: 'Gemini models', buckets: [{ window: '5h', remaining_fraction: 0.8, reset_time: '2026-12-18T12:00:00Z' }] }] } },
+    }),
+  });
+  assert.equal(res.plan, 'Google AI Ultra');
+  assert.deepEqual(res.windows, [{ name: '5 hours', used: 0.2, resets: Date.parse('2026-12-18T12:00:00Z') }]);
 });

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { adapterMade, essence, fixture } from '../tools/replay.mjs';
-const { open, claudeEvents, claudeUsage } = await import('../harness/claude.mjs');
+const { open, claudeEvents, claudeUsage, usage } = await import('../harness/claude.mjs');
 import { readFileSync } from 'node:fs';
 
 const blocksOf = content => content.map(b => b.type === 'image' ? { type: 'image', mimeType: b.source.media_type, data: b.source.data } : { type: 'text', text: b.text });
@@ -227,4 +227,20 @@ test('claude: accepts prompts while background tasks run and steers a background
   for (let i = 0; i < 40 && events.filter(e => e.type === 'turn.ended').length < 3; i++) await new Promise(r => setTimeout(r, 5));
   assert.deepEqual(sent.map(m => m.priority), [undefined, undefined, 'next']);
   await session.close();
+});
+
+test('claude: standalone usage() probes limits without sending a prompt and closes cleanly', async () => {
+  let closed = false;
+  const res = await usage({
+    query: () => ({
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({
+        subscription_type: 'max',
+        rate_limits: { five_hour: { utilization: 25, resets_at: '2026-12-18T12:00:00Z' } },
+      }),
+      close() { closed = true; },
+    }),
+  });
+  assert.equal(closed, true);
+  assert.equal(res.plan, 'Max');
+  assert.deepEqual(res.windows, [{ name: '5 hours', used: 0.25, resets: Date.parse('2026-12-18T12:00:00Z') }]);
 });

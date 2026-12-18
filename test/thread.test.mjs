@@ -166,9 +166,10 @@ test('a setting the harness fails to apply is neither kept nor reported as set, 
   // Mended: it applies again, and the thread is put back as the other tests expect it.
   send({ op: 'prompt', blocks: [{ type: 'text', text: 'mend settings' }] });
   await event('message', e => e.text === 'heard: mend settings');
+  const expected = `set ${JSON.stringify({ mode: 'auto', title })}`;
   send({ op: 'set', mode: 'auto', title });
-  await until(() => readMeta(id).mode === 'auto');
-  assert.equal(notices().at(-1), `set ${JSON.stringify({ mode: 'auto', title })}`);
+  await until(() => readMeta(id).mode === 'auto' && notices().at(-1) === expected);
+  assert.equal(notices().at(-1), expected);
 });
 
 test('read: log lines from..to in one answer, or the last ones', async () => {

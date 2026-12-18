@@ -5,7 +5,7 @@
 //
 // usage: node tools/tidy.mjs [--dry-run] [--days N] [--dir PATH]
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -64,6 +64,16 @@ function touchedSince(target, cutoffMs) {
   return false;
 }
 
+// Rename, or copy then remove when ~/archive lives on another disk (EXDEV).
+function move(src, target) {
+  try { renameSync(src, target); }
+  catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    cpSync(src, target, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    rmSync(src, { recursive: true, force: true });
+  }
+}
+
 function escapeReg(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 export function tidy({
@@ -91,7 +101,7 @@ export function tidy({
     if (!dryRun) {
       mkdirSync(dest, { recursive: true });
       const target = join(dest, name);
-      renameSync(src, existsSync(target) ? `${target}-${Date.now()}` : target);
+      move(src, existsSync(target) ? `${target}-${Date.now()}` : target);
     }
   }
   return { moved, dest };

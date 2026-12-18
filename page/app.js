@@ -1610,11 +1610,9 @@ function limitsOf() {
 function drawUsage() {
   const most = Math.max(0, ...[...limitsOf().values()].flatMap(l => l?.windows.map(w => w.used) ?? []));
   const r = 8.25, c = 2 * Math.PI * r;
-  const ang = (-90 + Math.min(1, most || 0.25) * 360) * Math.PI / 180;
-  const nx = (12 + Math.cos(ang) * 4.5).toFixed(2), ny = (12 + Math.sin(ang) * 4.5).toFixed(2);
   for (const b of [$('usage'), $('dash-usage')]) {
     b.classList.toggle('high', most >= 0.8);
-    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.32"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}<line x1="12" y1="12" x2="${nx}" y2="${ny}" opacity="${most ? '0.92' : '0.6'}"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
   }
 }
 // A window's length from its plain name (the harnesses name them by length: "5 hours", "Week (Fable)", "3 days").

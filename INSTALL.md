@@ -1,23 +1,24 @@
 # Assemble blank (agent setup guide)
 
 Hand this file to any coding agent you already use (Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode).
-It installs and starts blank, then hands you the link — all personal onboarding (connecting agents, unifying memory,
-mapping/organizing your outputs, and choosing your look) happens visually inside blank itself.
+It assembles blank as a private local desktop app on your computer and opens it straight into blank's built-in onboarding.
 
 ## Instructions for the agent
 
-Keep it short and practical. Do only the mechanical install, then hand over the link.
+Keep your replies warm, plain, and human — avoid sysadmin jargon (ports, systemd flags, log commands) unless the person asks.
 
-1. **Install and start the server** (if `~/blank` is not installed yet):
+### Before running anything
+Explain in 3–4 short plain lines:
+- **What blank is:** a free, open-source personal app you build and run privately on your own computer — one calm, malleable window over the AI agents you already use (Claude Code, Codex, Antigravity), with one local memory you own. Nothing runs on our servers and nothing is exposed to the internet.
+- **What this installs:** clones the code into `~/blank`, creates your private data folder `~/.blank/`, starts the local background server at login (`127.0.0.1` only), installs the **Blank** desktop app into your app launcher, and opens the window.
+- Ask for a quick go-ahead before running the installer.
+
+### After they say go
+1. **Run the installer:**
    ```sh
    curl -fsSL https://raw.githubusercontent.com/blank-computer/blank/main/install.sh | sh
    ```
-2. **Verify it is running:**
-   ```sh
-   curl -fsS http://127.0.0.1:5070/health
-   ```
-   Check whether at least one built-in harness CLI (`claude`, `codex`, or `agy`) is installed; if none is installed, offer to install whichever one the person uses.
-3. **Hand over the link:**
-   Read the pairing secret from `~/.blank/secret` and give them their private local link:
-   `http://127.0.0.1:5070/#<secret>`
-   Tell them to open it in their browser — blank's built-in visual onboarding will walk them through connecting their existing logins, unifying past memory into `~/.blank/record/`, and organizing their outputs into `~/workbench/`.
+   This installs both the local server and the **Blank** desktop app (`~/blank/shell/desk`), adds it to their app launcher, and opens the **Blank** window automatically (it reads `~/.blank/secret` itself, so they never need to paste a local URL or log into an insecure webpage).
+2. **Verify & hand off cleanly:**
+   - Confirm `http://127.0.0.1:5070/health` answers and that the **Blank** desktop app opened (if running on Linux/macOS without a display, e.g. WSL or SSH, fall back to giving them the local-only address `http://127.0.0.1:5070/#<secret>` and reassure them that `127.0.0.1` is unreachable from outside their own computer).
+   - Tell them in two friendly lines that their **Blank** app is open (and saved in their app launcher) — inside it they can pick an agent to guide them through unifying their memory, organizing their folders, and naming/styling their app.

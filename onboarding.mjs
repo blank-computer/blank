@@ -153,6 +153,15 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
   const name = String(opts.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (name && name.toLowerCase() !== 'blank') {
     writeFileSync(join(root, 'name'), name + '\n');
+    // Keep the Linux desktop app launcher name in sync if installed.
+    const deskEntry = join(home, '.local', 'share', 'applications', 'blank-desk.desktop');
+    if (existsSync(deskEntry)) {
+      try {
+        const raw = readFileSync(deskEntry, 'utf8');
+        const safe = name.replace(/[\r\n]/g, ' ');
+        writeFileSync(deskEntry, /^Name=.*$/m.test(raw) ? raw.replace(/^Name=.*$/m, `Name=${safe}`) : raw);
+      } catch {}
+    }
   }
   const themeKey = String(opts.theme ?? '');
   if (themeKey && Object.hasOwn(THEMES, themeKey) && THEMES[themeKey]) {

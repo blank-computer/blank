@@ -156,27 +156,115 @@ if [ -z "$started" ]; then
   exit 0
 fi
 
-# Wait for it, then the address with its secret.
+# Wait for the local server (127.0.0.1 only — never exposed to the internet).
 i=0
 until curl -fs "http://127.0.0.1:$port/health" >/dev/null 2>&1 && [ -s "$data/secret" ]; do
   i=$((i + 1)); [ $i -gt 60 ] && die "it did not start; see $([ $os = mac ] && echo "~/Library/Logs/blank.log" || echo "journalctl --user -u blank")"
   sleep 0.5
 done
+
+# Build & install the native desktop app (shell/desk) on desktop Linux/macOS so blank opens as an app — no localhost URL needed.
+desk_opened=
+desk_dir="$dir/shell/desk"
+has_display=
+if [ $os = mac ]; then
+  has_display=1
+elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+  has_display=1
+elif [ "$started" = systemd ] && systemctl --user show-environment 2>/dev/null | grep -qE '^(WAYLAND_DISPLAY|DISPLAY)=.+'; then
+  has_display=1
+fi
+if [ -n "$has_display" ] && [ -z "${BLANK_NO_DESK:-}" ] && [ -f "$desk_dir/package.json" ]; then
+  say "Setting up the blank desktop app..."
+  if (cd "$desk_dir" && npm install --no-audit --no-fund --no-update-notifier --loglevel=error); then
+    if [ $os = linux ]; then
+      el="$desk_dir/node_modules/electron/dist/electron"
+      [ -x "$el" ] || (cd "$desk_dir" && "$node" node_modules/electron/install.js >/dev/null 2>&1 || true)
+      if [ -x "$el" ]; then
+        mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+        cat > "$HOME/.local/bin/blank-desk" <<EOF
+#!/bin/sh
+# blank's desk app.
+app="$desk_dir"
+if [ ! -x "\$app/node_modules/electron/dist/electron" ]; then
+  echo "blank-desk: Electron missing in \$app/node_modules" >&2
+  exit 1
+fi
+if [ -z "\${WAYLAND_DISPLAY:-}" ] && [ -z "\${DISPLAY:-}" ] && command -v systemctl >/dev/null 2>&1; then
+  for kv in \$(systemctl --user show-environment 2>/dev/null | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_RUNTIME_DIR|HYPRLAND_INSTANCE_SIGNATURE)='); do
+    export "\$kv"
+  done
+fi
+if [ -n "\${WAYLAND_DISPLAY:-}" ]; then
+  case \$WAYLAND_DISPLAY in /*) sock=\$WAYLAND_DISPLAY ;; *) sock=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}/\$WAYLAND_DISPLAY ;; esac
+  [ -S "\$sock" ] && export XDG_SESSION_TYPE=wayland
+fi
+radv=/run/opengl-driver/share/vulkan/icd.d/radeon_icd.x86_64.json
+if [ -z "\${VK_ADD_DRIVER_FILES:-}" ] && [ -f "\$radv" ]; then export VK_ADD_DRIVER_FILES=\$radv; fi
+exec "\$app/node_modules/electron/dist/electron" "\$app" "\$@"
+EOF
+        chmod +x "$HOME/.local/bin/blank-desk"
+        app_name="Blank"
+        [ -s "$data/name" ] && app_name=$(head -n 1 "$data/name" | tr -d '\r')
+        cat > "$HOME/.local/share/applications/blank-desk.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$app_name
+Exec=$HOME/.local/bin/blank-desk
+Icon=$desk_dir/icon.png
+StartupWMClass=blank
+Terminal=false
+Categories=Development;
+EOF
+        nohup "$HOME/.local/bin/blank-desk" >/dev/null 2>&1 </dev/null &
+        desk_opened=1
+      fi
+    elif [ $os = mac ]; then
+      el="$desk_dir/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+      [ -x "$el" ] || (cd "$desk_dir" && "$node" node_modules/electron/install.js >/dev/null 2>&1 || true)
+      if [ -x "$el" ]; then
+        app_bundle="$HOME/Applications/Blank.app"
+        mkdir -p "$app_bundle/Contents/MacOS"
+        cat > "$app_bundle/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Blank</string>
+  <key>CFBundleIdentifier</key><string>computer.blank.desk</string>
+  <key>CFBundleExecutable</key><string>blank</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+EOF
+        cat > "$app_bundle/Contents/MacOS/blank" <<EOF
+#!/bin/sh
+exec "$el" "$desk_dir" "\$@"
+EOF
+        chmod +x "$app_bundle/Contents/MacOS/blank"
+        open "$app_bundle" >/dev/null 2>&1 || true
+        desk_opened=1
+      fi
+    fi
+  fi
+fi
+
 found=
 for h in claude codex agy; do PATH=$path command -v $h >/dev/null 2>&1 && found="$found $h"; done
 say ""
-say "blank is running and starts when you log in."
-say "Open:  http://127.0.0.1:$port/#$(cat "$data/secret")"
-say "(Anyone with that link can use blank: keep it to yourself.)"
+if [ -n "$desk_opened" ]; then
+  say "blank is installed locally on your computer and opening now (also added to your app launcher)."
+  say "Everything stays private on this machine — nothing is exposed to the internet."
+else
+  say "blank is running locally on this computer (127.0.0.1 only — not reachable from the internet)."
+  say "Open in your browser:  http://127.0.0.1:$port/#$(cat "$data/secret")"
+fi
 if [ -z "$found" ]; then
   say ""
-  say "No harness found yet. Open the link above, or install one in a terminal (it will appear on the sign-in screen automatically):"
+  say "No agent harness found yet. Install any you use (they appear inside blank automatically):"
   say "  Claude Code:  curl -fsSL https://claude.ai/install.sh | bash"
   say "  Codex:        npm install -g @openai/codex"
   say "  Antigravity:  curl -fsSL https://antigravity.google/cli/install.sh | bash"
 else
-  say "Harnesses found:$found"
+  say "Agents ready on this computer:$found"
 fi
-say "The desk window:  cd $dir/shell/desk && npm install && npm start"
 }
 main "$@"

@@ -88,7 +88,7 @@ Your existing agent runs the installer, offers to unify your past sessions into 
 ## Security & privacy
 
 - **New threads start in automatic mode:** agents run commands and edit files on your computer without asking first. To have a thread ask, open **⋯** in the thread and set **Mode** to **Asks before acting**.
-- **Your local link is a key.** Anyone with `http://127.0.0.1:5070/#<secret>` or your phone pairing link can use blank as you. Keep it to yourself; reach it from your phone only over your private tailnet.
+- **Local-only by default — never exposed to the internet.** blank listens on `127.0.0.1` inside your own computer, so nobody on the internet or your Wi-Fi can reach it. The desktop app reads your private pairing key directly from `~/.blank/secret`. If you later pair a phone over Tailscale, only devices logged into your own private tailnet *with* that pairing key can connect.
 - **Masking is best-effort.** When a thread switches harness, recognisable keys and passwords are masked in the history passed on, but not every secret is recognisable.
 - **Providers receive what you send them.** Each lab gets the conversation you have with its agent (and, after a switch, the history passed on) under its own terms.
 - **Your memory is plain files on one disk.** Back up `~/.blank`; nothing of yours is kept anywhere else.

@@ -438,6 +438,7 @@ function morphBar(fromRect, targetEl) {
 }
 
 function enter(entry, pop) {
+  closeDock(true);
   const fromDock = home() ? $('dash-bar')?.getBoundingClientRect() : null;
   if (home()) state.dashTop = $('dash').scrollTop;
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
@@ -864,9 +865,13 @@ function frame(src) {
 }
 function fill(body, { name = '', tab, down, browser = false, app = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
+  const fromEl = home() && wasHidden && browser ? $('dash-bar') : null;
+  const fromRect = fromEl ? fromEl.getBoundingClientRect() : null;
+  if (home()) closeDock(true);
   web.bg = false; syncBg();
   $('app').classList.remove('app-full');
   $('panel').classList.toggle('chromeless', app);
+  $('panel').classList.toggle('is-browser', browser);
   $('settings').classList.toggle('on', body?.classList.contains('settings') ?? false);
   $('panel-nav').hidden = $('web-go').hidden = !browser;
   $('panel-name').hidden = browser;
@@ -885,6 +890,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
   unmini();
   $('app').classList.add('with-panel');
+  if (fromRect?.width && shell?.kind !== 'android') morphBar(fromRect, $('panel'));
   place();
 }
 async function openItem(e) {
@@ -920,6 +926,7 @@ function closePanel(popped) {
   if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
   web.el?._ro?.disconnect();
   $('panel').hidden = true;
+  $('panel').classList.remove('is-browser');
   $('settings').classList.remove('on');
   $('app').classList.remove('app-full');
   $('panel-body').replaceChildren();
@@ -1046,10 +1053,23 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
     }
   }
   if (url && url !== 'about:blank' && !web.el?.key) store.set('browser', url);
-  if (url && url !== 'about:blank') { if (web.el && 'load' in web.el) web.el.url = url; $('panel-tab').href = url; $('panel-tab').hidden = Boolean(shell); if (document.activeElement !== $('web-url')) $('web-url').value = url; }
+  if (url && url !== 'about:blank') { if (web.el && 'load' in web.el) web.el.url = url; $('panel-tab').href = url; $('panel-tab').hidden = Boolean(shell); setUrlBar(url); }
   $('web-back').disabled = !canBack; $('web-fwd').disabled = !canForward;
   $('web-reload').classList.toggle('loading', Boolean(loading));
 };
+function formatHost(u) {
+  if (!u) return '';
+  try {
+    const p = new URL(u);
+    return p.hostname.replace(/^www\./, '') + (p.port ? `:${p.port}` : '');
+  } catch { return u; }
+}
+function setUrlBar(u) {
+  const input = $('web-url');
+  if (!input) return;
+  input.dataset.full = u || '';
+  if (document.activeElement !== input) input.value = formatHost(u || '');
+}
 function address(words) {
   const w = words.trim();
   if (/^[a-z][\w+.-]*:\/\//i.test(w)) return w;
@@ -1062,7 +1082,7 @@ function go(src, step) {
   if (web.el?.nav) return step == null ? web.el.nav.load(src) : web.el.nav[['back', 'reload', 'forward'][step + 1]]();
   if (step == null) { web.list.splice(web.at + 1, Infinity, src); web.at = web.list.length - 1; }
   store.set('browser', src);
-  $('web-url').value = src;
+  setUrlBar(src);
   $('panel-tab').hidden = Boolean(shell);
   $('panel-tab').href = src;
   const view = webView(src);
@@ -1092,26 +1112,28 @@ function openBackgroundBrowser(src) {
   web.bg = true; syncBg();
   place();
   if (reused && src) go(src);
-  $('web-url').value = src ?? web.url ?? web.list[web.at] ?? last ?? '';
+  setUrlBar(src ?? web.url ?? web.list[web.at] ?? last ?? '');
 }
 function openBrowser(src) {
   web.fromShown = false;
   if (web.mini && $('browser').classList.contains('in')) {
     restore();
     if (src) go(src);
-    $('web-url').value = src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '';
+    setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
   if (web.bg && $('browser').classList.contains('in')) {
     web.bg = false; syncBg();
+    if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
+    $('panel').classList.add('is-browser');
     $('app').classList.add('with-panel');
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
     place();
     if (src) go(src);
-    $('web-url').value = src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '';
+    setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
   if (!src && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
@@ -1125,12 +1147,20 @@ function openBrowser(src) {
     if (shell?.kind === 'android') { $('app').classList.add('app-full'); place(); }
   }
   if (src) go(src);
-  $('web-url').value = src ?? web.url ?? web.list[web.at] ?? last ?? '';
+  setUrlBar(src ?? web.url ?? web.list[web.at] ?? last ?? '');
   if (!last && !src) $('web-url').focus();
 }
 $('browser').onclick = $('dash-browser').onclick = () => openBrowser();
 if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
-$('web-url').addEventListener('focus', () => requestAnimationFrame(() => $('web-url').select()));
+$('web-url').addEventListener('focus', () => {
+  const input = $('web-url');
+  if (input.dataset.full) input.value = input.dataset.full;
+  requestAnimationFrame(() => input.select());
+});
+$('web-url').addEventListener('blur', () => {
+  const input = $('web-url');
+  if (input.dataset.full) input.value = formatHost(input.dataset.full);
+});
 $('web-go').onsubmit = e => { e.preventDefault(); if ($('web-url').value.trim()) go(address($('web-url').value)); $('web-url').blur(); };
 $('web-back').onclick = () => web.el?.nav ? go(null, -1) : web.at > 0 && go(web.list[--web.at], -1);
 $('web-fwd').onclick = () => web.el?.nav ? go(null, 1) : web.at < web.list.length - 1 && go(web.list[++web.at], 1);
@@ -1156,10 +1186,17 @@ function sheet(title, content) {
   $('sheet').hidden = false;
   scrim();
 }
+function subcard(title, ...els) {
+  const card = h('section', 'subcard');
+  if (title) card.append(h('h3', 'subcard-title', title));
+  card.append(...els.filter(Boolean));
+  return card;
+}
 function closeSheet() { $('sheet').hidden = true; scrim(); }
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden || !$('menu').hidden) { closeSheet(); closeMenu(); }
+  else if (dockMode) closeDock();
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
@@ -1286,10 +1323,32 @@ $('more').onclick = () => {
     }
     family.push(field('Child threads', box));
   }
-  sheet('This thread', [field('Name', name), field('Model', model),
+  const mainCard = subcard('Thread',
+    field('Name', name),
+    field('Model', model),
     field('Effort', effortControl),
-    ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
-    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), ...(statsBox ? [statsBox] : []), resets, ...family, ...(fresh ? [] : [switcher, away])]);
+    t.harness === 'claude' ? field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' }))) : null,
+    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))),
+  );
+  const parts = [mainCard];
+  if (statsBox || resets.childElementCount) {
+    parts.push(subcard('Activity', statsBox, resets));
+  } else {
+    // Keep resets attached invisibly so async /limits update renders cleanly if windows arrive.
+    const actCard = subcard('Activity', resets);
+    actCard.hidden = true;
+    const origShow = showResets;
+    parts.push(actCard);
+    const mo = new MutationObserver(() => { actCard.hidden = !resets.childElementCount; });
+    mo.observe(resets, { childList: true });
+  }
+  if (family.length) parts.push(subcard('Related', ...family));
+  if (!fresh) {
+    const acts = h('div', 'sub-actions');
+    acts.append(switcher, away);
+    parts.push(acts);
+  }
+  sheet('This thread', parts);
 };
 // One row of choices, the chosen one filled; kept on this device.
 function seg(key, fallback, values, apply) {
@@ -1338,14 +1397,14 @@ function drawInstructions(instBox, files) {
     return el;
   }));
 }
-function openSettings() {
+function buildSettingsContent() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
   const box = h('div');
   const instBox = h('div');
   if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
   else instBox.append(h('p', 'hint', 'Loading…'));
-  const footer = h('p', 'hint');
+  const footer = h('p', 'subcard-foot');
   const drawFooter = () => {
     footer.textContent = [
       state.voice == null ? null : state.voice ? 'Voice on' : 'Voice off',
@@ -1354,7 +1413,7 @@ function openSettings() {
     ].filter(Boolean).join(' · ');
   };
   drawFooter();
-  const setupBtn = h('button', 'wide ghost', 'Setup & onboarding');
+  const setupBtn = h('button', 'wide', 'Setup & onboarding');
   setupBtn.onclick = () => { location.href = '/onboarding.html'; };
   const liveBox = h('div', 'live-settings');
   const drawLiveSettings = info => {
@@ -1398,7 +1457,7 @@ function openSettings() {
     keyRow.append(keyIn, saveKey);
     const parts = [statusLine, keyRow, field('Model', modelSel), field('Voice', voiceSel), errLine];
     if (st.configured && st.source === 'file') {
-      const rm = h('button', 'ghost', 'Remove API key');
+      const rm = h('button', 'wide', 'Remove API key');
       rm.onclick = async () => {
         const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ remove: true }) }).then(x => x.json()).catch(() => null);
         if (r?.ok) { state.live = r; drawLiveSettings(r); flash('Live voice key removed.'); }
@@ -1408,36 +1467,53 @@ function openSettings() {
     liveBox.replaceChildren(...parts);
   };
   drawLiveSettings(state.live);
-  sheet('Settings', [
-    h('h3', null, 'Harnesses'), box,
-    h('h3', null, 'Live voice'), liveBox,
-    field('Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
-    field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
-    h('h3', null, 'Instructions'), instBox,
-    h('h3', null, 'Pair'), pairBox,
+  const content = [
+    subcard('Harnesses', box),
+    subcard('Live voice', liveBox),
+    subcard('Interface',
+      field('Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
+      field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
+    ),
+    subcard('Instructions', instBox),
+    subcard('Pair & devices', pairBox),
     setupBtn,
     footer,
-  ]);
-  if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
-  else box.append(h('p', 'hint', 'Asking them…'));
-  harnesses(box);
-  fetch('/instructions', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d) return;
-    const files = d.files ?? [], changed = JSON.stringify(files) !== JSON.stringify(settingsCache.instructions);
-    settingsCache.instructions = files;
-    if (instBox.isConnected && changed) drawInstructions(instBox, files);
-  });
-  fetch('/pair', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d) return;
-    const changed = JSON.stringify(d) !== JSON.stringify(settingsCache.pair);
-    settingsCache.pair = d;
-    if (pairBox.isConnected && changed) drawPair(pairBox, d);
-  });
-  fetch('/voice', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d || !footer.isConnected) return;
-    state.voice = Boolean(d.available);
-    drawFooter();
-  });
+  ];
+  const hydrate = () => {
+    if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
+    else box.append(h('p', 'hint', 'Asking them…'));
+    harnesses(box);
+    fetch('/instructions', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
+      if (!d) return;
+      const files = d.files ?? [], changed = JSON.stringify(files) !== JSON.stringify(settingsCache.instructions);
+      settingsCache.instructions = files;
+      if (instBox.isConnected && changed) drawInstructions(instBox, files);
+    });
+    fetch('/pair', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
+      if (!d) return;
+      const changed = JSON.stringify(d) !== JSON.stringify(settingsCache.pair);
+      settingsCache.pair = d;
+      if (pairBox.isConnected && changed) drawPair(pairBox, d);
+    });
+    fetch('/voice', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
+      if (!d || !footer.isConnected) return;
+      state.voice = Boolean(d.available);
+      drawFooter();
+    });
+  };
+  return { content, hydrate };
+}
+function openSettings() {
+  if (home()) {
+    if (dockMode === 'settings') return closeDock();
+    const { content, hydrate } = buildSettingsContent();
+    setDockMode('settings', 'Settings', content);
+    hydrate();
+    return;
+  }
+  const { content, hydrate } = buildSettingsContent();
+  sheet('Settings', content);
+  hydrate();
 }
 // Harnesses (his word, 4 Dec): each one signed in or not, and its own sign-in started here: its link, and its code to
 // type there or a field for the code its page shows. blank never sees a password or a token.
@@ -1752,9 +1828,9 @@ function usageDetail() {
     const full = live?.windows.find(w => w.used >= 1 && w.resets);
     if (full) block.append(h('p', 'needs', `Limit reached. Continues by itself at ${when(full.resets)}.`));
     if (live && Date.now() - live.t > 600_000) block.append(h('p', 'hint', `as of ${ago(live.t)} ago`));
-    return block;
+    return subcard(null, block);
   });
-  blocks.push(drawTokensSection(usageStats));
+  blocks.push(subcard(null, drawTokensSection(usageStats)));
   return blocks;
 }
 function refreshUsageIn(container) {
@@ -1805,18 +1881,42 @@ function appFor(url) {
   } catch { return null; }
 }
 loadApps();
-function renderAppGrid(list) {
+function visibleApps(list) {
   const here = shell?.kind === 'electron' && ['127.0.0.1', 'localhost'].includes(location.hostname);
-  const apps = list.filter(a => a.url || (a.program && here));
+  return list.filter(a => a.url || (a.program && here));
+}
+function renderAppGrid(list) {
+  const apps = visibleApps(list);
   if (!apps.length) return h('p', 'hint', 'No apps yet. An agent can add one to apps.json in your data folder.');
   const grid = h('div', 'app-grid');
   grid.append(...apps.map(a => {
     const b = h('button');
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeMenu(); closeSheet(); a.url ? openApp(a.name, a.url) : launch(a.name); };
+    b.onclick = () => { closeMenu(); closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
     return b;
   }));
   return grid;
+}
+function renderDockApps(list) {
+  const apps = visibleApps(list);
+  const back = h('button', 'icon close dock-apps-back');
+  back.setAttribute('aria-label', 'Back to dock');
+  back.onclick = () => closeDock();
+  if (apps.length > 5) {
+    const head = h('header', 'dock-strip-head');
+    head.append(h('h2', null, 'Apps'), back);
+    return { els: [head, renderAppGrid(list)], grid: true };
+  }
+  const sep = h('span', 'dock-apps-sep');
+  if (!apps.length) return { els: [back, sep, h('span', 'dock-apps-empty', 'No apps yet')], grid: false };
+  const btns = apps.map(a => {
+    const b = h('button', 'dock-app');
+    b.title = a.name;
+    b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
+    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
+    return b;
+  });
+  return { els: [back, sep, ...btns], grid: false };
 }
 function appGrid() {
   const snap = JSON.stringify(appsCache);
@@ -1837,14 +1937,42 @@ function openApp(name, url) {
   web.el.key = `app:${name}`;
   fill(web.el, { app: true });
 }
-// Settings, Apps, Usage, and This thread all open in the same unified sheet (bottom on phone, centered on desk).
-$('apps').onclick = $('dash-apps').onclick = () => sheet('Apps', [appGrid()]);
-$('usage').onclick = $('dash-usage').onclick = () => {
+function openApps() {
+  if (home()) {
+    if (dockMode === 'apps') return closeDock();
+    const snap = JSON.stringify(appsCache);
+    const { els, grid } = renderDockApps(appsCache);
+    setDockMode('apps', 'Apps', els, { grid });
+    loadApps().then(fresh => {
+      if (dockMode === 'apps' && JSON.stringify(fresh) !== snap) {
+        const next = renderDockApps(fresh);
+        setDockMode('apps', 'Apps', next.els, { grid: next.grid });
+      }
+    });
+    return;
+  }
+  sheet('Apps', [appGrid()]);
+}
+function openUsage() {
+  if (home()) {
+    if (dockMode === 'usage') return closeDock();
+    const wrap = h('div');
+    wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '12px';
+    wrap.append(...usageDetail());
+    setDockMode('usage', 'Usage', [wrap]);
+    refreshUsageIn(wrap);
+    return;
+  }
   const wrap = h('div');
+  wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '12px';
   wrap.append(...usageDetail());
   sheet('Usage', [wrap]);
   refreshUsageIn(wrap);
-};
+}
+// Home dock expands fluidly in-place (Apps repopulates the dock; Usage & Settings expand upward out of the dock).
+// Inside a thread, left-dock icons open the redesigned floating frosted sheet.
+$('apps').onclick = $('dash-apps').onclick = openApps;
+$('usage').onclick = $('dash-usage').onclick = openUsage;
 
 // The keyboard covers the page rather than shrinking it (the Android shell):
 // the page fits itself to what is visible.
@@ -1868,10 +1996,124 @@ globalThis.blankOpen = id => {
   }
   return openThread(id);
 };
+let dockMode = null, dockAnim = null;
+function closeDock(instant = false) {
+  if (!dockMode && !dockAnim) return;
+  if (instant) {
+    clearTimeout(dockAnim); dockAnim = null;
+    dockMode = null;
+    const bar = $('dash-bar');
+    if (bar) {
+      bar.style.width = bar.style.height = '';
+      bar.classList.remove('dock-card', 'dock-apps', 'dock-apps-grid', 'measuring');
+    }
+    if ($('dash-panel')) { $('dash-panel').hidden = true; $('dash-panel-body')?.replaceChildren(); }
+    if ($('dash-apps-strip')) { $('dash-apps-strip').hidden = true; $('dash-apps-strip').replaceChildren(); }
+    $('dash-apps')?.classList.remove('active');
+    $('dash-settings')?.classList.remove('active');
+    $('dash-usage')?.classList.remove('active');
+    $('dash')?.classList.remove('dock-card-open');
+    $('app')?.classList.remove('dock-card-open');
+    return;
+  }
+  setDockMode(null);
+}
+function setDockMode(nextMode, title, content, { grid = false } = {}) {
+  const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body');
+  const titleEl = $('dash-panel-title'), appsStrip = $('dash-apps-strip');
+  const dash = $('dash'), appEl = $('app');
+  if (!bar || !panel || !appsStrip) return;
+  if (nextMode === dockMode && !nextMode && !dockAnim) return;
+  if (nextMode && nextMode !== 'apps' && state.drawerOpen) setDrawer(false);
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const before = bar.getBoundingClientRect();
+  const prevMode = dockMode;
+  const prevGrid = bar.classList.contains('dock-apps-grid');
+  dockMode = nextMode;
+
+  $('dash-apps')?.classList.toggle('active', nextMode === 'apps');
+  $('dash-settings')?.classList.toggle('active', nextMode === 'settings');
+  $('dash-usage')?.classList.toggle('active', nextMode === 'usage');
+
+  const isCard = nextMode === 'settings' || nextMode === 'usage';
+  const isApps = nextMode === 'apps';
+  dash?.classList.toggle('dock-card-open', isCard);
+  appEl?.classList.toggle('dock-card-open', isCard);
+
+  const applyTarget = () => {
+    bar.classList.toggle('dock-card', isCard);
+    bar.classList.toggle('dock-apps', isApps);
+    bar.classList.toggle('dock-apps-grid', isApps && grid);
+    panel.hidden = !isCard;
+    appsStrip.hidden = !isApps;
+    if (isCard) {
+      if (titleEl) titleEl.textContent = title || '';
+      if (content) body.replaceChildren(...content);
+    } else if (isApps && content) {
+      appsStrip.replaceChildren(...content);
+    }
+  };
+
+  if (reduced || !before.width) {
+    bar.style.width = bar.style.height = '';
+    applyTarget();
+    if (!nextMode) { body.replaceChildren(); appsStrip.replaceChildren(); }
+    return;
+  }
+
+  clearTimeout(dockAnim);
+  bar.classList.add('measuring');
+  bar.style.width = ''; bar.style.height = '';
+  applyTarget();
+  const after = bar.getBoundingClientRect();
+  const targetW = Math.ceil(after.width);
+  const targetH = Math.ceil(after.height);
+
+  // Restore start geometry & border-radius before triggering the single fluid FLIP transition.
+  const collapsingCard = !nextMode && (prevMode === 'settings' || prevMode === 'usage');
+  if (collapsingCard) {
+    panel.hidden = false;
+    panel.classList.remove('collapsing');
+  } else {
+    panel.classList.remove('collapsing');
+  }
+  bar.classList.toggle('dock-card', prevMode === 'settings' || prevMode === 'usage');
+  bar.classList.toggle('dock-apps', prevMode === 'apps');
+  bar.classList.toggle('dock-apps-grid', prevMode === 'apps' && prevGrid);
+  bar.style.width = `${Math.ceil(before.width)}px`;
+  bar.style.height = `${Math.ceil(before.height)}px`;
+  void bar.offsetHeight;
+
+  bar.classList.remove('measuring');
+  if (collapsingCard) panel.classList.add('collapsing');
+  bar.classList.toggle('dock-card', isCard);
+  bar.classList.toggle('dock-apps', isApps);
+  bar.classList.toggle('dock-apps-grid', isApps && grid);
+  bar.style.width = `${targetW}px`;
+  bar.style.height = `${targetH}px`;
+
+  dockAnim = setTimeout(() => {
+    dockAnim = null;
+    bar.style.width = '';
+    bar.style.height = '';
+    panel.classList.remove('collapsing');
+    if (!dockMode) {
+      panel.hidden = true;
+      appsStrip.hidden = true;
+      body.replaceChildren();
+      appsStrip.replaceChildren();
+      syncDockGap();
+    }
+  }, 500);
+}
+$('dash-panel-close')?.addEventListener('click', () => closeDock());
+
 let drawerAnim = null;
 const setDrawer = open => {
   const next = Boolean(open);
   if (state.drawerOpen === next && !drawerAnim) return;
+  if (next && dockMode) closeDock();
   const stack = $('threads-stack'), d = $('threads-drawer'), p = $('threads-pill'), tog = $('threads-toggle'), dash = $('dash');
   if (!stack || !d) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1920,7 +2162,12 @@ const setDrawer = open => {
 };
 $('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
 $('threads-toggle')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
-$('dash')?.addEventListener('click', e => { if ((e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) && state.drawerOpen) setDrawer(false); });
+$('dash')?.addEventListener('click', e => {
+  if (e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) {
+    if (state.drawerOpen) setDrawer(false);
+    if (dockMode) closeDock();
+  }
+});
 
 const live = createLive({
   headers: () => auth,
@@ -1939,18 +2186,19 @@ const live = createLive({
 globalThis.blank.orb = () => live.orb(); // for the proofs: how the dock's orb is drawn and what it hears
 $('home-live')?.addEventListener('click', () => {
   if (state.drawerOpen) setDrawer(false);
+  if (dockMode) closeDock();
   live.toggle();
 });
 
-// On phones, keep the floating home dock's bottom clearance balanced with its side margins.
+// On phones, keep the floating home dock's bottom clearance comfortably lifted and balanced with its side margins.
 function syncDockGap() {
   const bar = $('dash-bar');
-  if (!bar) return;
+  if (!bar || dockMode || dockAnim) return;
   if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   const w = bar.offsetWidth;
   if (!w) return;
-  const side = Math.max(20, Math.min(32, Math.round((innerWidth - w) / 2)));
-  document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px))`);
+  const side = Math.max(30, Math.min(42, Math.round((innerWidth - w) / 2)));
+  document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 18px))`);
 }
 if ($('dash-bar')) new ResizeObserver(syncDockGap).observe($('dash-bar'));
 addEventListener('resize', syncDockGap);

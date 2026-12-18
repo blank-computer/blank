@@ -24,11 +24,21 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
   </nav>
   <main id="main">
     <nav id="dash-bar" aria-label="Home dock">
-      <button class="icon apps" id="dash-apps" aria-label="Apps"></button>
-      <button class="icon sites" id="dash-browser" aria-label="Browser"></button>
-      <button class="live-hero" id="home-live" aria-label="Talk to Live"></button>
-      <button class="icon cog" id="dash-settings" aria-label="Settings"></button>
-      <button class="icon usage" id="dash-usage" aria-label="Usage"></button>
+      <div id="dash-panel" hidden>
+        <header id="dash-panel-head">
+          <h2 id="dash-panel-title"></h2>
+          <button type="button" class="icon close" id="dash-panel-close" aria-label="Close"></button>
+        </header>
+        <div id="dash-panel-body"></div>
+      </div>
+      <div id="dash-apps-strip" hidden></div>
+      <div id="dash-home">
+        <button class="icon apps" id="dash-apps" aria-label="Apps"></button>
+        <button class="icon sites" id="dash-browser" aria-label="Browser"></button>
+        <button class="live-hero" id="home-live" aria-label="Talk to Live"></button>
+        <button class="icon cog" id="dash-settings" aria-label="Settings"></button>
+        <button class="icon usage" id="dash-usage" aria-label="Usage"></button>
+      </div>
     </nav>
     <header class="bar" id="bar">
       <button class="icon back" id="back" aria-label="Back to the dashboard"><span class="badge" id="badge" hidden></span></button>

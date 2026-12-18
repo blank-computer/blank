@@ -18,6 +18,7 @@
   --ui: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --title: 'Inter Tight', 'Inter', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', monospace;
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
   --record: #8E1A16;
   --frost-shadow: 0 0 0 1px var(--frost-edge), var(--frost-depth);
   --sep: color-mix(in srgb, var(--ink) 11%, transparent);
@@ -146,15 +147,45 @@ a { color: var(--accent-mark); }
    either side (his word, 4 Dec). */
 #bar { position: relative; }
 #bar::after { content: ''; position: absolute; left: calc(12px - var(--dock-w)); right: 12px; bottom: 0; height: 1px; background: var(--sep); }
-/* The dashboard's dock: a frosted island at the foot of the main panel. #app already ends above the phone's navigation
-   bar (--shell-bottom); the dock keeps clear of the iPhone's home indicator too (the safe area, less what the shell
-   keeps clear already), with room to breathe either way. Live's orb is its centre. */
-:root { --dock-gap: max(22px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px)); --dock-h: 58px; }
-#dash-bar { position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 25;
-  width: max-content; max-width: calc(100% - 20px); height: var(--dock-h); display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px;
-  border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); }
-#dash-bar .icon { width: 42px; height: 42px; color: var(--muted); }
+/* The dashboard's dock: a frosted island at the foot of the main panel that morphs fluidly into Apps (repopulating
+   in place) or expands upward into Usage & Settings cards — mirroring the Threads card up top. */
+:root { --dock-gap: max(30px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 18px)); --dock-h: 58px; }
+#dash-bar { position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 28;
+  width: max-content; max-width: calc(100% - 24px); display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
+  transition: width 0.48s var(--ease-fluid), height 0.48s var(--ease-fluid), border-radius 0.44s var(--ease-fluid); }
+#dash-bar.measuring, #dash-bar.measuring * { transition: none !important; animation: none !important; }
+#dash-bar.dock-card { width: min(calc(100% - 24px), 500px); max-height: calc(100% - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--dock-gap) - 20px); border-radius: var(--c-surface); }
+#dash-bar.dock-apps { border-radius: var(--r-pill); }
+#dash-bar.dock-apps.dock-apps-grid { width: min(calc(100% - 24px), 380px); max-height: calc(100% - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--dock-gap) - 20px); border-radius: var(--c-surface); }
+#dash-home { flex: none; height: var(--dock-h); display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; }
+#dash-bar.dock-card #dash-home { border-top: 1px solid var(--sep); }
+#dash-bar.dock-apps #dash-home { display: none; }
+#dash-bar .icon { width: 42px; height: 42px; color: var(--muted); transition: background-color 0.2s, color 0.2s; }
 #dash-bar .icon:hover { background: var(--fill); color: var(--ink); }
+#dash-bar .icon.active { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#dash-apps-strip { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--dock-h); padding: 6px 12px 6px 8px; animation: dockSwap 0.32s var(--ease-fluid) both; }
+@keyframes dockSwap { from { opacity: 0; transform: scale(0.95); } }
+#dash-apps-strip .dock-apps-back { width: 38px; height: 38px; color: var(--muted); flex: none; }
+#dash-apps-strip .dock-apps-back::before { width: 18px; height: 18px; }
+#dash-apps-strip .dock-apps-sep { width: 1px; height: 26px; background: var(--sep); margin: 0 2px; flex: none; }
+#dash-apps-strip .dock-app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 7px; border-radius: var(--c-s); color: var(--ink); min-width: 52px; transition: background-color 0.18s, transform 0.18s var(--ease-fluid); }
+#dash-apps-strip .dock-app:hover { background: rgb(255 255 255 / 0.55); }
+#dash-apps-strip .dock-app:active { transform: scale(0.94); }
+#dash-apps-strip .dock-app img { width: 34px; height: 34px; border-radius: 24%; corner-shape: var(--corner); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); display: block; }
+#dash-apps-strip .dock-app span { font: 500 10.5px/1.1 var(--ui); color: var(--muted); max-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dash-apps-strip .dock-apps-empty { margin: 0 10px 0 4px; font: 400 13.5px var(--ui); color: var(--muted); white-space: nowrap; }
+#dash-bar.dock-apps-grid #dash-apps-strip { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+#dash-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; animation: dockBodyIn 0.32s var(--ease-fluid) both; transition: opacity 0.2s ease-out; }
+#dash-panel.collapsing { opacity: 0; pointer-events: none; }
+@keyframes dockBodyIn { from { opacity: 0; transform: translateY(10px); } }
+#dash-panel-head, .dock-strip-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--sep); }
+#dash-panel-title, .dock-strip-head h2 { margin: 0; font: 500 16px/1.2 var(--title); color: var(--ink); }
+#dash-panel-close, .dock-strip-head .close { width: 36px; height: 36px; color: var(--muted); }
+#dash-panel-close::before, .dock-strip-head .close::before { width: 18px; height: 18px; }
+#dash-panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+#app.dock-card-open #live-bar { opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+#dash.dock-card-open :is(#home-top, #home-stage, #feedback) { opacity: 0; pointer-events: none; transition: opacity 0.24s; }
 /* Still blue mist circle (orb.js): rock-steady circular silhouette; all motion is soft drifting blue mist/fog inside. */
 .live-hero { position: relative; display: inline-grid; place-items: center; flex: none; width: 48px; height: 48px; margin: 0 4px; border-radius: 50%; overflow: hidden; touch-action: manipulation;
   box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.55), 0 4px 14px rgb(25 41 162 / 0.24); }
@@ -162,9 +193,9 @@ a { color: var(--accent-mark); }
 .live-hero:not(.orb-ready)::after { content: ''; position: absolute; inset: 0; border-radius: 50%;
   background: radial-gradient(circle at 36% 30%, #C3CEFF, var(--accent) 46%, #3F5CE8 84%); }
 
-/* Calm voice-first home screen: ONE unified fluidly morphing Threads card up top + calm ambient Time/Weather pill,
-   open centre space for Live, and a minimal symmetric dock at the foot. */
-#main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px); --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+/* Calm voice-first home screen: ONE unified fluidly morphing Threads card up top,
+   open centre space for Live, and a minimal symmetric morphing dock at the foot. */
+#main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px);
   display: flex; flex-direction: column; align-items: center; overflow: clip;
   margin-top: calc(0px - var(--shell-top, 0px));
   padding: calc(var(--shell-top, 0px) + max(14px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px) + 8px))) 16px var(--dash-foot); }
@@ -393,8 +424,8 @@ button.live-chip:hover { filter: brightness(1.03); }
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
    word, 4 Dec): the words scroll on under it and show around and below it; only its parts take a touch. Both are
    capsules; the working line's dot and its stop sit the same distance from either end. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(24px, env(safe-area-inset-bottom)); pointer-events: none; }
-@media (min-width: 760px) { #foot { padding: 4px 12px max(16px, env(safe-area-inset-bottom)); } }
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(32px, env(safe-area-inset-bottom)); pointer-events: none; }
+@media (min-width: 760px) { #foot { padding: 4px 12px max(22px, env(safe-area-inset-bottom)); } }
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }
@@ -412,16 +443,20 @@ button.live-chip:hover { filter: brightness(1.03); }
 .quiet:empty { display: none; }
 .pulse { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent-mark); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
-/* The plus's menu of harnesses: over the dock, from the plus (app.js places it), every harness in view. */
-#menu { position: absolute; z-index: 45; min-width: 200px; max-width: calc(100% - 24px); padding: var(--inset); border-radius: var(--c-surface); overflow-y: auto; overscroll-behavior: contain; animation: enter 0.14s ease-out; }
-#menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--control); padding: 0 16px; border-radius: var(--r-pill); font-weight: 500; }
-#menu button:hover { background: var(--fill); }
-.harness .from { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; color: var(--ink); font-weight: 500; }
+/* The plus's menu of harnesses: frosted card matching blank's unified surface language. */
+#menu { position: absolute; z-index: 45; min-width: 210px; max-width: calc(100% - 24px); padding: 6px; border-radius: var(--c-surface); overflow-y: auto; overscroll-behavior: contain; animation: menuIn 0.24s var(--ease-fluid); }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-6px) scale(0.96); } }
+#menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px; border-radius: var(--c); font-weight: 500; font-size: 14.5px; }
+#menu button:hover { background: rgb(255 255 255 / 0.55); }
+.harness .from { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--ink); font-weight: 500; font-size: 14.5px; }
 .harness .hint, .harness .needs { margin: 4px 0; font-size: 13px; }
-.window .line { min-height: 28px; font-size: 13.5px; }
-.meter { position: relative; display: block; height: 3px; margin-bottom: 8px; border-radius: var(--r-pill); background: var(--fill-2); overflow: visible; }
-.meter > span { display: block; height: 100%; border-radius: inherit; background: currentColor; }
-.meter > .pace { position: absolute; top: -3px; width: 1.5px; height: 9px; margin-left: -0.75px; background: var(--ink); opacity: 0.55; }
+.window { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.window:last-child { margin-bottom: 0; }
+.window .line { min-height: 22px; font-size: 13.5px; margin: 0; }
+.meter { position: relative; display: block; height: 6px; margin-bottom: 2px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: visible; }
+.meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-fill); transition: width 0.35s var(--ease-fluid); }
+.window.high .meter > span { background: var(--accent-mark); }
+.meter > .pace { position: absolute; top: -2px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: 0.45; }
 #tray { display: flex; gap: 12px; overflow-x: auto; padding-top: 12px; }
 .tray-item { position: relative; flex: none; }
 .tray-item img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: var(--c-s); }
@@ -430,11 +465,10 @@ button.live-chip:hover { filter: brightness(1.03); }
 .tray-item .chip { display: block; margin: 0; max-width: 180px; height: 64px; line-height: 56px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tray-item .close { position: absolute; top: -12px; right: -12px; width: 32px; height: 32px; background: var(--ground); box-shadow: var(--frost-shadow); }
 .tray-item .close::before { width: 16px; height: 16px; }
-/* The input bar: plus, words, mic and send on one bar; aligned to the bottom so multi-line text grows upward while the
-   end circles stay concentric with the bar's corners. Empty: mic carries the blue; ready to send: send takes the blue
-   and mic steps back to neutral fill, with no layout shift. */
+/* The input bar: plus, words, mic and send vertically centred cleanly across single and multi-line text.
+   Empty: mic carries the blue; ready to send: send takes the blue and mic steps back to neutral fill. */
 #composer, #recorder { display: flex; align-items: center; gap: 4px; padding: var(--inset); border-radius: var(--r-surface); }
-#composer { align-items: flex-end; }
+#composer { align-items: center; }
 #text { flex: 1; min-width: 0; min-height: var(--control); max-height: 40vh; padding: 11px 6px; border: 0; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 22px; }
 #text::placeholder { color: var(--muted); }
 #attach::before { width: 24px; height: 24px; }
@@ -457,15 +491,37 @@ button.live-chip:hover { filter: brightness(1.03); }
 #rec-level { flex: 1; min-width: 60px; height: 40px; color: var(--ink); }
 .ghost, .wide { border: 1px solid var(--sep-strong); }
 
-/* The floating panel: v1's, a gap from the window's top, right and bottom; over the main panel when narrow. */
-#panel { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--gap) var(--gap) var(--gap) 0; border-radius: var(--c-surface); overflow: hidden; animation: enter 0.14s ease-out; }
-#panel > header { display: flex; align-items: center; gap: 4px; height: var(--bar); flex: none; padding: 0 var(--inset) 0 var(--pad); box-shadow: inset 0 -1px var(--sep); }
-#panel-nav { display: flex; margin-left: calc(var(--inset) - var(--pad)); }
+/* The floating panel: respects --shell-top (Android status bar) everywhere; matches blank's calm frosted surfaces. */
+#panel { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: calc(var(--shell-top, 0px) + var(--gap)) var(--gap) var(--gap) 0; border-radius: var(--c-surface); overflow: hidden; animation: panelIn 0.28s var(--ease-fluid); }
+@keyframes panelIn { from { opacity: 0; transform: scale(0.97); } }
+#panel > header { display: flex; align-items: center; gap: 6px; height: 54px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--sep); }
+#panel > header .icon { width: 38px; height: 38px; color: var(--muted); }
+#panel > header .icon:hover { color: var(--ink); background: var(--fill); }
+#panel-nav { display: flex; margin-left: -8px; }
 #panel-nav .icon { color: var(--muted); }
+/* In-app Chromium: clean Mobile Chrome-style single frosted omnibox pill below the status bar, full web canvas underneath. */
+#panel.is-browser { background: var(--ground); }
+#panel.is-browser > header { height: 46px; margin: 8px 12px 10px; padding: 0 6px; gap: 2px; border-bottom: 0; border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); }
+#panel.is-browser #panel-nav { display: contents; }
+#panel.is-browser #web-back { order: 1; }
+#panel.is-browser #web-fwd { order: 2; }
+#panel.is-browser #web-go { order: 3; }
+#panel.is-browser #panel-agent { order: 4; }
+#panel.is-browser #web-reload { order: 5; }
+#panel.is-browser #panel-tab { order: 6; font-size: 13px; padding: 0 6px; min-height: 36px; }
+#panel.is-browser #panel-mini { order: 7; }
+#panel.is-browser #panel-full { order: 8; }
+#panel.is-browser #panel-close { order: 9; }
+#panel.is-browser #web-url { background: transparent; border: 0; box-shadow: none; padding: 0 8px; text-align: center; font-size: 14.5px; color: var(--ink); }
+#panel.is-browser #web-url:focus { background: transparent; border: 0; text-align: left; }
+@media (max-width: 759px) {
+  #panel.is-browser #web-fwd:disabled { display: none; }
+}
 #web-go { flex: 1; min-width: 0; }
 #panel-agent { flex: none; padding: 0 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-#web-url { width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-pill); background: var(--fill); outline: none; font-size: 14px; }
-#panel-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#web-url { width: 100%; min-height: 36px; padding: 0 14px; border: 1px solid rgb(255 255 255 / 0.72); border-radius: var(--r-pill); background: rgb(255 255 255 / 0.56); outline: none; font-size: 14px; transition: border-color 0.16s, background-color 0.16s; }
+#web-url:focus { border-color: var(--accent); background: rgb(255 255 255 / 0.85); }
+#panel-name { flex: 1; min-width: 0; font: 500 15px/1.2 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #panel a.icon { color: inherit; }
 #panel-body { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; }
 #panel-body > :is(iframe, webview, .native) { width: 100%; height: 100%; border: 0; }
@@ -475,20 +531,21 @@ button.live-chip:hover { filter: brightness(1.03); }
 #app:not(.with-panel):not(.mini):not(.bg-browser) #panel { display: none; }
 @media (max-width: 899px) {
   #app.with-panel { grid-template-columns: var(--dock-w) minmax(0, 1fr); }
-  #panel { grid-column: 1 / -1; position: absolute; z-index: 30; inset: max(var(--gap), env(safe-area-inset-top)) var(--gap) max(var(--gap), env(safe-area-inset-bottom)) calc(var(--dock-w) + var(--gap)); margin: 0; }
+  #panel { grid-column: 1 / -1; position: absolute; z-index: 30; inset: calc(max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) + var(--gap)) var(--gap) max(var(--gap), env(safe-area-inset-bottom, 0px)) calc(var(--dock-w) + var(--gap)); margin: 0; }
+  #panel.is-browser { inset: 0; padding-top: max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)); border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #panel.is-browser #web-fwd:disabled { display: none; }
 }
 
 /* An app (from Apps) has nothing of blank's around it (his word, 16 Dec: "native and chromeless"). On the phone it
-   fills the screen between the bars (#app keeps clear of them) and back closes it; on the desk Escape does, and its few
-   buttons (picture in picture, full screen, close) come out of the panel's top edge only under the pointer. */
+   fills the screen cleanly below the status bar (--shell-top) and back closes it; on the desk Escape does. */
 #panel.chromeless :is(#panel-name, #panel-tab, #panel-down) { display: none; }
 @media (max-width: 899px) {
-  #app #panel.chromeless { inset: 0; border-radius: 0; }
+  #app #panel.chromeless { inset: 0; padding-top: var(--shell-top, 0px); border-radius: 0; }
   #panel.chromeless > header { display: none; }
 }
 @media (min-width: 900px) {
   #panel.chromeless { position: relative; }
-  #panel.chromeless > header { position: absolute; z-index: 1; top: 0; left: 50%; translate: -50% 0; height: 8px; padding: 0 var(--inset); overflow: hidden; opacity: 0; border-radius: 0 0 var(--c-surface) var(--c-surface); background: var(--ground); box-shadow: var(--frost-shadow); transition: height 0.12s, opacity 0.12s; }
+  #panel.chromeless > header { position: absolute; z-index: 1; top: 0; left: 50%; translate: -50% 0; height: 8px; padding: 0 var(--inset); overflow: hidden; opacity: 0; border-radius: 0 0 var(--c-surface) var(--c-surface); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); border-bottom: 0; transition: height 0.14s, opacity 0.14s; }
   #panel.chromeless > header:hover { height: var(--bar); opacity: 1; }
 }
 
@@ -498,17 +555,38 @@ button.live-chip:hover { filter: brightness(1.03); }
   #dock { display: none; }
 }
 
-/* Sheets: from the foot on the phone, in the middle at the desk. */
-/* The dimming and the sheet run under the phone's bars too, so nothing there stays a lighter shade (his Pixel, 4 Dec). */
-#scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
-#sheet { position: fixed; z-index: 50; left: var(--shell-left, 0px); right: var(--shell-right, 0px); bottom: 0; padding-bottom: var(--shell-bottom, 0px); display: flex; flex-direction: column; max-height: 88%; border-radius: var(--c-surface) var(--c-surface) 0 0; animation: rise 0.16s ease-out; }
-@media (max-width: 759px) { #sheet { clip-path: inset(-48px -48px 0 -48px); } } /* its shadow stays off the navigation bar */
-@keyframes rise { from { transform: translateY(24px); opacity: 0; } }
-@media (min-width: 760px) { #sheet { left: 50%; right: auto; bottom: auto; top: 50%; width: 460px; max-height: 84%; border-radius: var(--c-surface); transform: translate(-50%, -50%); animation: none; } }
-#sheet > header { display: flex; align-items: center; justify-content: space-between; flex: none; height: var(--bar); padding: 0 var(--inset) 0 var(--pad); }
-#sheet h2 { margin: 0; font: 500 18px var(--title); }
-#sheet h3, .settings h3 { margin: 16px 0 8px; }
+/* Floating frosted sub-panel cards (#sheet, used inside threads for This thread / Switch agent / left-dock panels)
+   plus shared translucent .subcard groups and refined controls across both #dash-panel and #sheet. */
+#scrim { position: fixed; inset: 0; z-index: 40; background: rgb(28 26 26 / 0.14); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: scrimIn 0.2s ease-out; }
+@keyframes scrimIn { from { opacity: 0; } }
+#sheet { position: fixed; z-index: 50; left: 50%; top: auto; bottom: max(var(--dock-gap), calc(var(--shell-bottom, 0px) + 18px)); transform: translateX(-50%);
+  width: min(calc(100% - var(--shell-left, 0px) - var(--shell-right, 0px) - 24px), 480px);
+  max-height: calc(var(--app-h, 100dvh) - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--shell-bottom, 0px) - 44px);
+  display: flex; flex-direction: column; overflow: hidden; border-radius: var(--c-surface); animation: sheetIn 0.32s var(--ease-fluid); }
+@keyframes sheetIn { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.96); } }
+@media (min-width: 760px) {
+  #sheet { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: calc(100dvh - 48px); animation: sheetDeskIn 0.28s var(--ease-fluid); }
+  @keyframes sheetDeskIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.96); } }
+}
+#sheet > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--sep); }
+#sheet h2 { margin: 0; font: 500 16px/1.2 var(--title); color: var(--ink); }
+#sheet > header .close { width: 36px; height: 36px; color: var(--muted); }
+#sheet > header .close::before { width: 18px; height: 18px; }
+#sheet h3, .settings h3 { margin: 4px 0 4px; }
 #panel-body > .settings { place-self: stretch; padding-top: 4px; }
+/* Grouped frosted sub-cards inside Settings, Usage, and This thread. */
+.subcard { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--c); corner-shape: var(--corner);
+  background: rgb(255 255 255 / 0.44); border: 1px solid rgb(255 255 255 / 0.62); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55); }
+.subcard-title { margin: 0 0 2px; font: 500 11.5px/1.2 var(--ui); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.subcard > .field { min-height: 42px; }
+.subcard > .field + .field { border-top: 1px solid var(--sep); padding-top: 10px; }
+.subcard .harness { padding: 10px 0; border-top: 1px solid var(--sep); }
+.subcard .harness:first-child, .subcard .subcard-title + .harness { border-top: 0; padding-top: 0; }
+.subcard .harness:last-child { padding-bottom: 0; }
+.subcard-foot { text-align: center; margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.sub-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sub-actions > button { flex: 1 1 130px; margin-top: 0; }
+.subcard .window .wide { padding: 10px 14px; line-height: 1.3; font-size: 13.5px; text-align: left; border-radius: var(--c-s); margin-top: 0; }
 /* The first screen: signing in to the harnesses, alone in the main panel (the floating panel still opens beside it). */
 #app.welcome #main > :not(#welcome), #app.welcome #dock { display: none !important; }
 #welcome { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 16px max(24px, env(safe-area-inset-bottom)); }
@@ -517,34 +595,46 @@ button.live-chip:hover { filter: brightness(1.03); }
 #welcome .fill { margin-top: 24px; }
 #welcome .fill:disabled { opacity: 0.4; }
 #welcome .fill + .hint { margin-top: 8px; }
-.sheet-body { overflow-y: auto; padding: 0 var(--pad) max(var(--pad), env(safe-area-inset-bottom)); }
-.field { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 52px; }
-.field > span { font-size: 14px; color: var(--muted); }
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.field { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; }
+.field > span { font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.field input, .field select, .live-settings input, .live-settings select { flex: 1; min-width: 0; min-height: 40px; padding: 0 14px; border-radius: var(--c-s); border: 1px solid rgb(255 255 255 / 0.72); background: rgb(255 255 255 / 0.62); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04); font-size: 14.5px; outline: none; transition: border-color 0.16s, background-color 0.16s; }
+.field input:focus, .field select:focus, .live-settings input:focus, .live-settings select:focus { border-color: var(--accent); background: rgb(255 255 255 / 0.88); }
+.field select, .live-settings select { appearance: none; -webkit-appearance: none; padding-right: 34px;
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233D3B3B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 11px center; background-size: 15px 15px; }
 .value { font-size: 15px; }
-.wide { width: 100%; margin-top: 12px; }
-.hint { margin: 0 0 8px; font-size: 13.5px; color: var(--muted); }
+.wide { width: 100%; min-height: 42px; padding: 0 18px; border-radius: var(--r-pill); font: 500 14px var(--ui); background: rgb(255 255 255 / 0.56); border: 1px solid rgb(255 255 255 / 0.75); color: var(--ink); transition: background-color 0.16s; margin-top: 8px; }
+.wide:hover { background: rgb(255 255 255 / 0.82); }
+.wide.fill { background: var(--accent-fill); border-color: transparent; color: var(--accent-ink); }
+.hint { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .pair { display: flex; gap: 8px; align-items: center; }
 .pair .link { flex: 1; justify-content: flex-start; padding: 0; }
-.seg { display: flex; flex-wrap: wrap; gap: 8px; }
-.pair code { flex: 1; min-width: 0; padding: 8px 12px; border-radius: var(--c-s); background: var(--fill); font: 12px var(--mono); overflow-wrap: anywhere; }
-.instructions { margin: 0 0 8px; border-radius: var(--c-s); background: var(--fill); }
-.instructions summary { padding: 10px 12px; font: 500 13.5px var(--mono); cursor: pointer; list-style: none; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--r-pill); background: var(--fill); border: 1px solid rgb(255 255 255 / 0.45); width: fit-content; }
+.seg .option { min-height: 32px; padding: 0 14px; border-radius: var(--r-pill); background: transparent; font: 500 13px var(--ui); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
+.seg .option:hover:not(.chosen) { color: var(--ink); }
+.seg .option.chosen { background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge); }
+.pair code { flex: 1; min-width: 0; padding: 8px 12px; border-radius: var(--c-s); background: rgb(255 255 255 / 0.52); border: 1px solid rgb(255 255 255 / 0.65); font: 12px var(--mono); overflow-wrap: anywhere; }
+.instructions { margin: 0 0 8px; border-radius: var(--c-s); background: rgb(255 255 255 / 0.48); border: 1px solid rgb(255 255 255 / 0.65); }
+.instructions:last-child { margin-bottom: 0; }
+.instructions summary { padding: 10px 12px; font: 500 13px var(--mono); cursor: pointer; list-style: none; }
 .instructions summary::-webkit-details-marker { display: none; }
 .instructions summary::before { content: '▸ '; color: var(--muted); }
 .instructions[open] summary::before { content: '▾ '; }
 .instructions pre { margin: 0; padding: 0 12px 12px; max-height: 280px; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.running { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 12px 0; box-shadow: inset 0 -1px var(--sep); font-size: 14.5px; }
-.sheet-body > p.line { padding: 8px 0; }
-.harness .link { padding: 0; }
+.running { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 0; box-shadow: inset 0 -1px var(--sep); font-size: 14px; }
+.sheet-body > p.line { padding: 6px 0; }
+.harness .link { padding: 0; min-height: 34px; }
 
-/* Apps: web apps that open in the panel, as tiles; from the dock on the desk, from the head on the phone. */
-.app-grid { display: grid; grid-template-columns: repeat(3, 76px); gap: 8px; justify-content: center; }
-.app-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 10px 4px 8px; border-radius: var(--c); font-weight: 400; font-size: 12.5px; }
-.app-grid button:hover { background: var(--fill); }
-.app-grid img { width: 44px; height: 44px; border-radius: 22%; corner-shape: var(--corner); }
+/* Apps: web apps that open in the panel, as tiles inside a compact frosted grid when > 5 apps or in-thread sheet. */
+.app-grid { display: grid; grid-template-columns: repeat(3, 82px); gap: 8px; justify-content: center; padding: 8px 12px 14px; }
+.app-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 10px 4px 8px; border-radius: var(--c); font-weight: 500; font-size: 12px; color: var(--ink); transition: background-color 0.16s, transform 0.16s var(--ease-fluid); }
+.app-grid button:hover { background: rgb(255 255 255 / 0.55); }
+.app-grid button:active { transform: scale(0.94); }
+.app-grid img { width: 44px; height: 44px; border-radius: 24%; corner-shape: var(--corner); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); }
 
-/* An app opened from Apps fills the whole window, over the dock and the dashboard, square to its edges. */
-#app.app-full #panel { grid-column: 1 / -1; position: absolute; z-index: 40; inset: 0; margin: 0; border-radius: 0; box-shadow: none; background: var(--ground); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* An app opened from Apps fills the whole window cleanly below Android's status bar (--shell-top). */
+#app.app-full #panel { grid-column: 1 / -1; position: absolute; z-index: 40; inset: 0; padding-top: var(--shell-top, 0px); margin: 0; border-radius: 0; box-shadow: none; background: var(--ground); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* The panel minimized: a small window over the screen that keeps its page running (a film plays on). It is dragged
    anywhere; a tap brings it back. On the phone the shell's own view does the dragging; on the desk, the grip. */

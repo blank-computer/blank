@@ -49,6 +49,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -85,7 +86,12 @@ class MainActivity : AppCompatActivity() {
     // Pixel, 4 Dec). Transparent bars, no contrast scrim (three-button navigation would get one), dark icons.
     if (Build.VERSION.SDK_INT >= 29) { window.isNavigationBarContrastEnforced = false; window.isStatusBarContrastEnforced = false }
     @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
-    WindowCompat.getInsetsController(window, root).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
+    WindowCompat.getInsetsController(window, root).apply {
+      isAppearanceLightStatusBars = true
+      isAppearanceLightNavigationBars = true
+      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      hide(WindowInsetsCompat.Type.navigationBars())
+    }
     // The page keeps its words clear of the bars itself (`edges`, the bars' sizes it pads by), and the keyboard takes
     // its height from the foot of the view. The WebViews themselves are told of no inset at all (see `noInsets`): one
     // that reads the keyboard's inset shrinks only its visual viewport, and how far each WebView version honours that
@@ -535,6 +541,12 @@ class MainActivity : AppCompatActivity() {
    *  some other page copied must not pair the app silently. (The clipboard is only readable while in front.) */
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      WindowCompat.getInsetsController(window, root).apply {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.navigationBars())
+      }
+    }
     val field = pairField ?: return
     if (!hasFocus || link != null || field.text.isNotEmpty()) return
     val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip ?: return

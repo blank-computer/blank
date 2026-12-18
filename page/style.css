@@ -11,10 +11,10 @@
 :root {
   --ground: #E6E5E5; --ink: #121212; --muted: #3D3B3B;
   --accent: #5A78FF; --accent-ink: #000000; --accent-deep: #3D5BFF; --accent-mark: #1C2FB0;
-  --frost: var(--frost-fill); --frost-filter: blur(11px);
-  --frost-depth: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px rgb(0 0 0 / 0.1);
-  --frost-edge: rgb(0 0 0 / 0.12);
-  --scrim: rgb(0 0 0 / 0.25);
+  --frost: var(--frost-fill); --frost-filter: blur(22px) saturate(1.35);
+  --frost-depth: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 18px 54px rgb(30 26 27 / 0.14);
+  --frost-edge: rgb(255 255 255 / 0.65);
+  --scrim: rgb(28 26 26 / 0.24);
   --ui: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --title: 'Inter Tight', 'Inter', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', monospace;
@@ -41,7 +41,7 @@
   --accent-fill: linear-gradient(180deg, color-mix(in oklab, var(--accent), white 12%), color-mix(in oklab, var(--accent), var(--accent-mark) 16%));
   --accent-press: linear-gradient(180deg, var(--accent-deep), color-mix(in oklab, var(--accent-deep), var(--accent-mark) 40%));
   --accent-edge: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -1px 0 rgb(0 0 0 / 0.08);
-  --frost-fill: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.32));
+  --frost-fill: rgb(250 248 247 / 0.62);
 }
 @supports (corner-shape: superellipse(1.7)) { :root { --k: 1.53; --corner: superellipse(1.7); } }
 /* Square (Settings, Corners; his word, 4 Dec): every corner, the circles and capsules too, squared at the tokens. The
@@ -83,8 +83,21 @@
 * { box-sizing: border-box; scrollbar-width: none; }
 ::-webkit-scrollbar { display: none; width: 0; height: 0; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
-/* One flat ground (his word): no light diffused over it, so a phone's bars can match it exactly. */
-body { background: var(--ground); color: var(--ink); color-scheme: light; font: 400 16px/1.5 var(--ui); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+/* Softly lit ground + subtle film grain matching blank's onboarding; derives from --ground so custom themes follow. */
+html {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ground), #8b8788 12%),
+    color-mix(in srgb, var(--ground), #a5a1a2 5%) 30%,
+    var(--ground) 64%,
+    color-mix(in srgb, var(--ground), white 4%)
+  ) var(--ground);
+}
+body { background: transparent; color: var(--ink); color-scheme: light; font: 400 16px/1.5 var(--ui); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .55; mix-blend-mode: overlay; z-index: 60;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.55; }

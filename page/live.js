@@ -1,6 +1,7 @@
 // Core real-time speech-to-speech front door ("Live") over WebRTC.
-// Its orb is the dashboard dock's centre (orb.js, Kinso's molten orb in the cobalt): it breathes there at rest and
-// moves with the voices while Live is on, a slim bar of controls floating just over the dock. There is no second orb:
+// It lives in the dashboard dock's centre: a CSS bead at rest, and while Live is on the WebGL orb (orb.js, Kinso's
+// molten orb in the cobalt) that moves with the voices, the dock beside it turned into its three controls (mute, its
+// words, end). There is no second orb:
 // the dashboard's open centre stays calm and empty unless Live pulls thread artifacts, animations, questions, the
 // browser or its words into view. It relays prompts to threads, and logs verbatim spoken turns into ~/.blank/record/.
 import { createOrb } from './orb.js';
@@ -21,33 +22,25 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
   let lastNotified = new Map();
 
   let stageHost = null, pill = null, dock = null, orb = null, statusEl = null, chipsEl = null, wordsEl = null, muteBtn = null, wordsBtn = null, endBtn = null, stateEl = null, cardSlot = null;
-  let currentStatus = 'Listening', liveMorph = null, wasDockLive = false;
+  let currentStatus = 'Listening';
 
   const auth = () => ({ ...headers(), 'content-type': 'application/json' });
 
-  function morphDockWidth(on) {
-    if (!dock || wasDockLive === on) return;
-    wasDockLive = on;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const before = dock.getBoundingClientRect();
-    const toggle = () => {
-      dock.classList.toggle('dock-live', on);
-      for (const el of [muteBtn, wordsBtn, stateEl, endBtn]) if (el) el.hidden = !on;
-    };
-    if (reduced || !before.width || dock.classList.contains('dock-card') || dock.classList.contains('dock-apps')) {
-      toggle();
-      return;
+  // The dock's bead is CSS (no frame runs at rest); only while Live is on does the WebGL orb mount over it and move with
+  // the voices. Off, it fades back to the bead and is taken down.
+  let orbFade = null;
+  function syncOrb(on) {
+    const hero = document.getElementById('home-live');
+    if (!hero) return;
+    if (on) {
+      if (orbFade) { clearTimeout(orbFade.timer); orb = orbFade.orb; orbFade = null; if (orb.state().drawn) hero.classList.add('orb-ready'); }
+      orb ||= createOrb(hero);
+    } else if (orb) {
+      const gone = orb;
+      orb = null;
+      hero.classList.remove('orb-ready');
+      orbFade = { orb: gone, timer: setTimeout(() => { orbFade = null; gone.destroy(); }, 320) };
     }
-    clearTimeout(liveMorph);
-    dock.classList.add('measuring');
-    dock.style.width = '';
-    toggle();
-    const after = dock.getBoundingClientRect();
-    dock.style.width = `${Math.ceil(before.width)}px`;
-    void dock.offsetHeight;
-    dock.classList.remove('measuring');
-    dock.style.width = `${Math.ceil(after.width)}px`;
-    liveMorph = setTimeout(() => { liveMorph = null; dock.style.width = ''; }, 480);
   }
 
   function syncButtons() {
@@ -65,7 +58,9 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     dash?.classList.toggle('live-on', on);
     dash?.classList.toggle('live-active', on || setupOpen);
     document.getElementById('app')?.classList.toggle('live-on', on);
-    morphDockWidth(on);
+    // The places beside the bead turn into its controls, in place (style.css).
+    dock?.classList.toggle('dock-live', on);
+    syncOrb(on);
     if (pill) pill.hidden = !on || onHome;
     orb?.mode(active ? 'live' : connecting ? 'connecting' : 'idle');
   }
@@ -73,8 +68,6 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
   function ensureChrome() {
     stageHost ||= document.getElementById('home-stage');
     dock ||= document.getElementById('dash-bar');
-    const hero = document.getElementById('home-live');
-    if (!orb && hero) orb = createOrb(hero);
     if (!muteBtn) {
       muteBtn = document.getElementById('live-mute');
       wordsBtn = document.getElementById('live-words-btn');
@@ -182,21 +175,12 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     const title = document.createElement('span');
     title.className = 'stage-card-title';
     title.textContent = stageItem.title || stageItem.threadTitle || 'In view';
-    const acts = document.createElement('div');
-    acts.className = 'stage-card-acts';
-    if (stageItem.threadId) {
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button'; openBtn.className = 'ghost';
-      openBtn.textContent = 'Open thread';
-      openBtn.onclick = () => onOpenThread?.(stageItem.threadId);
-      acts.append(openBtn);
-    }
+    // Its title and a close: what is in view is the thing itself, not a way into a thread (which may be put away).
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button'; closeBtn.className = 'icon close';
     closeBtn.setAttribute('aria-label', 'Clear view');
     closeBtn.onclick = () => { stageItem = null; renderStageCard(); };
-    acts.append(closeBtn);
-    head.append(title, acts);
+    head.append(title, closeBtn);
     wrap.append(head);
 
     const body = document.createElement('div');
@@ -565,7 +549,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     if (!speaking) requestResponse();
   }
 
-  // The orb comes in with the dashboard, breathing, before Live is ever started.
+  // The dock's controls are wired now; the orb waits for Live.
   syncButtons();
 
   return {

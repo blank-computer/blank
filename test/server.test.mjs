@@ -134,6 +134,36 @@ test('voice without its model answers 501 and /voice reports unavailable', async
   assert.equal(pair.origin, null); // spare test port is not served by Tailscale
 });
 
+test('Settings, MCP: blank\'s own with its tools, then each server in mcp.json by kind and target, never a secret', async () => {
+  assert.equal((await fetch(`http://${base}/mcps`)).status, 401);
+  const none = await fetch(`http://${base}/mcps`, { headers: auth }).then(r => r.json());
+  assert.equal(none.blank.name, 'blank');
+  assert.equal(none.blank.builtin, true);
+  for (const t of ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message']) assert.ok(none.blank.tools.includes(t), t);
+  assert.deepEqual([none.servers, none.exists, none.error], [[], false, null]);
+  const file = join(home, 'mcp.json');
+  writeFileSync(file, JSON.stringify({ mcpServers: {
+    blank: { command: 'node', args: ['not-this-one'] },
+    github: { url: 'https://api.githubcopilot.com/mcp/?token=sekrit-query', headers: { Authorization: 'Bearer sekrit-header' } },
+    files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '--api-key', 'sekrit-flag', 'TOKEN=sekrit-pair', 'ghp_sekritsekritsekrit'], env: { SECRET: 'sekrit-env' }, disabled: true },
+    odd: { note: 'neither a command nor an address' },
+  } }));
+  try {
+    const got = await fetch(`http://${base}/mcps`, { headers: auth }).then(r => r.text());
+    assert.doesNotMatch(got, /sekrit/);
+    const d = JSON.parse(got);
+    assert.equal(d.exists, true);
+    assert.deepEqual(d.servers, [
+      { name: 'github', kind: 'http', target: 'api.githubcopilot.com/mcp/', enabled: true },
+      { name: 'files', kind: 'stdio', target: 'npx -y @modelcontextprotocol/server-filesystem --api-key … TOKEN=… …', enabled: false },
+      { name: 'odd', kind: 'unknown', target: null, enabled: true },
+    ]);
+    writeFileSync(file, '{ not json');
+    const broken = await fetch(`http://${base}/mcps`, { headers: auth }).then(r => r.json());
+    assert.deepEqual([broken.servers, broken.error], [[], 'it is not valid JSON']);
+  } finally { unlinkSync(file); }
+});
+
 function window(first) {
   const ws = new WebSocket(`ws://${base}/ws`);
   const got = [];

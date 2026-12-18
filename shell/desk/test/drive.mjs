@@ -339,11 +339,11 @@ try {
     w.setContentSize(1280, 800);
     await settled(w.webContents); await wait(3000);
     await w.webContents.executeJavaScript('document.getElementById("apps").click(); 1'); await wait(1500);
-    const names = JSON.parse(await w.webContents.executeJavaScript('JSON.stringify([...document.querySelectorAll("#menu .app-grid button")].map(b => b.textContent))'));
+    const names = JSON.parse(await w.webContents.executeJavaScript('JSON.stringify([...document.querySelectorAll(".app-grid button, #dash-apps-strip .dock-app")].map(b => b.textContent))'));
     console.log('apps:', names.join(', '));
     await shot(w, 'apps.png');
     const name = process.env.DESK_APP ?? names[0];
-    await w.webContents.executeJavaScript(`[...document.querySelectorAll("#menu .app-grid button")].find(b => b.textContent === ${JSON.stringify(name)}).click()`);
+    await w.webContents.executeJavaScript(`[...document.querySelectorAll(".app-grid button, #dash-apps-strip .dock-app")].find(b => b.textContent === ${JSON.stringify(name)}).click()`);
     const g = await until('the app\'s web view', guest);
     await settled(g); await wait(4000);
     await shot(w, `app-${name.toLowerCase()}.png`);

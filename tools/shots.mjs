@@ -101,8 +101,7 @@ function measure() {
     out.push(`${bad || off ? '!!' : 'ok'} ${s}`);
   };
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-  const send = $('#send'), mic = $('#mic');
-  row('composer', $('#composer'), [$('#attach'), $('#text'), send, mic], { ends: [[$('#attach'), 'left'], [seen(mic) ? mic : send, 'right']] });
+  row('composer', $('#composer'), [$('#attach'), $('#text'), $('#mic')], { ends: [[$('#attach'), 'left'], [$('#mic'), 'right']] });
   if (seen($('#working'))) { const w = $('#working'), r = w.getBoundingClientRect(), d = $('#working .pulse')?.getBoundingClientRect(), st = paint($('#stop'));
     row('working line', w, [$('#working .pulse'), $('#working .what'), ...$$('#working .since, #working .tally, #working .quiet'), $('#stop')], { ends: [[$('#stop'), 'right']] });
     if (d) out.push(`   working line: dot centre ${(d.left + d.width / 2 - r.left).toFixed(1)} from the left, stop centre ${(r.right - (st.left + st.right) / 2).toFixed(1)} from the right`); }
@@ -123,7 +122,6 @@ function measure() {
     for (const f of $$('#sheet .field')) row(`sheet field ${f.firstChild.textContent}`, f, [...f.children]);
     for (const p of $$('#sheet .pair')) row('sheet pair', p, [...p.children]);
     for (const b of $$('#sheet .pair button:not(.link), #sheet .wide')) row('sheet button', b, [b]); }
-  for (const b of $$('#menu:not([hidden]) button').slice(0, 2)) row('menu item', b, [...b.children].length ? [...b.children] : [b], { frame: $('#menu'), ends: [[b, 'right']] });
   return out;
 }
 const away = async p => { if (await p.locator('#show-away').isVisible()) { await p.locator('#show-away').click(); await p.waitForTimeout(300); } };
@@ -160,8 +158,8 @@ await shot('desk-1280-apps', DESK, { act: p => p.locator('#apps').click() });
 await shot('desk-1280-settings', DESK, { act: p => p.locator('#settings').click() });
 await shot('phone-settings', PHONE, { touch: true, act: p => p.locator('#dash-settings').click() });
 await shot('desk-1280-plus-menu', DESK, { act: p => p.locator('#new').click() });
-await shot('desk-1280-new-thread', DESK, { act: async p => { await p.locator('#new').click(); await p.locator('#menu button').first().click(); } });
-await shot('desk-1280-new-thread-settings', DESK, { act: async p => { await p.locator('#new').click(); await p.locator('#menu button').first().click(); await p.locator('#more').click(); await p.waitForTimeout(300); const s = p.locator('select').first(); const o = await s.locator('option').nth(2).getAttribute('value'); await s.selectOption(o); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.locator('#more').click(); await p.waitForTimeout(300); } });
+await shot('desk-1280-new-thread', DESK, { act: async p => { await p.locator('#new').click(); await p.locator('#threads-new button').first().click(); } });
+await shot('desk-1280-new-thread-settings', DESK, { act: async p => { await p.locator('#new').click(); await p.locator('#threads-new button').first().click(); await p.locator('#more').click(); await p.waitForTimeout(300); const s = p.locator('select').first(); const o = await s.locator('option').nth(2).getAttribute('value'); await s.selectOption(o); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.locator('#more').click(); await p.waitForTimeout(300); } });
 const web = async p => { await p.locator(p.viewportSize().width < 760 ? '#dash-browser' : '#browser').click(); await p.locator('#web-url').fill('localhost:5070/logo.png'); await p.locator('#web-url').press('Enter'); };
 await shot('desk-1280-browser', DESK, { act: web });
 await shot('desk-1280-browser-full', DESK, { act: async p => { await web(p); await p.locator('#panel-full').click(); } });

@@ -23,25 +23,29 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <button class="icon usage" id="usage" aria-label="Usage"></button>
   </nav>
   <main id="main">
+    <!-- The dock is the card: laid out at the card's size, it shows only the dock until Usage, Settings or Apps opens,
+         revealed by a clip that moves on the compositor (no width or height is ever animated). -->
     <nav id="dash-bar" aria-label="Home dock">
-      <div id="dash-panel" hidden>
-        <header id="dash-panel-head">
-          <h2 id="dash-panel-title"></h2>
-          <button type="button" class="icon close" id="dash-panel-close" aria-label="Close"></button>
-        </header>
-        <div id="dash-panel-body"></div>
-      </div>
-      <div id="dash-apps-strip" hidden></div>
-      <div id="dash-home">
-        <button class="icon apps home-nav" id="dash-apps" aria-label="Apps"></button>
-        <button class="icon sites home-nav" id="dash-browser" aria-label="Browser"></button>
-        <button type="button" class="icon live-mute-ico live-ctrl" id="live-mute" aria-label="Mute" aria-pressed="false" hidden></button>
-        <button type="button" class="icon live-words-ico live-ctrl" id="live-words-btn" aria-label="Words" aria-pressed="false" hidden></button>
-        <button class="live-hero" id="home-live" aria-label="Talk to Live"></button>
-        <span class="live-state live-ctrl" id="live-state" hidden><span class="live-dot"></span><span class="live-status" aria-live="polite">Listening</span></span>
-        <button type="button" class="icon close live-end-ico live-ctrl" id="live-end" aria-label="End Live voice" hidden></button>
-        <button class="icon cog home-nav" id="dash-settings" aria-label="Settings"></button>
-        <button class="icon usage home-nav" id="dash-usage" aria-label="Usage"></button>
+      <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
+      <div id="dash-surface" class="surface">
+        <div id="dash-panel" hidden>
+          <header id="dash-panel-head">
+            <h2 id="dash-panel-title"></h2>
+            <button type="button" class="icon close" id="dash-panel-close" aria-label="Close"></button>
+          </header>
+          <div id="dash-panel-body"></div>
+        </div>
+        <div id="dash-foot">
+          <div id="dash-apps-strip" hidden></div>
+          <div id="dash-home">
+            <span class="slot"><button class="icon apps home-nav" id="dash-apps" aria-label="Apps"></button></span>
+            <span class="slot"><button class="icon sites home-nav" id="dash-browser" aria-label="Browser"></button><button type="button" class="icon live-mute-ico live-ctrl" id="live-mute" aria-label="Mute" aria-pressed="false"></button></span>
+            <button class="live-hero" id="home-live" aria-label="Talk to Live"><span class="bead" aria-hidden="true"></span></button>
+            <span class="slot"><button class="icon cog home-nav" id="dash-settings" aria-label="Settings"></button><button type="button" class="icon live-words-ico live-ctrl" id="live-words-btn" aria-label="Words" aria-pressed="false"></button></span>
+            <span class="slot"><button class="icon usage home-nav" id="dash-usage" aria-label="Usage"></button><button type="button" class="icon close live-end-ico live-ctrl" id="live-end" aria-label="End Live voice"></button></span>
+            <span id="live-state"><span class="live-status" aria-live="polite">Listening</span></span>
+          </div>
+        </div>
       </div>
     </nav>
     <header class="bar" id="bar">
@@ -54,15 +58,20 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <p id="offline" hidden></p>
     <div id="dash">
       <div id="home-top">
+        <!-- The same clip as the dock: the card is laid out whole and shows only its pill until it opens. -->
         <div id="threads-stack">
+          <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
+          <div id="threads-body" class="surface">
           <div id="threads-head">
-            <button type="button" id="threads-pill" aria-expanded="false">
-              <span id="threads-icons"></span>
-              <span id="threads-summary">Threads</span>
-              <span class="count" id="threads-pill-badge" hidden></span>
-            </button>
-            <button type="button" class="icon plus" id="new" aria-label="New thread"></button>
-            <button type="button" id="threads-toggle" aria-label="Expand threads" aria-expanded="false"><span class="threads-chev" aria-hidden="true"></span></button>
+            <span id="threads-group">
+              <button type="button" id="threads-pill" aria-expanded="false">
+                <span id="threads-icons"></span>
+                <span id="threads-summary">Threads</span>
+                <span class="count" id="threads-pill-badge" hidden></span>
+              </button>
+              <button type="button" class="icon plus" id="new" aria-label="New thread"></button>
+              <button type="button" id="threads-toggle" aria-label="Expand threads" aria-expanded="false"><span class="threads-chev" aria-hidden="true"></span></button>
+            </span>
           </div>
           <div id="threads-new" hidden></div>
           <div id="threads-drawer" hidden>
@@ -77,6 +86,7 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
               <div id="threads"></div>
               <p id="invite" hidden>Nothing here yet. Tap Live below or press plus to start a thread.</p>
             </section>
+          </div>
           </div>
         </div>
       </div>
@@ -105,16 +115,19 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
         <canvas id="rec-level"></canvas>
         <button class="fill" id="rec-send">Send</button>
       </div>
+      <!-- The dock's twin: at rest back, attach, Speak, Aa and ⋯ in the dock's own beat; Aa (or typing) opens it into a
+           field. One cobalt button speaks while the field is empty and sends once there are words. -->
       <form id="composer">
+        <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="plate" aria-hidden="true"></span>
         <button type="button" class="icon back" id="comp-back" aria-label="Back to the dashboard"><span class="badge" id="comp-badge" hidden></span></button>
         <button type="button" class="icon plus" id="attach" aria-label="Attach files"></button>
         <textarea id="text" rows="1" placeholder="Message" enterkeyhint="send"></textarea>
-        <button type="button" class="mic" id="mic" aria-label="Speak"></button>
-        <button class="icon send" id="send" aria-label="Send" disabled></button>
+        <button type="button" class="hero" id="mic" aria-label="Speak"><span class="g mic-g" aria-hidden="true"></span><span class="g send-g" aria-hidden="true"></span></button>
+        <button type="button" class="rest-only" id="type" aria-label="Type a message"><span class="aa" aria-hidden="true">Aa</span></button>
+        <button type="button" class="icon more rest-only" id="comp-more" aria-label="This thread's settings"></button>
       </form>
       <p id="flash" hidden></p>
     </footer>
-    <div id="menu" hidden></div>
     <div id="welcome" hidden></div>
   </main>
   <section id="panel" hidden>

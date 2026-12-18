@@ -1,6 +1,6 @@
 // Live voice circle: a rock-steady circle whose outer edge never wobbles, filled with soft drifting cobalt-blue and
-// ice-white mist/fog inside (like ChatGPT Voice). At rest the mist drifts slowly; while Live is active and listening
-// or speaking, the clouds inside swirl faster, brighten, and billow organically to both the mic and Live's voice.
+// ice-white mist/fog inside (like ChatGPT Voice). It is mounted only while Live is on (at rest the dock shows a CSS
+// bead instead); listening or speaking, the clouds inside swirl, brighten, and billow to both the mic and Live's voice.
 // WebGL where available, layered 2D soft-cloud fallback otherwise; respects prefers-reduced-motion.
 
 const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -128,7 +128,11 @@ export function createOrb(button) {
   let gl = null, prog = null, u = null, ctx2d = null, kind = '2d';
   let mic = null, voice = null, muted = false, mode = 'idle';
   let energy = 0, active = 0, speak = 0, drift = Math.random() * 40;
-  let visible = true, raf = 0, last = performance.now() / 1000, drawn = 0;
+  let visible = true, raf = 0, last = performance.now() / 1000, drawn = 0, dead = false;
+  // Its size, kept (read once, then told when it changes): nothing is measured per frame.
+  let size = 0;
+  const ro = new ResizeObserver(entries => { const w = entries.at(-1).contentRect.width; if (w) size = Math.round(w); });
+  ro.observe(canvas);
 
   function setupGL() {
     try {
@@ -171,14 +175,12 @@ export function createOrb(button) {
       ctx2d = canvas.getContext('2d');
       kind = '2d';
     }
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; ctx2d = canvas.getContext('2d'); kind = '2d'; });
+    canvas.addEventListener('webglcontextlost', e => { if (dead) return; e.preventDefault(); gl = null; ctx2d = canvas.getContext('2d'); kind = '2d'; });
   }
 
   function sizeCanvas() {
     const dpr = Math.min(2, devicePixelRatio || 1);
-    const rect = canvas.getBoundingClientRect();
-    const css = Math.max(44, Math.round(rect.width || 52));
-    const px = Math.round(css * dpr);
+    const px = Math.round(Math.max(16, size || 34) * dpr);
     if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
     return px;
   }
@@ -257,7 +259,8 @@ export function createOrb(button) {
     raf = requestAnimationFrame(tick);
   }
   const wake = () => { if (!raf && visible) { last = performance.now() / 1000; raf = requestAnimationFrame(tick); } };
-  new IntersectionObserver(entries => { visible = entries.at(-1).isIntersecting; wake(); }).observe(button);
+  const io = new IntersectionObserver(entries => { visible = entries.at(-1).isIntersecting; wake(); });
+  io.observe(button);
 
   setup();
   button.dataset.orb = kind;
@@ -268,5 +271,16 @@ export function createOrb(button) {
     mute(on) { muted = Boolean(on); },
     mode(next) { if (next !== mode) { mode = next; wake(); } },
     state: () => ({ kind, mode, drawn, level: +energy.toFixed(3), speaking: +speak.toFixed(2) }),
+    // Taken down when Live ends: its frames stop, its GL context is given back and its canvas goes.
+    destroy() {
+      dead = true; visible = false;
+      cancelAnimationFrame(raf); raf = 0;
+      io.disconnect(); ro.disconnect();
+      try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
+      gl = null; ctx2d = null;
+      canvas.remove();
+      button.classList.remove('orb-ready');
+      delete button.dataset.orb;
+    },
   };
 }

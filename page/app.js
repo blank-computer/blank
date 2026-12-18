@@ -421,25 +421,9 @@ function carry(threadId) {
 
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
 const home = () => $('app').classList.contains('home');
-function morphBar(fromRect, targetEl) {
-  if (!fromRect || !targetEl || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  requestAnimationFrame(() => {
-    const to = targetEl.getBoundingClientRect();
-    if (!to.width || !to.height) return;
-    const dx = (fromRect.left + fromRect.width / 2) - (to.left + to.width / 2);
-    const dy = (fromRect.top + fromRect.height / 2) - (to.top + to.height / 2);
-    const sx = Math.max(0.45, Math.min(2.2, fromRect.width / to.width));
-    const sy = Math.max(0.7, Math.min(1.4, fromRect.height / to.height));
-    targetEl.animate([
-      { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.85 },
-      { transform: 'translate(0, 0) scale(1, 1)', opacity: 1 },
-    ], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-  });
-}
-
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function enter(entry, pop) {
   closeDock(true);
-  const fromDock = home() ? $('dash-bar')?.getBoundingClientRect() : null;
   if (home()) state.dashTop = $('dash').scrollTop;
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
@@ -449,7 +433,6 @@ function enter(entry, pop) {
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
   state.stuck = true; lastTop = 0;
-  if (fromDock?.width) morphBar(fromDock, $('composer'));
 }
 function openThread(id, seq, pop) {
   if (state.view?.id === id && !home()) return seq && reveal(seq);
@@ -466,11 +449,10 @@ function openFresh(harness) {
   $('older').hidden = true;
   loadDraft(); drawBar(); drawWorking(); drawPending();
   // Only where there is no on-screen keyboard: on the phone only his tap opens it.
-  if (matchMedia('(pointer: fine)').matches) $('text').focus();
+  if (matchMedia('(pointer: fine)').matches) { openField(true); $('text').focus(); }
 }
 function goHome(pop) {
   if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
-  const fromComp = !home() ? $('composer')?.getBoundingClientRect() : null;
   saveDraft();
   clearLive();
   state.view = null;
@@ -478,10 +460,6 @@ function goHome(pop) {
   $('dash').scrollTop = state.dashTop;
   live.syncView();
   drawBar(); drawWorking(); drawDash();
-  requestAnimationFrame(() => {
-    syncDockGap();
-    if (fromComp?.width) morphBar(fromComp, $('dash-bar'));
-  });
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
@@ -511,7 +489,6 @@ $('new').onclick = () => {
   );
   setDrawer('new');
 };
-const closeMenu = () => { $('menu').hidden = true; scrim(); };
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
 function resume() {
   const v = state.view;
@@ -757,26 +734,80 @@ function drawPending() {
   settle();
 }
 
-// ---- the composer: words, attachments, the mic ----
+// ---- the composer: the home dock's twin; words, attachments, the mic ----
 let attachments = [];
 const draftKey = () => `draft:${state.view?.id ?? 'fresh'}`;
 const saveDraft = () => { if (state.view) localStorage.setItem(draftKey(), $('text').value); };
-const loadDraft = () => { $('text').value = localStorage.getItem(draftKey()) ?? ''; fit(); };
+const loadDraft = () => { $('text').value = localStorage.getItem(draftKey()) ?? ''; openField(false, false); };
+// Open (a field) while it is typed in or holds words or attachments; otherwise at rest, voice first. Its own items
+// slide to their places (FLIP); the plate's clip carries the rest (style.css).
+let resting = 0;
+function openField(want = false, animate = true) {
+  clearTimeout(resting);
+  const t = $('text'), comp = $('composer');
+  const open = want || document.activeElement === t || Boolean(t.value.trim()) || attachments.length > 0;
+  if (comp.classList.contains('open') === open) return fit();
+  const change = () => { comp.classList.toggle('open', open); $('foot').classList.toggle('open', open); fit(); };
+  animate && !home() && !reduced() ? slideBar(change) : change();
+}
+// The bar moves as one (its foot's padding changed: from the dock's height to 16px) and its own items slide within it
+// to their places: transforms only, from one layout read after the change.
+function slideBar(change, duration = 420) {
+  const comp = $('composer'), items = [$('comp-back'), $('attach'), $('mic')];
+  const c0 = comp.getBoundingClientRect(), first = items.map(el => el.getBoundingClientRect());
+  for (const el of [comp, ...items]) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
+  change();
+  const c1 = comp.getBoundingClientRect(), easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const dy = c0.bottom - c1.bottom;
+  if (Math.abs(dy) > 0.5) comp.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration, easing }).id = 'flip';
+  items.forEach((el, i) => {
+    const a = first[i], b = el.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const x = (a.left - c0.left) - (b.left - c1.left), y = (a.bottom - c0.bottom) - (b.bottom - c1.bottom);
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return;
+    el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration, easing }).id = 'flip';
+  });
+}
+// The one cobalt button: Speak while there is nothing to send (or the field is closed), the arrow once there is.
 function fit() {
-  const t = $('text');
-  t.style.height = 'auto';
-  t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.4)}px`;
-  const ready = Boolean(t.value.trim() || attachments.length);
-  $('send').disabled = !ready;
-  $('composer').classList.toggle('ready', ready);
-  $('mic').hidden = !canRecord;
+  const t = $('text'), comp = $('composer');
+  if (comp.classList.contains('open')) {
+    t.style.height = 'auto';
+    t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.4)}px`;
+  }
+  const ready = Boolean(t.value.trim() || attachments.length), sends = ready || !canRecord;
+  comp.classList.toggle('ready', ready);
+  comp.classList.toggle('sends', sends);
+  $('mic').setAttribute('aria-label', sends ? 'Send' : 'Speak');
 }
 $('text').addEventListener('input', () => { fit(); saveDraft(); });
-$('text').addEventListener('focus', () => $('foot').classList.add('typing'));
-$('text').addEventListener('blur', () => $('foot').classList.remove('typing'));
-// The input bar floats over the thread: the thread keeps the island's height free at its end, and stays at its end
-// when the island grows (a longer message, the working line, attachments).
-new ResizeObserver(() => { document.documentElement.style.setProperty('--foot-h', `${$('foot').offsetHeight}px`); settle(); }).observe($('foot'));
+$('text').addEventListener('focus', () => openField(true));
+// A moment's grace, so a tap on the bar's own buttons lands before it comes to rest.
+$('text').addEventListener('blur', () => { clearTimeout(resting); resting = setTimeout(() => openField(), 150); });
+$('type').onclick = () => { openField(true); $('text').focus(); };
+$('comp-more').onclick = () => $('more').onclick();
+// A tap on the open bar's own ground goes to its field.
+$('composer').addEventListener('click', e => { if (e.target === $('composer')) $('text').focus(); });
+// Sending keeps the keyboard up (the field keeps its focus); speaking lets it go.
+$('mic').addEventListener('mousedown', e => { if ($('composer').classList.contains('ready') && document.activeElement === $('text')) e.preventDefault(); });
+// On a keyboard, typing in a thread goes to its field when nothing else is taking the keys.
+addEventListener('keydown', e => {
+  if (home() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1 || e.key === ' ') return;
+  const a = document.activeElement;
+  if (a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName))) return;
+  if (!$('sheet').hidden || !$('recorder').hidden || $('welcome').hidden === false) return;
+  openField(true);
+  $('text').focus();
+});
+// The input bar floats over the thread: the thread keeps the island's height free at its end (written on the thread
+// itself, and only when it changed), and stays at its end when the island grows (a longer message, the working line,
+// attachments).
+let footH = -1;
+new ResizeObserver(() => {
+  const fh = $('foot').offsetHeight;
+  if (fh !== footH) { footH = fh; $('log').style.setProperty('--foot-h', `${fh}px`); }
+  settle();
+}).observe($('foot'));
 new ResizeObserver(settle).observe($('turns'));
 // Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard. A phone keyboard's Enter may
 // arrive only as an input event, so that is caught too.
@@ -807,7 +838,7 @@ function drawTray() {
     el.append(x);
     return el;
   }));
-  fit();
+  openField();
 }
 function take(view) {
   const item = { ref: rid(), thread: view.fresh ? null : view.id, harness: view.fresh ?? null, pick: view.fresh ? view.pick : undefined, text: '', files: [], state: 'waiting', at: Date.now() };
@@ -841,6 +872,7 @@ async function listen(deliver, button) {
 $('mic').onclick = () => {
   const view = state.view;
   if (!view) return;
+  if ($('composer').classList.contains('sends')) return submit();
   listen(file => { const item = take(view); item.voice = { name: file.name, blob: file }; queue(item); }, $('mic'));
 };
 fit();
@@ -870,34 +902,13 @@ function frame(src) {
   f.src = src;
   return f;
 }
-let pillMorphTimer = null;
-function morphPill(fromRect, targetEl, { panelEl = null } = {}) {
-  if (!fromRect?.width || !targetEl || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  clearTimeout(pillMorphTimer);
-  targetEl.classList.add('measuring');
-  targetEl.style.transition = 'none';
-  targetEl.style.width = '';
-  targetEl.style.transform = '';
+// The browser's address pill rises from where the Threads pill was (and back): a slide and a fade, nothing resized.
+function morphPill(fromRect, targetEl) {
+  if (!fromRect?.width || !targetEl || reduced()) return;
   const to = targetEl.getBoundingClientRect();
-  if (!to.width) { targetEl.classList.remove('measuring'); return; }
-  const dx = (fromRect.left + fromRect.width / 2) - (to.left + to.width / 2);
-  const dy = fromRect.top - to.top;
-  if (panelEl) panelEl.classList.add('pill-entering');
-  targetEl.style.width = `${Math.ceil(fromRect.width)}px`;
-  targetEl.style.transform = `translate(${dx}px, ${dy}px)`;
-  void targetEl.offsetHeight;
-  targetEl.classList.remove('measuring');
-  targetEl.style.transition = 'width 0.44s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1)';
-  targetEl.style.width = `${Math.ceil(to.width)}px`;
-  targetEl.style.transform = 'translate(0, 0)';
-  if (panelEl) requestAnimationFrame(() => panelEl.classList.remove('pill-entering'));
-  pillMorphTimer = setTimeout(() => {
-    pillMorphTimer = null;
-    targetEl.style.transition = '';
-    targetEl.style.width = '';
-    targetEl.style.transform = '';
-    if (panelEl) panelEl.classList.remove('pill-entering');
-  }, 460);
+  if (!to.width) return;
+  targetEl.animate([{ transform: `translateY(${Math.round(fromRect.top - to.top)}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 }
 function fill(body, { name = '', tab, down, browser = false, app = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
@@ -925,7 +936,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
   unmini();
   $('app').classList.add('with-panel');
-  if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header'), { panelEl: $('panel') }));
+  if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header')));
   place();
 }
 async function openItem(e) {
@@ -964,7 +975,7 @@ function closePanel(popped) {
   if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
   web.el?._ro?.disconnect();
   $('panel').hidden = true;
-  $('panel').classList.remove('is-browser', 'pill-entering');
+  $('panel').classList.remove('is-browser');
   $('settings').classList.remove('on');
   $('app').classList.remove('app-full');
   $('panel-body').replaceChildren();
@@ -1061,7 +1072,7 @@ function place() {
   // there: the panel shows the browser. open: and nothing of the page is drawn over it (a sheet or a menu only hides it).
   // In background mode (web.bg), the native view stays live off-screen at full size so agents can browse silently.
   const p = web.el, there = Boolean(p?.isConnected && !$('panel').hidden);
-  const open = there && (web.bg || ($('sheet').hidden && $('menu').hidden));
+  const open = there && (web.bg || $('sheet').hidden);
   const r = open ? (web.bg ? { left: -10000, top: 0, width: Math.max(360, innerWidth), height: Math.max(640, innerHeight) } : $('panel-body').getBoundingClientRect()) : null;
   const rect = r && { x: r.left, y: r.top, w: r.width, h: r.height };
   // The address goes with a placing only when a load is wanted. Sent with every move, it took him back to the page
@@ -1171,7 +1182,7 @@ function openBrowser(src) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
-    if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header'), { panelEl: $('panel') }));
+    if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header')));
     place();
     if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
@@ -1214,9 +1225,9 @@ $('web-reload').onclick = () => {
 
 const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go });
 
-// ---- sheets, the menu, and the two settings: the thread's (its ⋯) and the window's (the dock) ----
-function scrim() { $('scrim').hidden = $('sheet').hidden && $('menu').hidden; place(); }
-$('scrim').onclick = () => { closeSheet(); closeMenu(); };
+// ---- sheets and the two settings: the thread's (its ⋯) and the window's (the dock) ----
+function scrim() { $('scrim').hidden = $('sheet').hidden; place(); }
+$('scrim').onclick = () => closeSheet();
 function sheet(title, content) {
   const head = h('header'), close = h('button', 'icon close'), body = h('div', 'sheet-body');
   close.setAttribute('aria-label', 'Close');
@@ -1236,7 +1247,7 @@ function subcard(title, ...els) {
 function closeSheet() { $('sheet').hidden = true; scrim(); }
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (stopRecording(true) || !$('sheet').hidden || !$('menu').hidden) { closeSheet(); closeMenu(); }
+  if (stopRecording(true) || !$('sheet').hidden) closeSheet();
   else if (dockMode) closeDock();
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
@@ -1429,7 +1440,7 @@ function drawPair(wrap, info) {
   wrap.replaceChildren(...parts);
 }
 
-const settingsCache = { harnesses: null, instructions: null, pair: null };
+const settingsCache = { harnesses: null, instructions: null, pair: null, mcps: null };
 function drawInstructions(instBox, files) {
   if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet.'));
   instBox.replaceChildren(...files.map(f => {
@@ -1438,24 +1449,45 @@ function drawInstructions(instBox, files) {
     return el;
   }));
 }
+// Settings (his pick, 19 Dec): a calm grouped list; a row with more behind it slides its page in from the right.
+// Built once and kept, at home in the dock's card and in a thread's sheet alike; opening it again only asks for what
+// may have changed, and draws again only what did, once the card has finished opening.
+let settingsView = null;
+const capital = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 function buildSettingsContent() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
   const box = h('div');
+  box.append(h('p', 'hint', 'Asking them…'));
   const instBox = h('div');
   if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
   else instBox.append(h('p', 'hint', 'Loading…'));
-  const footer = h('p', 'subcard-foot');
-  const drawFooter = () => {
-    footer.textContent = [
-      state.voice == null ? null : state.voice ? 'Voice on' : 'Voice off',
-      state.version?.slice(0, 7) ?? null,
-      shell?.kind === 'android' ? `App ${shell.version ?? 'old'}` : null,
-    ].filter(Boolean).join(' · ');
-  };
-  drawFooter();
-  const setupBtn = h('button', 'wide', 'Setup & onboarding');
+  const mcpBox = h('div', 'mcp-list');
+  drawMcps(mcpBox, settingsCache.mcps);
+  const localVoice = h('p', 'hint');
+  const ver = h('p', 'ver'), verText = h('span'), setupBtn = h('button', 'link', 'Setup & onboarding');
+  setupBtn.type = 'button';
   setupBtn.onclick = () => { location.href = '/onboarding.html'; };
+  ver.append(verText, setupBtn);
+  const vals = {};
+  // The words at each row's end: what is behind it, at a glance.
+  const drawValues = () => {
+    const hs = settingsCache.harnesses, signed = hs?.filter(x => x.signedIn).length;
+    if (vals.agents) vals.agents.textContent = hs ? `${signed} signed in` : '';
+    if (vals.voice) vals.voice.textContent = state.live?.configured ? capital(state.live.voice || 'marin') : state.live ? 'Not set up' : '';
+    const m = settingsCache.mcps;
+    if (vals.mcp) vals.mcp.textContent = m ? `${1 + (m.servers?.length ?? 0)} · shared` : '';
+    const inst = settingsCache.instructions;
+    if (vals.instructions) vals.instructions.textContent = inst ? inst.length ? `${inst[0].path.split('/').pop()}${inst.length > 1 ? ` +${inst.length - 1}` : ''}` : 'None' : '';
+    const pair = settingsCache.pair;
+    if (vals.devices) vals.devices.textContent = pair ? pair.origin ? 'Phone · Desk' : 'This computer' : '';
+    const parts = [`blank${state.version ? ` ${state.version.slice(0, 7)}` : ''}`, state.voice == null ? null : state.voice ? 'voice on' : 'voice off',
+      shell?.kind === 'android' ? `app ${shell.version ?? 'old'}` : null].filter(Boolean);
+    verText.textContent = `${parts.join(' · ')} · `;
+    localVoice.textContent = state.voice == null ? 'Checking…' : state.voice
+      ? 'On: recordings are heard on this computer, offline.'
+      : 'Not set up yet. Ask any agent to set up voice (it downloads a ~480 MB offline speech model).';
+  };
   const liveBox = h('div', 'live-settings');
   const drawLiveSettings = info => {
     const st = info || state.live || {};
@@ -1482,7 +1514,7 @@ function buildSettingsContent() {
     voiceSel.onchange = async () => {
       if (!st.configured) return;
       const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ voice: voiceSel.value }) }).then(x => x.json()).catch(() => null);
-      if (r?.ok) { state.live = r; flash(`Live voice set to ${r.voice}.`); }
+      if (r?.ok) { state.live = r; drawValues(); flash(`Live voice set to ${r.voice}.`); }
     };
     saveKey.onclick = async () => {
       const val = keyIn.value.trim();
@@ -1493,6 +1525,7 @@ function buildSettingsContent() {
       if (!r?.ok) { errLine.textContent = r?.error || 'Rejected.'; errLine.hidden = false; return; }
       state.live = r;
       drawLiveSettings(r);
+      drawValues();
       flash('Live voice connected.');
     };
     keyRow.append(keyIn, saveKey);
@@ -1508,53 +1541,124 @@ function buildSettingsContent() {
     liveBox.replaceChildren(...parts);
   };
   drawLiveSettings(state.live);
-  const content = [
-    subcard('Harnesses', box),
-    subcard('Live voice', liveBox),
-    subcard('Interface',
-      field('Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
-      field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
-    ),
-    subcard('Instructions', instBox),
-    subcard('Pair & devices', pairBox),
-    setupBtn,
-    footer,
-  ];
-  const hydrate = () => {
-    if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
-    else box.append(h('p', 'hint', 'Asking them…'));
-    harnesses(box);
-    fetch('/instructions', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-      if (!d) return;
-      const files = d.files ?? [], changed = JSON.stringify(files) !== JSON.stringify(settingsCache.instructions);
-      settingsCache.instructions = files;
-      if (instBox.isConnected && changed) drawInstructions(instBox, files);
-    });
-    fetch('/pair', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-      if (!d) return;
-      const changed = JSON.stringify(d) !== JSON.stringify(settingsCache.pair);
-      settingsCache.pair = d;
-      if (pairBox.isConnected && changed) drawPair(pairBox, d);
-    });
-    fetch('/voice', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-      if (!d || !footer.isConnected) return;
-      state.voice = Boolean(d.available);
-      drawFooter();
-    });
+  const pages = {
+    agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
+    voice: ['Live voice', [subcard(null, liveBox), subcard('Local voice', localVoice)]],
+    mcp: ['MCP servers', [subcard(null, mcpBox), h('p', 'hint page-note', 'Set once in ~/.blank/mcp.json and shared by every agent on this computer. Ask any agent to add a server.')]],
+    instructions: ['Instructions', [subcard(null, instBox)]],
+    devices: ['Devices', [subcard(null, pairBox)]],
   };
-  return { content, hydrate };
+  const look = [
+    ['look-ico', 'Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)],
+    ['live-words-ico', 'Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })],
+  ];
+  // Asked at once; what comes back is drawn once the card has finished opening, so nothing is laid out while it moves.
+  let calm = 0;
+  const soon = fn => v => setTimeout(() => fn(v), Math.max(0, calm - Date.now()));
+  const ask = path => fetch(path, { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
+  const hydrate = () => {
+    calm = Date.now() + 550;
+    ask('/harnesses').then(soon(list => harnesses(box, list ?? undefined).then(drawValues)));
+    const got = (path, key, draw) => ask(path).then(soon(d => {
+      if (!d) return;
+      const v = key === 'instructions' ? d.files ?? [] : d;
+      if (JSON.stringify(v) === JSON.stringify(settingsCache[key])) return;
+      settingsCache[key] = v;
+      draw(v);
+      drawValues();
+    }));
+    got('/instructions', 'instructions', files => drawInstructions(instBox, files));
+    got('/pair', 'pair', d => drawPair(pairBox, d));
+    got('/mcps', 'mcps', d => drawMcps(mcpBox, d));
+    ask('/voice').then(soon(d => {
+      if (!d) return;
+      state.voice = Boolean(d.available);
+      drawValues();
+    }));
+  };
+  return { pages, look, ver, vals, drawValues, hydrate };
+}
+// The MCP servers every harness is given: blank's own (built in) and each one in ~/.blank/mcp.json, as /mcps says,
+// with how each stands in the shared hub (connected, waiting to be used, off, or its error).
+function drawMcps(box, d) {
+  if (!d) return box.replaceChildren(h('p', 'hint', 'Loading…'));
+  const hub = new Map((d.hub ?? []).map(x => [x.name, x]));
+  const row = (name, detail, status, label) => {
+    const r = h('div', 'mcp-row'), lab = h('span', 'lab', name), st = h('span', 'mcp-state');
+    const small = h('small', null, detail);
+    small.title = detail;
+    lab.append(small);
+    st.append(h('span', `mcp-dot ${status}`), h('span', null, label));
+    r.append(h('span', 'icon plug'), lab, st);
+    return r;
+  };
+  const kinds = { stdio: 'Local', http: 'Remote', sse: 'Remote (SSE)' };
+  const LABEL = { connected: 'Connected', idle: 'On', connecting: 'Connecting', disabled: 'Off', error: 'Error' };
+  const tools = n => n ? ` · ${n} tool${n === 1 ? '' : 's'}` : '';
+  const rows = [row('blank', `Built in${tools(hub.get('blank')?.toolCount ?? d.blank?.tools?.length)}`, 'on', 'On')];
+  for (const s of d.servers ?? []) {
+    const x = hub.get(s.name), status = !s.enabled ? 'disabled' : x?.status ?? 'idle';
+    const detail = [kinds[s.kind] ?? 'Unknown', s.target, x?.error && status === 'error' ? x.error : null].filter(Boolean).join(' · ');
+    rows.push(row(s.name, `${detail}${tools(x?.toolCount)}`, status === 'connected' || status === 'idle' ? 'on' : status === 'error' ? 'err' : 'off', LABEL[status] ?? (s.enabled ? 'On' : 'Off')));
+  }
+  if (d.error) rows.push(h('p', 'needs', `~/.blank/mcp.json could not be read: ${d.error}`));
+  else if (!d.servers?.length) rows.push(h('p', 'hint mcp-empty', 'Only blank so far.'));
+  box.replaceChildren(...rows);
+}
+function settingsPanel() {
+  if (settingsView) return settingsView;
+  const { pages, look, ver, vals, drawValues, hydrate } = buildSettingsContent();
+  const el = h('div', 'settings-rise'), list = h('div', 'settings-list'), shown = {};
+  const group = (...rows) => { const g = h('div', 'group'); g.append(...rows); return g; };
+  const back = () => {
+    for (const p of Object.values(shown)) p.classList.remove('in');
+    list.classList.remove('away');
+    list.inert = false;
+  };
+  const push = id => {
+    const page = shown[id];
+    list.classList.add('away');
+    list.inert = true;
+    page.classList.add('in');
+    page.scrollTop = 0;
+    el.closest('#dash-panel-body, .sheet-body')?.scrollTo({ top: 0 });
+    page.querySelector('.page-head .back')?.focus({ preventScroll: true });
+  };
+  const row = (id, icon, label) => {
+    const b = h('button', 'rowi'), val = h('span', 'val');
+    b.type = 'button';
+    b.append(h('span', `icon ${icon}`), h('span', 'lab', label), val, h('span', 'icon forward'));
+    b.onclick = () => push(id);
+    vals[id] = val;
+    return b;
+  };
+  for (const [id, [title, els]] of Object.entries(pages)) {
+    const page = h('div', 'settings-page'), head = h('div', 'page-head'), b = h('button', 'icon back');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Back to Settings');
+    b.onclick = back;
+    head.append(b, h('h3', null, title));
+    page.append(head, ...els);
+    shown[id] = page;
+  }
+  const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
+  list.append(
+    group(row('agents', 'agents-ico', 'Agents'), row('voice', 'voice-ico', 'Live voice'), row('mcp', 'plug', 'MCP servers')),
+    group(...look.map(lookRow)),
+    group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
+    ver,
+  );
+  el.append(list, ...Object.values(shown));
+  drawValues();
+  // Each time it opens it starts at its list.
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); } };
+  return settingsView;
 }
 function openSettings() {
-  if (home()) {
-    if (dockMode === 'settings') return closeDock();
-    const { content, hydrate } = buildSettingsContent();
-    setDockMode('settings', 'Settings', content);
-    hydrate();
-    return;
-  }
-  const { content, hydrate } = buildSettingsContent();
-  sheet('Settings', content);
-  hydrate();
+  const view = settingsPanel();
+  if (home()) return dockMode === 'settings' ? closeDock() : setDockMode('settings', view);
+  sheet('Settings', [view.el]);
+  view.opened();
 }
 // Harnesses (his word, 4 Dec): each one signed in or not, and its own sign-in started here: its link, and its code to
 // type there or a field for the code its page shows. blank never sees a password or a token.
@@ -1635,7 +1739,7 @@ async function welcome(asked) {
     sessionStorage.removeItem('blank.starterHarness');
     openFresh(chosen);
     $('text').value = starter;
-    fit();
+    openField(false, false);
     saveDraft();
     return;
   }
@@ -1663,7 +1767,7 @@ async function welcome(asked) {
   const col = h('div', 'settings');
   col.append(h('h1', null, 'Sign in to your agents'),
     h('p', 'hint', 'blank works through the coding agents on this computer, each with your own subscription. Sign in to at least one to start. blank never sees a password or a token.'),
-    box, go, h('p', 'hint', 'Settings, Harnesses brings this back.'));
+    box, go, h('p', 'hint', 'Settings, Agents brings this back.'));
   $('welcome').replaceChildren(col);
   $('welcome').hidden = false;
   $('app').classList.add('welcome');
@@ -1740,158 +1844,142 @@ function spanOf(name) {
 }
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
 let usageStats = null, usageRange = store.get('usageRange', 'day');
-function drawTokensSection(stats) {
-  const wrap = h('div', 'harness');
-  const head = h('p', 'from');
-  head.append(h('span', null, 'Tokens & API value'));
-  wrap.append(head);
-  const segRow = h('div', 'seg');
-  const body = h('div');
-  const paint = () => {
-    const bucket = stats?.[usageRange] ?? {};
-    const rows = Object.entries(bucket).sort((a, b) => b[1].usd - a[1].usd);
-    if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
-    let sumTok = 0, sumUsd = 0, exact = true;
-    const out = [];
-    if (!rows.length) out.push(h('p', 'hint', 'No tokens in this window yet.'));
-    else {
-      const els = rows.map(([harness, s]) => {
-        sumTok += s.tokens; sumUsd += s.usd; if (!s.exact && s.usd > 0) exact = false;
-        const line = h('p', 'line');
-        line.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
-        return line;
-      });
-      const total = h('p', 'line');
-      total.style.fontWeight = '600';
-      total.append(h('span', 'what', 'Total'), h('span', 'since', `${fmtTokens(sumTok)} · ${exact ? '' : '~'}${fmtUsd(sumUsd)}`));
-      out.push(total, ...els);
-    }
-    const sp = stats?.spend, sb = sp?.[usageRange];
-    if (sb && (sb.total > 0 || sp.monthly > 0)) {
-      const sh = h('p', 'from');
-      sh.style.justifyContent = 'space-between';
-      sh.append(h('span', null, 'Your spend'));
-      if (sp.monthly > 0) {
-        const mo = h('span', 'since', `${fmtUsd(sp.monthly)}/mo`);
-        mo.style.fontWeight = '400';
-        sh.append(mo);
-      }
-      out.push(sh);
-      const tild = sp.inferred ? '~' : '';
-      if (sb.subs > 0) {
-        const l = h('p', 'line');
-        l.append(h('span', 'what', 'Subscriptions'), h('span', 'since', `${tild}${fmtUsd(sb.subs)}`));
-        out.push(l);
-      }
-      if (sb.api > 0) {
-        const l = h('p', 'line');
-        l.append(h('span', 'what', 'API keys'), h('span', 'since', fmtUsd(sb.api)));
-        out.push(l);
-      }
-      if (sb.subs > 0 && sb.api > 0) {
-        const l = h('p', 'line');
-        l.style.fontWeight = '600';
-        l.append(h('span', 'what', 'Total spent'), h('span', 'since', `${tild}${fmtUsd(sb.total)}`));
-        out.push(l);
-      }
-      if (sb.total > 0 && sumUsd > 0) {
-        const mult = sumUsd / sb.total;
-        const l = h('p', 'line');
-        l.append(h('span', 'what', 'API value vs spend'), h('span', 'since', `~${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×`));
-        out.push(l);
-      }
-      if (sp.inferred) out.push(h('p', 'hint', 'Estimated from current plans. Ask your agent to record past plans or API spend in spend.json.'));
-    }
-    body.replaceChildren(...out);
-  };
-  for (const [val, label] of [['day', '24h'], ['week', '7d'], ['all', 'All']]) {
-    const b = h('button', 'option', label);
-    const show = () => b.setAttribute('aria-pressed', b.classList.toggle('chosen', val === usageRange));
-    b.onclick = () => { usageRange = val; store.set('usageRange', val); for (const c of segRow.children) c.show(); paint(); };
-    b.show = show; show(); segRow.append(b);
-  }
-  wrap.append(segRow, body);
-  paint();
-  return wrap;
-}
 const expiresWhen = t => {
   if (!t) return '';
   const d = new Date(t);
   return t - Date.now() < 6 * 864e5 ? when(t) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
-function usageDetail() {
-  const blocks = [...limitsOf()].map(([harness, live]) => {
-    const block = h('div', 'harness'), name = h('p', 'from');
-    name.append(mark(harness), h('span', null, harnessName(harness) + (live?.plan ? ` · ${live.plan}` : '')));
-    block.append(name);
-    if (!live) block.append(h('p', 'hint', 'No numbers yet. They arrive when it works.'));
-    for (const w of live?.windows ?? []) {
-      const row = h('div', `window${w.used >= 0.8 ? ' high' : ''}`), bar = h('span', 'meter'), top = h('p', 'line');
-      top.append(h('span', 'what', w.name), h('span', 'since', `${Math.round((1 - w.used) * 100)}% left${w.resets ? ` · resets ${when(w.resets)}` : ''}`));
-      bar.append(h('span'));
-      bar.firstChild.style.width = `${Math.max(0, 1 - w.used) * 100}%`;
-      row.append(top, bar);
-      // Even pace: where the meter would stand if the window were used evenly from its start to its reset, as a tick.
-      const len = spanOf(w.name), gone = len && w.resets ? 1 - (w.resets - Date.now()) / len : null;
-      if (gone > 0.01 && gone <= 1) {
-        const tick = h('i', 'pace');
-        tick.style.left = `${(1 - gone) * 100}%`;
-        bar.append(tick);
-      }
-      block.append(row);
-    }
-    if (live?.resetCredits?.available > 0) {
-      const rc = live.resetCredits;
-      const grouped = new Map();
-      for (const c of rc.items ?? []) {
-        const title = c.title || 'Usage reset';
-        const g = grouped.get(title) ?? { title, count: 0, expires: null };
-        g.count++;
-        if (c.expires && (!g.expires || c.expires < g.expires)) g.expires = c.expires;
-        grouped.set(title, g);
-      }
-      const rows = grouped.size
-        ? [...grouped.values()].map((g, _, all) => ({ ...g, count: all.length === 1 ? rc.available : g.count }))
-        : [{ title: 'Usage reset', count: rc.available, expires: null }];
-      if (grouped.size > 1) {
-        const listed = [...grouped.values()].reduce((s, g) => s + g.count, 0);
-        if (rc.available > listed) rows.push({ title: 'More resets', count: rc.available - listed, expires: null });
-      }
-      const box = h('div', 'window');
-      for (const r of rows) {
-        const line = h('p', 'line'), what = h('span', 'what', r.title);
-        what.title = r.title;
-        line.append(what, h('span', 'since', `${r.count} available${r.expires ? ` · expires ${expiresWhen(r.expires)}` : ''}`));
-        box.append(line);
-      }
-      block.append(box);
-    }
-    const full = live?.windows.find(w => w.used >= 1 && w.resets);
-    if (full) block.append(h('p', 'needs', `Limit reached. Continues by itself at ${when(full.resets)}.`));
-    if (live && Date.now() - live.t > 600_000) block.append(h('p', 'hint', `as of ${ago(live.t)} ago`));
-    return subcard(null, block);
-  });
-  blocks.push(subcard(null, drawTokensSection(usageStats)));
-  return blocks;
+const leftOf = w => Math.max(0, Math.round((1 - w.used) * 100));
+// A window's name, short: "5 hours (Gemini)" is 5h, "Week (Fable)" is week (its model, said by its harness already).
+const shortName = name => String(name).replace(/\s*\(.*\)$/, '').replace(/^(\d+) hours?\b/, '$1h').replace(/^Week\b/, 'week').replace(/^(\d+) days?\b/, '$1d');
+// A harness's two windows for its ring: its longest (the week, outside) and its shortest (5 hours, inside), each the
+// tighter of any two the same length.
+function ringWindows(windows) {
+  const timed = windows.map(w => ({ w, len: spanOf(w.name) ?? 0 }));
+  const pick = better => timed.reduce((a, b) => !a ? b : better(b, a) ? b : a, null)?.w ?? null;
+  const outer = pick((b, a) => b.len > a.len || (b.len === a.len && b.w.used > a.w.used));
+  const inner = pick((b, a) => b.len < a.len || (b.len === a.len && b.w.used > a.w.used));
+  return { outer, inner: inner === outer ? null : inner };
 }
-function refreshUsageIn(container) {
-  const redraw = () => { if (container.isConnected) container.replaceChildren(...usageDetail()); };
-  fetch('/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
-    if (!d) return;
-    const changed = JSON.stringify(d) !== JSON.stringify(usageStats);
-    usageStats = d;
-    if (changed) redraw();
-  }).catch(() => {});
-  fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
-    if (!d || typeof d !== 'object') return;
-    let updated = false;
-    for (const [h, live] of Object.entries(d)) {
-      if (!live || (!live.windows?.length && !(live.resetCredits?.available > 0))) continue;
-      state.limits[h] = { ...live, plan: live.plan ?? state.limits[h]?.plan ?? null };
-      updated = true;
+function usageRing(harness, live) {
+  const { outer, inner } = ringWindows(live?.windows ?? []);
+  const tight = live?.windows.length ? Math.min(...live.windows.map(leftOf)) : null;
+  const el = h('div', `rg${tight != null && tight < 20 ? ' high' : ''}`), wrap = h('div', 'rg-wrap');
+  const arc = (cls, r, w) => {
+    const c = 2 * Math.PI * r, left = w ? Math.max(0, 1 - w.used) : 0;
+    return `<circle class="tr" cx="44" cy="44" r="${r}"/>${left > 0 ? `<circle class="${cls}" cx="44" cy="44" r="${r}" stroke-dasharray="${(c * left).toFixed(1)} ${c.toFixed(1)}"/>` : ''}`;
+  };
+  wrap.innerHTML = `<svg viewBox="0 0 88 88" aria-hidden="true">${arc('a', 38, outer)}${inner ? arc('b', 29, inner) : ''}</svg>`;
+  wrap.append(mark(harness));
+  const sub = !live ? 'No numbers yet' : [outer, inner].filter(Boolean).map(w => `${shortName(w.name)} ${leftOf(w)}`).join(' · ') || live.plan || '';
+  el.append(wrap, h('b', 'rg-big', tight == null ? '—' : `${tight}%`), h('span', 'rg-name', harnessName(harness)), h('span', 'rg-sub', sub));
+  el.title = `${harnessName(harness)}${live?.plan ? ` · ${live.plan}` : ''}`;
+  return el;
+}
+// What is coming: the tightest window, a limit reached, resets saved, the next renewal, numbers gone stale.
+function usageSoon(limits) {
+  const lines = [], line = (what, value) => { const p = h('p'); p.append(h('span', null, what), h('span', null, value)); lines.push(p); };
+  const all = [...limits].flatMap(([harness, l]) => (l?.windows ?? []).map(w => ({ harness, w })));
+  for (const { harness, w } of all) if (w.used >= 1 && w.resets) line(`${harnessName(harness)} ${shortName(w.name)} limit reached`, `continues ${when(w.resets)}`);
+  const tight = all.filter(x => x.w.used < 1).sort((a, b) => b.w.used - a.w.used)[0];
+  if (tight && tight.w.used > 0) line(`Tightest: ${harnessName(tight.harness)} ${shortName(tight.w.name)}`, `${leftOf(tight.w)}%${tight.w.resets ? ` · ${when(tight.w.resets)}` : ''}`);
+  const next = all.filter(x => x.w.used > 0 && x.w.resets && x !== tight).sort((a, b) => a.w.resets - b.w.resets)[0];
+  if (next) line(`${harnessName(next.harness)} ${shortName(next.w.name)} renews`, when(next.w.resets));
+  for (const [harness, l] of limits) {
+    const rc = l?.resetCredits;
+    if (rc?.available > 0) {
+      const soonest = (rc.items ?? []).map(c => c.expires).filter(Boolean).sort((a, b) => a - b)[0];
+      line(`${harnessName(harness)} has ${rc.available === 1 ? 'a reset' : `${rc.available} resets`} saved`, soonest ? `expires ${expiresWhen(soonest)}` : `${rc.available} left`);
     }
-    if (updated) { drawUsage(); redraw(); }
-  }).catch(() => {});
+    if (l && Date.now() - l.t > 600_000) line(`${harnessName(harness)} last reported`, `${ago(l.t)} ago`);
+  }
+  if (!lines.length) return null;
+  const box = h('div', 'soon');
+  box.append(...lines);
+  return box;
+}
+// What the work was worth at API prices, over 24 hours, 7 days or all, and against what was paid.
+function usageValue(stats) {
+  const wrap = h('div', 'val-block'), head = h('div', 'val-head'), segRow = h('div', 'seg'), body = h('div', 'val-body');
+  head.append(h('span', null, 'Value at API prices'), segRow);
+  const paint = () => {
+    if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
+    const rows = Object.entries(stats[usageRange] ?? {}).sort((a, b) => b[1].usd - a[1].usd);
+    let tokens = 0, usd = 0, exact = true;
+    for (const [, s] of rows) { tokens += s.tokens; usd += s.usd; if (!s.exact && s.usd > 0) exact = false; }
+    const sp = stats.spend, sb = sp?.[usageRange], paid = sb?.total > 0 ? sb.total : 0;
+    const num = (big, small) => { const d = h('div'); d.append(h('b', null, big), h('span', null, small)); return d; };
+    const nums = h('div', 'nums');
+    const mult = paid && usd ? usd / paid : 0;
+    nums.append(num(fmtTokens(tokens), 'tokens'), num(`${exact ? '' : '~'}${fmtUsd(usd)}`, 'API value'),
+      mult ? num(`${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×`, 'what you paid') : sp?.monthly > 0 ? num(fmtUsd(sp.monthly), 'a month now') : num('—', 'no spend known'));
+    const out = [nums];
+    if (!rows.length) out.push(h('p', 'hint', 'No tokens in this window yet.'));
+    const lines = h('div', 'val-lines');
+    for (const [harness, s] of rows) {
+      const l = h('p', 'line');
+      l.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
+      lines.append(l);
+    }
+    if (sb && (sb.total > 0 || sp.monthly > 0)) {
+      const tild = sp.inferred ? '~' : '';
+      const l = (what, value, strong) => { const p = h('p', `line${strong ? ' strong' : ''}`); p.append(h('span', 'what', what), h('span', 'since', value)); lines.append(p); };
+      if (sb.subs > 0) l('Subscriptions', `${tild}${fmtUsd(sb.subs)}`);
+      if (sb.api > 0) l('API keys', fmtUsd(sb.api));
+      if (sb.total > 0) l('You paid', `${tild}${fmtUsd(sb.total)}${sp.monthly > 0 ? ` · ${fmtUsd(sp.monthly)}/mo` : ''}`, true);
+    }
+    if (lines.childElementCount) out.push(lines);
+    if (sp?.inferred && sb?.total > 0) out.push(h('p', 'hint', 'Spend estimated from current plans. Ask your agent to record past plans or API spend in spend.json.'));
+    body.replaceChildren(...out);
+  };
+  for (const [val, label] of [['day', '24h'], ['week', '7d'], ['all', 'All']]) {
+    const b = h('button', 'option', label);
+    b.type = 'button';
+    const show = () => b.setAttribute('aria-pressed', b.classList.toggle('chosen', val === usageRange));
+    b.onclick = () => { usageRange = val; store.set('usageRange', val); for (const c of segRow.children) c.show(); paint(); };
+    b.show = show; show(); segRow.append(b);
+  }
+  wrap.append(head, body);
+  paint();
+  return wrap;
+}
+function usageDetail() {
+  const limits = limitsOf();
+  const rings = h('div', 'rings');
+  rings.append(...[...limits].map(([harness, live]) => usageRing(harness, live)));
+  const legend = h('div', 'legend');
+  legend.innerHTML = '<span><i class="a"></i>Week left</span><span><i class="b"></i>5 hours left</span>';
+  return [rings, legend, usageSoon(limits), usageValue(usageStats)].filter(Boolean);
+}
+// Usage, built once and kept like Settings: drawn again only when what it shows has changed (a minute passing turns
+// the "renews at" words), and asked for afresh each time it opens, drawn once the card has finished opening.
+let usageView = null;
+function usagePanel() {
+  if (usageView) return usageView;
+  const el = h('div', 'usage-card');
+  let sig = '', calm = 0;
+  const draw = () => {
+    const next = JSON.stringify([[...limitsOf()], usageStats, Math.floor(Date.now() / 60_000)]);
+    if (next === sig) return;
+    sig = next;
+    el.replaceChildren(...usageDetail());
+  };
+  const soon = fn => v => setTimeout(() => fn(v), Math.max(0, calm - Date.now()));
+  const opened = () => {
+    calm = Date.now() + 550;
+    draw();
+    fetch('/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(soon(d => { if (d) { usageStats = d; draw(); } })).catch(() => {});
+    fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(soon(d => {
+      if (!d || typeof d !== 'object') return;
+      for (const [h, live] of Object.entries(d)) {
+        if (!live || (!live.windows?.length && !(live.resetCredits?.available > 0))) continue;
+        state.limits[h] = { ...live, plan: live.plan ?? state.limits[h]?.plan ?? null };
+      }
+      drawUsage(); draw();
+    })).catch(() => {});
+  };
+  usageView = { title: 'Usage', el, opened };
+  return usageView;
 }
 // Apps: the person's own, from apps.json in their data folder (see server.mjs). A program runs on the computer
 // itself, so it is offered only in the desk app on that computer.
@@ -1933,31 +2021,27 @@ function renderAppGrid(list) {
   grid.append(...apps.map(a => {
     const b = h('button');
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeMenu(); closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
+    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
     return b;
   }));
   return grid;
 }
+// Apps in the dock's own place: up to five as a row where the dock's icons were; more, as a card like Usage.
 function renderDockApps(list) {
   const apps = visibleApps(list);
+  if (apps.length > 5) return { title: 'Apps', el: renderAppGrid(list) };
   const back = h('button', 'icon close dock-apps-back');
   back.setAttribute('aria-label', 'Back to dock');
   back.onclick = () => closeDock();
-  if (apps.length > 5) {
-    const head = h('header', 'dock-strip-head');
-    head.append(h('h2', null, 'Apps'), back);
-    return { els: [head, renderAppGrid(list)], grid: true };
-  }
   const sep = h('span', 'dock-apps-sep');
-  if (!apps.length) return { els: [back, sep, h('span', 'dock-apps-empty', 'No apps yet')], grid: false };
-  const btns = apps.map(a => {
+  if (!apps.length) return { els: [back, sep, h('span', 'dock-apps-empty', 'No apps yet')] };
+  return { els: [back, sep, ...apps.map(a => {
     const b = h('button', 'dock-app');
     b.title = a.name;
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
     b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
     return b;
-  });
-  return { els: [back, sep, ...btns], grid: false };
+  })] };
 }
 function appGrid() {
   const snap = JSON.stringify(appsCache);
@@ -1979,46 +2063,33 @@ function openApp(name, url) {
   fill(web.el, { app: true });
 }
 function openApps() {
-  if (home()) {
-    if (dockMode === 'apps') return closeDock();
-    const snap = JSON.stringify(appsCache);
-    const { els, grid } = renderDockApps(appsCache);
-    setDockMode('apps', 'Apps', els, { grid });
-    loadApps().then(fresh => {
-      if (dockMode === 'apps' && JSON.stringify(fresh) !== snap) {
-        const next = renderDockApps(fresh);
-        setDockMode('apps', 'Apps', next.els, { grid: next.grid });
-      }
-    });
-    return;
-  }
-  sheet('Apps', [appGrid()]);
+  if (!home()) return sheet('Apps', [appGrid()]);
+  if (dockMode === 'apps') return closeDock();
+  const snap = JSON.stringify(appsCache);
+  setDockMode('apps', renderDockApps(appsCache));
+  loadApps().then(fresh => { if (dockMode === 'apps' && JSON.stringify(fresh) !== snap) setDockMode('apps', renderDockApps(fresh)); });
 }
 function openUsage() {
-  if (home()) {
-    if (dockMode === 'usage') return closeDock();
-    const wrap = h('div');
-    wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '12px';
-    wrap.append(...usageDetail());
-    setDockMode('usage', 'Usage', [wrap]);
-    refreshUsageIn(wrap);
-    return;
-  }
-  const wrap = h('div');
-  wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '12px';
-  wrap.append(...usageDetail());
-  sheet('Usage', [wrap]);
-  refreshUsageIn(wrap);
+  const view = usagePanel();
+  if (home()) return dockMode === 'usage' ? closeDock() : setDockMode('usage', view);
+  sheet('Usage', [view.el]);
+  view.opened();
 }
-// Home dock expands fluidly in-place (Apps repopulates the dock; Usage & Settings expand upward out of the dock).
-// Inside a thread, left-dock icons open the redesigned floating frosted sheet.
+// At home the dock opens in place (Apps fills the dock; Usage and Settings grow out of it); in a thread, the left
+// dock's icons open a sheet.
 $('apps').onclick = $('dash-apps').onclick = openApps;
 $('usage').onclick = $('dash-usage').onclick = openUsage;
 
 // The keyboard covers the page rather than shrinking it (the Android shell):
 // the page fits itself to what is visible.
 const vv = globalThis.visualViewport;
+// Written only when it changed: the viewport's scroll fires on every frame of a scroll, and a write to the root
+// restyles the whole page.
+let viewport = '';
 const fitViewport = () => {
+  const next = `${vv.height}/${vv.offsetTop}`;
+  if (next === viewport) return;
+  viewport = next;
   document.documentElement.style.setProperty('--app-h', `${vv.height}px`);
   document.documentElement.style.setProperty('--app-top', `${vv.offsetTop}px`);
   settle();
@@ -2032,190 +2103,98 @@ globalThis.blankOpen = id => {
     const want = id.slice(4).toLowerCase();
     return loadApps().then(list => {
       const a = list.find(x => x.name?.toLowerCase() === want && x.url);
-      if (a) { closeMenu(); closeSheet(); openApp(a.name, a.url); }
+      if (a) { closeSheet(); openApp(a.name, a.url); }
     });
   }
   return openThread(id);
 };
-let dockMode = null, dockAnim = null;
-function closeDock(instant = false) {
-  if (!dockMode && !dockAnim) return;
-  if (instant) {
-    clearTimeout(dockAnim); dockAnim = null;
-    dockMode = null;
-    const bar = $('dash-bar');
-    if (bar) {
-      bar.style.width = bar.style.height = '';
-      bar.classList.remove('dock-card', 'dock-apps', 'dock-apps-grid', 'measuring');
-    }
-    if ($('dash-panel')) { $('dash-panel').hidden = true; $('dash-panel-body')?.replaceChildren(); }
-    if ($('dash-apps-strip')) { $('dash-apps-strip').hidden = true; $('dash-apps-strip').replaceChildren(); }
-    $('dash-apps')?.classList.remove('active');
-    $('dash-settings')?.classList.remove('active');
-    $('dash-usage')?.classList.remove('active');
-    $('dash')?.classList.remove('dock-card-open');
-    $('app')?.classList.remove('dock-card-open');
-    return;
-  }
-  setDockMode(null);
-}
-function setDockMode(nextMode, title, content, { grid = false } = {}) {
-  const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body');
-  const titleEl = $('dash-panel-title'), appsStrip = $('dash-apps-strip');
-  const dash = $('dash'), appEl = $('app');
-  if (!bar || !panel || !appsStrip) return;
-  if (nextMode === dockMode && !nextMode && !dockAnim) return;
-  if (nextMode && nextMode !== 'apps' && state.drawerOpen) setDrawer(false);
-
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const before = bar.getBoundingClientRect();
-  const prevMode = dockMode;
-  const prevGrid = bar.classList.contains('dock-apps-grid');
-  dockMode = nextMode;
-
-  $('dash-apps')?.classList.toggle('active', nextMode === 'apps');
-  $('dash-settings')?.classList.toggle('active', nextMode === 'settings');
-  $('dash-usage')?.classList.toggle('active', nextMode === 'usage');
-
-  const isCard = nextMode === 'settings' || nextMode === 'usage';
-  const isApps = nextMode === 'apps';
-  dash?.classList.toggle('dock-card-open', isCard);
-  appEl?.classList.toggle('dock-card-open', isCard);
-
-  const applyTarget = () => {
-    bar.classList.toggle('dock-card', isCard);
-    bar.classList.toggle('dock-apps', isApps);
-    bar.classList.toggle('dock-apps-grid', isApps && grid);
-    panel.hidden = !isCard;
-    appsStrip.hidden = !isApps;
-    if (isCard) {
-      if (titleEl) titleEl.textContent = title || '';
-      if (content) body.replaceChildren(...content);
-    } else if (isApps && content) {
-      appsStrip.replaceChildren(...content);
-    }
-  };
-
-  if (reduced || !before.width) {
-    bar.style.width = bar.style.height = '';
-    applyTarget();
-    if (!nextMode) { body.replaceChildren(); appsStrip.replaceChildren(); }
-    return;
-  }
-
-  clearTimeout(dockAnim);
-  bar.classList.add('measuring');
-  bar.style.width = ''; bar.style.height = '';
-  applyTarget();
-  const after = bar.getBoundingClientRect();
-  const targetW = Math.ceil(after.width);
-  const targetH = Math.ceil(after.height);
-
-  // Restore start geometry & border-radius before triggering the single fluid FLIP transition.
-  const collapsingCard = !nextMode && (prevMode === 'settings' || prevMode === 'usage');
-  if (collapsingCard) {
+// The home dock is the card (Usage, Settings, many apps) and the row of apps: one surface laid out at the card's size
+// and shown only as the dock until a card opens, by a clip the compositor moves (style.css). Opening and closing
+// measure nothing (a row of apps, once, for its width); a card's body is built once and kept.
+let dockMode = null, dockHide = 0;
+function closeDock(instant = false) { if (dockMode) setDockMode(null, null, instant); }
+// view: { title, el, opened } for a card, { els } for a row in the dock's place; none closes.
+function setDockMode(next, view = null, instant = false) {
+  const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body'), strip = $('dash-apps-strip');
+  if (!bar) return;
+  if (next && state.drawerOpen) setDrawer(false);
+  const card = Boolean(next && view?.el), row = Boolean(next && view?.els);
+  dockMode = next;
+  for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m);
+  $('dash').classList.toggle('dock-card-open', card);
+  clearTimeout(dockHide);
+  if (card) {
+    $('dash-panel-title').textContent = view.title;
+    if (body.childElementCount !== 1 || body.firstElementChild !== view.el) body.replaceChildren(view.el);
     panel.hidden = false;
-    panel.classList.remove('collapsing');
-  } else {
-    panel.classList.remove('collapsing');
   }
-  bar.classList.toggle('dock-card', prevMode === 'settings' || prevMode === 'usage');
-  bar.classList.toggle('dock-apps', prevMode === 'apps');
-  bar.classList.toggle('dock-apps-grid', prevMode === 'apps' && prevGrid);
-  bar.style.width = `${Math.ceil(before.width)}px`;
-  bar.style.height = `${Math.ceil(before.height)}px`;
-  void bar.offsetHeight;
-
-  bar.classList.remove('measuring');
-  if (collapsingCard) panel.classList.add('collapsing');
-  bar.classList.toggle('dock-card', isCard);
-  bar.classList.toggle('dock-apps', isApps);
-  bar.classList.toggle('dock-apps-grid', isApps && grid);
-  bar.style.width = `${targetW}px`;
-  bar.style.height = `${targetH}px`;
-
-  dockAnim = setTimeout(() => {
-    dockAnim = null;
-    bar.style.width = '';
-    bar.style.height = '';
-    panel.classList.remove('collapsing');
-    if (!dockMode) {
-      panel.hidden = true;
-      appsStrip.hidden = true;
-      body.replaceChildren();
-      appsStrip.replaceChildren();
-      syncDockGap();
-    }
-  }, 500);
+  if (row) {
+    strip.replaceChildren(...view.els);
+    strip.hidden = false;
+    const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth); // the one layout this takes
+    bar.style.setProperty('--pill-w', `${w}px`);
+    bar.style.setProperty('--pill-k', (w / 248).toFixed(4));
+  } else {
+    bar.style.removeProperty('--pill-w');
+    bar.style.removeProperty('--pill-k');
+  }
+  instant ||= reduced();
+  if (instant) bar.classList.add('snap');
+  bar.classList.toggle('dock-card', card);
+  bar.classList.toggle('dock-strip', row);
+  if (card) view.opened?.();
+  // What closed is put away once the clip has closed over it.
+  const putAway = () => {
+    if (!card) { panel.hidden = true; }
+    if (!row) { strip.hidden = true; strip.replaceChildren(); }
+  };
+  if (instant) { getComputedStyle(bar).clipPath; bar.classList.remove('snap'); putAway(); }
+  else dockHide = setTimeout(putAway, 520);
 }
 $('dash-panel-close')?.addEventListener('click', () => closeDock());
 
-let drawerAnim = null;
-const setDrawer = open => {
-  const nextMode = open === 'new' ? 'new' : open ? 'list' : null;
-  const next = Boolean(nextMode);
-  if (state.drawerMode === nextMode && !drawerAnim) return;
+// Moves elements to where a change puts them, sliding from where they were (FLIP): one layout, read once.
+function flip(els, change, duration = 460) {
+  const first = els.map(el => el.getBoundingClientRect());
+  for (const el of els) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
+  change();
+  if (reduced()) return;
+  els.forEach((el, i) => {
+    const a = first[i], b = el.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).id = 'flip';
+  });
+}
+// The Threads card opens the same way, down from its pill into the list or the new-thread picker; the head's own
+// items slide to their places. Its pill's width is the head's own, kept while it is closed.
+let drawerHide = 0;
+function setDrawer(open) {
+  const next = open === 'new' ? 'new' : open ? 'list' : null;
+  if ((state.drawerMode ?? null) === next) return;
   if (next && dockMode) closeDock();
-  const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), p = $('threads-pill'), tog = $('threads-toggle'), dash = $('dash');
+  const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), group = $('threads-group');
   if (!stack || !d) return;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const before = stack.getBoundingClientRect();
-  const prevMode = state.drawerMode || null;
-
-  state.drawerMode = nextMode;
-  state.drawerOpen = next;
-  if (p) p.setAttribute('aria-expanded', String(nextMode === 'list'));
-  if (tog) { tog.setAttribute('aria-expanded', String(nextMode === 'list')); tog.setAttribute('aria-label', nextMode === 'list' ? 'Collapse threads' : 'Expand threads'); }
-  if (dash) dash.classList.toggle('drawer-open', next);
-
-  const applyClasses = mode => {
-    stack.classList.toggle('open', Boolean(mode));
-    stack.classList.toggle('mode-list', mode === 'list');
-    stack.classList.toggle('mode-new', mode === 'new');
-  };
-
-  if (reduced || !before.width) {
-    stack.style.width = stack.style.height = '';
-    applyClasses(nextMode);
-    d.hidden = nextMode !== 'list';
-    if (n) n.hidden = nextMode !== 'new';
-    return;
-  }
-
-  // Fluid card morph (suppress child transitions during measurement so icons' true final width is included)
-  clearTimeout(drawerAnim);
-  stack.classList.add('measuring');
-  stack.style.width = ''; stack.style.height = '';
-  applyClasses(nextMode);
-  d.hidden = nextMode !== 'list';
-  if (n) n.hidden = nextMode !== 'new';
-  const maxH = Math.max(180, ($('dash')?.clientHeight || innerHeight) - 120);
-  const after = stack.getBoundingClientRect();
-  const targetW = Math.ceil(after.width);
-  const targetH = Math.ceil(Math.min(after.height, maxH));
-
-  applyClasses(prevMode);
-  stack.style.width = `${Math.ceil(before.width)}px`;
-  stack.style.height = `${Math.ceil(before.height)}px`;
-  if (!nextMode) {
-    if (prevMode === 'list') d.hidden = false;
-    if (prevMode === 'new' && n) n.hidden = false;
-  }
-  void stack.offsetHeight;
-
-  stack.classList.remove('measuring');
-  applyClasses(nextMode);
-  stack.style.width = `${targetW}px`;
-  stack.style.height = `${targetH}px`;
-
-  drawerAnim = setTimeout(() => {
-    drawerAnim = null;
-    if (state.drawerMode !== 'list') d.hidden = true;
-    if (state.drawerMode !== 'new' && n) n.hidden = true;
-    stack.style.width = '';
-    stack.style.height = '';
-  }, 500);
-};
+  state.drawerMode = next;
+  state.drawerOpen = Boolean(next);
+  $('threads-pill').setAttribute('aria-expanded', String(next === 'list'));
+  $('threads-toggle').setAttribute('aria-expanded', String(next === 'list'));
+  $('threads-toggle').setAttribute('aria-label', next === 'list' ? 'Collapse threads' : 'Expand threads');
+  $('dash').classList.toggle('drawer-open', Boolean(next));
+  clearTimeout(drawerHide);
+  flip([$('threads-pill'), $('new'), $('threads-toggle')], () => {
+    if (next) { d.hidden = next !== 'list'; n.hidden = next !== 'new'; }
+    stack.classList.toggle('open', Boolean(next));
+    stack.classList.toggle('mode-list', next === 'list');
+    stack.classList.toggle('mode-new', next === 'new');
+    if (!next) stack.style.setProperty('--pill-w', `${Math.ceil(group.getBoundingClientRect().width)}px`);
+  });
+  if (!next) drawerHide = setTimeout(() => { d.hidden = true; n.hidden = true; }, reduced() ? 0 : 520);
+}
+if ($('threads-group')) new ResizeObserver(([e]) => {
+  if (!state.drawerOpen) $('threads-stack').style.setProperty('--pill-w', `${Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? e.target.offsetWidth)}px`);
+}).observe($('threads-group'));
 $('threads-pill')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('dash')?.addEventListener('click', e => {
@@ -2246,23 +2225,9 @@ $('home-live')?.addEventListener('click', () => {
   live.toggle();
 });
 
-// On phones, keep the floating home dock's bottom clearance comfortably lifted and balanced with its side margins.
-function syncDockGap() {
-  const bar = $('dash-bar');
-  if (!bar || dockMode || dockAnim || bar.classList.contains('dock-live')) return;
-  if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
-  const w = bar.offsetWidth;
-  if (!w) return;
-  const side = Math.max(30, Math.min(42, Math.round((innerWidth - w) / 2)));
-  document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 18px))`);
-}
-if ($('dash-bar')) new ResizeObserver(syncDockGap).observe($('dash-bar'));
-addEventListener('resize', syncDockGap);
-
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
 if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }
-syncDockGap();
 connect();
 
 // After a reload for a new version: the browser he had open, where it was.

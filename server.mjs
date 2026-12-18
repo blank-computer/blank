@@ -17,6 +17,7 @@ import { rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
+import { applyOnboarding, isOnboarded, markOnboarded, previewMemory, runMemoryImport, scanComputer } from './onboarding.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
@@ -569,6 +570,30 @@ const http = createServer(async (req, res) => {
       return json(res, 200, { text: await say(a.to, words, { steer: busy }) });
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
+    if (path === '/onboarding/state' && req.method === 'GET') {
+      const [harnesses, list] = await Promise.all([harnessList(), threads()]);
+      return json(res, 200, {
+        onboarded: isOnboarded(root),
+        hasThreads: list.length > 0,
+        harnesses,
+        memory: previewMemory(root),
+        scan: scanComputer(),
+        identity: identity(),
+      });
+    }
+    if (path === '/onboarding/import' && req.method === 'POST') {
+      return json(res, 200, runMemoryImport(root));
+    }
+    if (path === '/onboarding/apply' && req.method === 'POST') {
+      let opts = {};
+      try { opts = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      const out = applyOnboarding(root, homedir(), opts);
+      sayIdentity();
+      return json(res, 200, out);
+    }
+    if (path === '/onboarding/skip' && req.method === 'POST') {
+      return json(res, 200, markOnboarded(root, { skipped: true }));
+    }
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
     if (path === '/codex/usage' && req.method === 'GET') return json(res, 200, await codexUsageCache.get());

@@ -10,7 +10,11 @@ export function openingPrompt() {
   let own = '';
   try { own = readFileSync(join(root, 'prompt.md'), 'utf8').trim(); } catch {}
   const text = readFileSync(join(code, 'prompt.md'), 'utf8').trim() + (own ? `\n\n${own}` : '');
-  return text.replaceAll('{memory}', root).replaceAll('{search}', join(code, 'search.mjs')).replaceAll('{plugins}', join(code, 'PLUGINS.md')) + mergeNote();
+  return text
+    .replaceAll('{memory}', root)
+    .replaceAll('{search}', join(code, 'search.mjs'))
+    .replaceAll('{plugins}', join(code, 'PLUGINS.md'))
+    .replaceAll('{tidy}', join(code, 'tools', 'tidy.mjs')) + mergeNote();
 }
 
 // Core page files an update changed while the person has their own version, in $BLANK_HOME/page or a plugin's

@@ -1254,12 +1254,15 @@ function openSettings() {
     ].filter(Boolean).join(' · ');
   };
   drawFooter();
+  const setupBtn = h('button', 'wide ghost', 'Setup & onboarding');
+  setupBtn.onclick = () => { location.href = '/onboarding.html'; };
   sheet('Settings', [
     h('h3', null, 'Harnesses'), box,
     field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
     field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair'), pairBox,
+    setupBtn,
     footer,
   ]);
   if (settingsCache.harnesses) harnesses(box, settingsCache.harnesses);
@@ -1355,6 +1358,23 @@ function harnessRow(box, x) {
 // them, the same rows as Settings, kept up to date; Continue once one is. Settings brings it back. A harness whose state
 // is not known does not bring it up by itself.
 async function welcome(asked) {
+  const starter = sessionStorage.getItem('blank.starterPrompt');
+  if (!asked && starter) {
+    sessionStorage.removeItem('blank.starterPrompt');
+    const chosen = sessionStorage.getItem('blank.starterHarness') || state.harnesses?.[0] || 'claude';
+    sessionStorage.removeItem('blank.starterHarness');
+    openFresh(chosen);
+    $('text').value = starter;
+    updateSend();
+    return;
+  }
+  if (!asked) {
+    const ob = await fetch('/onboarding/state', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
+    if (ob && !ob.onboarded && !ob.hasThreads) {
+      location.href = '/onboarding.html';
+      return;
+    }
+  }
   const list = await fetch('/harnesses', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
   if (list) state.signedIn = list.filter(x => x.signedIn).map(x => x.id);
   if (!asked && (!list || list.some(x => x.signedIn !== false && x.installed))) return;

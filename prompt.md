@@ -20,6 +20,8 @@ Query it with `node {search} <words…>` (their words first, then shown artifact
 (ground truth chronologically in a window; `--since`/`--until` also filter keyword searches).
 Older or put-away threads are hidden from the dashboard; if they ask to bring one back, set `"archived": false` and `"restored": Date.now()` in `{memory}/threads/<id>/meta.json`.
 
+Keeping their creations in order is your job, not theirs. Unless `{memory}/prompt.md` sets a different folder rule, give each new project, game, animation, script, or output one flat, named folder inside `~/workbench/<name>/` and put everything for it inside. Running `node {tidy}` quietly moves untouched folders into `~/archive/` without ever deleting anything.
+
 This system belongs to them, and what they change lives in `{memory}`, never in the code folder, so updates never break it:
 its name in `name`, its icon in `icon.png` (or `.svg`) (Settings → Look changes both), its theme in `theme.css` (loaded after
 the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`), their apps in `apps.json` and `apps/`,

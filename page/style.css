@@ -53,10 +53,10 @@
 
 /* Icons are line masks in the ink. */
 .icon { --i: none; }
-.cog { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M4 7h9M17 7h3M4 17h3M11 17h9'/><circle cx='15' cy='7' r='2'/><circle cx='9' cy='17' r='2'/></svg>"); }
+.cog { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z'/></svg>"); }
 .back { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M14.5 5.5 8 12l6.5 6.5'/></svg>"); }
 .apps { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'><rect x='4' y='4' width='6.5' height='6.5' rx='2'/><rect x='13.5' y='4' width='6.5' height='6.5' rx='2'/><rect x='4' y='13.5' width='6.5' height='6.5' rx='2'/><rect x='13.5' y='13.5' width='6.5' height='6.5' rx='2'/></svg>"); }
-.sites { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3.6'/><path d='M12 8.4h8.25'/><path d='M12 8.4h8.25' transform='rotate(120 12 12)'/><path d='M12 8.4h8.25' transform='rotate(240 12 12)'/></svg>"); }
+.sites { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><circle cx='12' cy='12' r='8.5'/><ellipse cx='12' cy='12' rx='3.8' ry='8.5'/><path d='M3.8 12h16.4'/></svg>"); }
 .forward { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 5.5 16 12l-6.5 6.5'/></svg>"); }
 @keyframes turn { to { transform: rotate(360deg); } }
 #web-reload:is(.loading, .turning)::before { animation: turn 0.6s linear infinite; }
@@ -112,8 +112,8 @@ a { color: var(--accent-mark); }
 /* In the phone app the page runs under the system bars, so they show its own grey; --shell-* are the bars' sizes.
    The window stands between them and nothing of it but the ground reaches them: a shadow or a word under the input
    bar is cut at their edge (by overflow, not a clip-path, which would stop the frost from blurring what is under it). */
-#app { position: fixed; left: var(--shell-left, 0px); right: var(--shell-right, 0px); top: calc(var(--app-top, 0px) + var(--shell-top, 0px));
-  height: calc(var(--app-h, 100dvh) - var(--shell-top, 0px) - var(--shell-bottom, 0px)); overflow: clip; display: grid; grid-template-columns: var(--dock-w) minmax(0, 1fr); }
+#app { position: fixed; left: var(--shell-left, 0px); right: var(--shell-right, 0px); top: var(--app-top, 0px);
+  height: calc(var(--app-h, 100dvh) - var(--shell-bottom, 0px)); overflow: clip; display: grid; grid-template-columns: var(--dock-w) minmax(0, 1fr); }
 #app.with-panel { grid-template-columns: var(--dock-w) clamp(420px, calc((100% - var(--dock-w)) * 0.42), 640px) minmax(0, 1fr); }
 #dock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding-left: 4px; }
 /* On the dashboard, the floating dock lives at the bottom center (desktop and phone alike);
@@ -129,7 +129,7 @@ a { color: var(--accent-mark); }
 #browser.in::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 16px; height: 1.5px; margin-left: -8px; border-radius: 1px; background: var(--ink); } /* an underline: the browser is open (his word, 4 Dec) */
 .badge { position: absolute; top: 2px; right: 0; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--accent-ink); font: 500 11px var(--ui); }
 
-#main { grid-column: 2; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#main { grid-column: 2; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; padding-top: var(--shell-top, 0px); }
 #main > * { flex: none; }
 #main > :is(#dash, #log) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 16px 12px; }
 /* The thread runs on under the input bar (an island, below); its end can still be scrolled clear of it. */
@@ -155,39 +155,66 @@ a { color: var(--accent-mark); }
   border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); }
 #dash-bar .icon { width: 42px; height: 42px; color: var(--muted); }
 #dash-bar .icon:hover { background: var(--fill); color: var(--ink); }
-/* Live's orb (orb.js): Kinso's molten orb in the cobalt, drawn on a canvas larger than its button so it can swell and
-   wobble past it; a still bead of the cobalt until its first frame. A ball with either corners, as the usage ring is. */
-.live-hero { position: relative; display: inline-grid; place-items: center; flex: none; width: 56px; height: 56px; margin: 0 4px; border-radius: var(--r-round); touch-action: manipulation; }
-.live-hero > .orb-canvas { position: absolute; left: 50%; top: 50%; width: 100px; height: 100px; translate: -50% -50%; pointer-events: none; }
-.live-hero:not(.orb-ready)::after { content: ''; position: absolute; inset: 5px; border-radius: 50%;
+/* Still blue mist circle (orb.js): rock-steady circular silhouette; all motion is soft drifting blue mist/fog inside. */
+.live-hero { position: relative; display: inline-grid; place-items: center; flex: none; width: 48px; height: 48px; margin: 0 4px; border-radius: 50%; overflow: hidden; touch-action: manipulation;
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.55), 0 4px 14px rgb(25 41 162 / 0.24); }
+.live-hero > .orb-canvas { width: 48px; height: 48px; display: block; border-radius: 50%; pointer-events: none; }
+.live-hero:not(.orb-ready)::after { content: ''; position: absolute; inset: 0; border-radius: 50%;
   background: radial-gradient(circle at 36% 30%, #C3CEFF, var(--accent) 46%, #3F5CE8 84%); }
 
-/* Calm voice-first dashboard: the Threads pill up top, its card opening under it; the open centre; the dock at the foot.
-   The dashboard itself never scrolls (so nothing carries the pill off its top, his Pixel, 18 Dec): the card scrolls in
-   itself between the pill and the dock, and the centre in itself. */
-#main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px); display: flex; flex-direction: column; align-items: center; overflow: clip;
-  padding: max(14px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px) + 8px)) 16px var(--dash-foot); }
+/* Calm voice-first home screen: ONE unified fluidly morphing Threads card up top + calm ambient Time/Weather pill,
+   open centre space for Live, and a minimal symmetric dock at the foot. */
+#main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px); --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex; flex-direction: column; align-items: center; overflow: clip;
+  margin-top: calc(0px - var(--shell-top, 0px));
+  padding: calc(var(--shell-top, 0px) + max(14px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px) + 8px))) 16px var(--dash-foot); }
 #main > #dash.live-on { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 66px); }
-#threads-stack { width: 100%; max-width: var(--col); display: flex; flex-direction: column; align-items: center; flex: 0 1 auto; min-height: 0; }
-#threads-pill { flex: none; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; padding: 6px 14px 6px 12px;
+#home-top { width: 100%; max-width: var(--col); display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 1 auto; min-height: 0; }
+
+/* ONE unified Threads card: morphs fluidly in width, height and radius (like onboarding's card) between compact pill and full list. */
+#threads-stack { width: max-content; max-width: 100%; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow: hidden;
   border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
-  font: 500 14px/1.2 var(--ui); color: var(--ink); transition: transform 0.18s ease, background-color 0.2s; }
-/* Its lift only where there is hover: a phone's tap leaves :hover on, and the pill would sit a pixel high. */
-@media (hover: hover) { #threads-pill:hover { transform: translateY(-1px); } }
-#threads-icons { display: inline-flex; align-items: center; gap: 2px; }
+  transition: width 0.5s var(--ease-fluid), height 0.5s var(--ease-fluid), border-radius 0.44s var(--ease-fluid); }
+#threads-stack.open { width: 100%; border-radius: var(--c-surface); }
+#threads-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 46px; padding: 0 6px 0 12px; }
+#threads-stack.open #threads-head { padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--sep); }
+#threads-pill { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 6px 0 0;
+  font: 500 14px/1.2 var(--ui); color: var(--ink); text-align: left; }
+#threads-icons { display: inline-flex; align-items: center; gap: 2px; flex: none;
+  transition: opacity 0.28s var(--ease-fluid), transform 0.34s var(--ease-fluid), max-width 0.36s var(--ease-fluid), margin 0.36s var(--ease-fluid); max-width: 72px; overflow: hidden; }
 #threads-icons:empty { display: none; }
+#threads-stack.open #threads-icons { opacity: 0; transform: translateY(10px) scale(0.86); max-width: 0; margin-right: -9px; pointer-events: none; }
 #threads-icons .mark { width: 18px; height: 18px; }
 #threads-icons .mark svg { width: 16px; height: 16px; }
 #threads-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.threads-chev { width: 14px; height: 14px; opacity: 0.55; background: currentColor; transition: transform 0.2s ease;
+#threads-head #new { flex: none; width: 34px; height: 34px; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s; }
+#threads-head #new::before { width: 19px; height: 19px; }
+#threads-head #new:hover { background: var(--fill); color: var(--ink); }
+#threads-toggle { flex: none; width: 34px; height: 34px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); }
+#threads-toggle:hover { background: var(--fill); color: var(--ink); }
+.threads-chev { width: 14px; height: 14px; opacity: 0.65; background: currentColor; transition: transform 0.36s var(--ease-fluid);
   -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat;
   mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat; }
-#threads-pill[aria-expanded="true"] .threads-chev { transform: rotate(180deg); }
-#threads-drawer { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; margin-top: 12px; padding: 12px 10px 6px; border-radius: var(--c-surface);
-  background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
-  animation: enter 0.18s ease-out; }
-#threads-drawer > section { margin-bottom: 12px; }
+#threads-stack.open .threads-chev { transform: rotate(180deg); }
+#threads-drawer { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; padding: 8px 10px 8px; }
+#threads-drawer > section { margin-bottom: 10px; }
 #threads-drawer > section:last-child { margin-bottom: 0; }
+/* No duplicate "Threads" heading inside the unified card (the top header already names it). */
+#list > .label { display: none; }
+#threads-stack.open #threads-drawer .row { animation: rowDrop 0.36s var(--ease-fluid) both; }
+#threads-stack.open #threads-drawer .row:nth-child(2) { animation-delay: 0.03s; }
+#threads-stack.open #threads-drawer .row:nth-child(3) { animation-delay: 0.06s; }
+#threads-stack.open #threads-drawer .row:nth-child(4) { animation-delay: 0.09s; }
+#threads-stack.open #threads-drawer .row:nth-child(5) { animation-delay: 0.12s; }
+@keyframes rowDrop { from { opacity: 0; transform: translateY(-10px); } }
+
+/* Ambient Time & Weather widget pill under the collapsed Threads card (hides cleanly when Threads or Live stage is active). */
+#ambient-card { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--frost) 82%, transparent); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
+  font: 400 13px/1.2 var(--ui); color: var(--muted); transition: opacity 0.25s ease, transform 0.3s var(--ease-fluid); }
+#ambient-time { font: 500 13.5px/1.2 var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; }
+#ambient-weather:not([hidden])::before { content: '·'; margin-right: 10px; opacity: 0.45; }
+#dash.drawer-open #ambient-card, #dash.has-stage #ambient-card { display: none; }
 /* With the card open it has the dashboard to itself; while it or Live is open the one-time note keeps out of the way. */
 #dash.drawer-open :is(#home-stage, #feedback), #dash.live-active #feedback { display: none; }
 
@@ -373,11 +400,18 @@ button.live-chip:hover { filter: brightness(1.03); }
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
    word, 4 Dec): the words scroll on under it and show around and below it; only its parts take a touch. Both are
    capsules; the working line's dot and its stop sit the same distance from either end. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(24px, env(safe-area-inset-bottom)); pointer-events: none; }
-@media (min-width: 760px) { #foot { padding: 4px 12px max(16px, env(safe-area-inset-bottom)); } }
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 16px var(--dock-gap); pointer-events: none; }
+@media (min-width: 760px) { #foot { padding: 4px 12px var(--dock-gap); } }
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }
+/* Thread input bar matches the home dock's compact width at rest for a seamless reform, expanding smoothly when focused or typing. */
+#foot > #composer { width: min(100%, var(--dock-pill-w, 260px)); min-height: var(--dock-h); align-items: center;
+  transition: width 0.44s cubic-bezier(0.22, 1, 0.36, 1), max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
+#foot > #composer:is(:focus-within, .ready), #foot:has(#tray:not([hidden])) > #composer { width: 100%; align-items: flex-end; }
+#composer:not(:focus-within):not(.ready) #text { height: var(--control) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#composer:not(:focus-within):not(.ready) #send { width: 0; margin-left: -4px; opacity: 0; overflow: hidden; pointer-events: none; }
+#composer #send { transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, margin 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
 /* Over words the frost blurs more, and the island casts a little more shadow, so it reads as its own surface. */
 /* Its shadow falls upward, over the words it floats above: one cast downward greyed the strip under it down to the
    screen's foot, a shade off the ground behind Android's buttons (his Pixel, 4 Dec). */

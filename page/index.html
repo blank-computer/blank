@@ -24,7 +24,6 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
   </nav>
   <main id="main">
     <nav id="dash-bar" aria-label="Home dock">
-      <button class="icon plus" id="new" aria-label="New thread"></button>
       <button class="icon apps" id="dash-apps" aria-label="Apps"></button>
       <button class="icon sites" id="dash-browser" aria-label="Browser"></button>
       <button class="live-hero" id="home-live" aria-label="Talk to Live"></button>
@@ -40,25 +39,35 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     </header>
     <p id="offline" hidden></p>
     <div id="dash">
-      <div id="threads-stack">
-        <button type="button" id="threads-pill" aria-expanded="false">
-          <span id="threads-icons"></span>
-          <span id="threads-summary">Threads</span>
-          <span class="count" id="threads-pill-badge" hidden></span>
-          <span class="threads-chev" aria-hidden="true"></span>
-        </button>
-        <div id="threads-drawer" hidden>
-          <section id="waiting" hidden>
-            <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
-            <div id="waiting-cards"></div>
-          </section>
-          <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
-          <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
-          <section id="list">
-            <h2 class="label">Threads</h2>
-            <div id="threads"></div>
-            <p id="invite" hidden>Nothing here yet. Tap Live below or press plus to start a thread.</p>
-          </section>
+      <div id="home-top">
+        <div id="threads-stack">
+          <div id="threads-head">
+            <button type="button" id="threads-pill" aria-expanded="false">
+              <span id="threads-icons"></span>
+              <span id="threads-summary">Threads</span>
+              <span class="count" id="threads-pill-badge" hidden></span>
+            </button>
+            <button type="button" class="icon plus" id="new" aria-label="New thread"></button>
+            <button type="button" id="threads-toggle" aria-label="Expand threads" aria-expanded="false"><span class="threads-chev" aria-hidden="true"></span></button>
+          </div>
+          <div id="threads-drawer" hidden>
+            <section id="waiting" hidden>
+              <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
+              <div id="waiting-cards"></div>
+            </section>
+            <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
+            <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
+            <section id="list">
+              <h2 class="label">Threads</h2>
+              <div id="threads"></div>
+              <p id="invite" hidden>Nothing here yet. Tap Live below or press plus to start a thread.</p>
+            </section>
+          </div>
+        </div>
+        <div id="ambient-card" aria-label="Time and weather">
+          <span id="ambient-time"></span>
+          <span id="ambient-date"></span>
+          <span id="ambient-weather" hidden></span>
         </div>
       </div>
       <div id="home-stage"></div>

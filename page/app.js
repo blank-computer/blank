@@ -421,7 +421,24 @@ function carry(threadId) {
 
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
 const home = () => $('app').classList.contains('home');
+function morphBar(fromRect, targetEl) {
+  if (!fromRect || !targetEl || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  requestAnimationFrame(() => {
+    const to = targetEl.getBoundingClientRect();
+    if (!to.width || !to.height) return;
+    const dx = (fromRect.left + fromRect.width / 2) - (to.left + to.width / 2);
+    const dy = (fromRect.top + fromRect.height / 2) - (to.top + to.height / 2);
+    const sx = Math.max(0.45, Math.min(2.2, fromRect.width / to.width));
+    const sy = Math.max(0.7, Math.min(1.4, fromRect.height / to.height));
+    targetEl.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.85 },
+      { transform: 'translate(0, 0) scale(1, 1)', opacity: 1 },
+    ], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  });
+}
+
 function enter(entry, pop) {
+  const fromDock = home() ? $('dash-bar')?.getBoundingClientRect() : null;
   if (home()) state.dashTop = $('dash').scrollTop;
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
@@ -431,6 +448,7 @@ function enter(entry, pop) {
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
   state.stuck = true; lastTop = 0;
+  if (fromDock?.width) morphBar(fromDock, $('composer'));
 }
 function openThread(id, seq, pop) {
   if (state.view?.id === id && !home()) return seq && reveal(seq);
@@ -451,6 +469,7 @@ function openFresh(harness) {
 }
 function goHome(pop) {
   if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
+  const fromComp = !home() ? $('composer')?.getBoundingClientRect() : null;
   saveDraft();
   clearLive();
   state.view = null;
@@ -458,7 +477,10 @@ function goHome(pop) {
   $('dash').scrollTop = state.dashTop;
   live.syncView();
   drawBar(); drawWorking(); drawDash();
-  requestAnimationFrame(syncDockGap);
+  requestAnimationFrame(() => {
+    syncDockGap();
+    if (fromComp?.width) morphBar(fromComp, $('dash-bar'));
+  });
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
@@ -474,13 +496,13 @@ $('new').onclick = () => {
   if (list.length === 1) return openFresh(list[0]);
   const menu = $('menu');
   menu.replaceChildren(...list.map(id => { const b = h('button'); b.append(mark(id), h('span', null, harnessName(id))); b.onclick = () => { closeMenu(); openFresh(id); }; return b; }));
-  // Over the dock, rising from the plus (his Pixel, 18 Dec: it fell over the dock and lost a harness off the foot): its
-  // foot just above the plus, its marks over the plus's, inside the panel; taller than the room above, it scrolls.
-  const at = $('new').getBoundingClientRect(), box = $('main').getBoundingClientRect(), bottom = Math.round(box.bottom - at.top + 10);
+  // Opens cleanly right below the plus button inside the top Threads card.
+  const at = $('new').getBoundingClientRect(), box = $('main').getBoundingClientRect();
+  const top = Math.round(at.bottom - box.top + 8);
   menu.className = '';
-  Object.assign(menu.style, { top: 'auto', right: 'auto', bottom: `${bottom}px`, maxHeight: `${Math.max(120, Math.round(box.height - bottom - 12))}px` });
+  Object.assign(menu.style, { top: `${top}px`, bottom: 'auto', right: 'auto', maxHeight: `${Math.max(120, Math.round(box.height - top - 16))}px` });
   menu.hidden = false;
-  menu.style.left = `${Math.round(Math.max(12, Math.min(box.width - menu.offsetWidth - 12, at.left - box.left - 11)))}px`;
+  menu.style.left = `${Math.round(Math.max(12, Math.min(box.width - menu.offsetWidth - 12, at.right - box.left - menu.offsetWidth)))}px`;
   scrim();
 };
 const closeMenu = () => { $('menu').hidden = true; scrim(); };
@@ -1588,9 +1610,11 @@ function limitsOf() {
 function drawUsage() {
   const most = Math.max(0, ...[...limitsOf().values()].flatMap(l => l?.windows.map(w => w.used) ?? []));
   const r = 8.25, c = 2 * Math.PI * r;
+  const ang = (-90 + Math.min(1, most || 0.25) * 360) * Math.PI / 180;
+  const nx = (12 + Math.cos(ang) * 4.5).toFixed(2), ny = (12 + Math.sin(ang) * 4.5).toFixed(2);
   for (const b of [$('usage'), $('dash-usage')]) {
     b.classList.toggle('high', most >= 0.8);
-    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.32"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}<line x1="12" y1="12" x2="${nx}" y2="${ny}" opacity="${most ? '0.92' : '0.6'}"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>`;
   }
 }
 // A window's length from its plain name (the harnesses name them by length: "5 hours", "Week (Fable)", "3 days").
@@ -1846,15 +1870,81 @@ globalThis.blankOpen = id => {
   }
   return openThread(id);
 };
+let drawerAnim = null;
 const setDrawer = open => {
-  state.drawerOpen = Boolean(open);
-  const d = $('threads-drawer'), p = $('threads-pill'), dash = $('dash');
-  if (d) d.hidden = !state.drawerOpen;
-  if (p) p.setAttribute('aria-expanded', String(state.drawerOpen));
-  if (dash) dash.classList.toggle('drawer-open', state.drawerOpen);
+  const next = Boolean(open);
+  if (state.drawerOpen === next && !drawerAnim) return;
+  const stack = $('threads-stack'), d = $('threads-drawer'), p = $('threads-pill'), tog = $('threads-toggle'), dash = $('dash');
+  if (!stack || !d) return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const before = stack.getBoundingClientRect();
+
+  state.drawerOpen = next;
+  if (p) p.setAttribute('aria-expanded', String(next));
+  if (tog) { tog.setAttribute('aria-expanded', String(next)); tog.setAttribute('aria-label', next ? 'Collapse threads' : 'Expand threads'); }
+  if (dash) dash.classList.toggle('drawer-open', next);
+
+  if (reduced || !before.width) {
+    stack.style.width = stack.style.height = '';
+    stack.classList.toggle('open', next);
+    d.hidden = !next;
+    return;
+  }
+
+  // Fluid onboarding-style card morph (width + height + radius in one unified frosted card)
+  clearTimeout(drawerAnim);
+  stack.style.transition = 'none';
+  stack.style.width = ''; stack.style.height = '';
+  stack.classList.toggle('open', next);
+  d.hidden = !next;
+  const maxH = Math.max(180, ($('dash')?.clientHeight || innerHeight) - 120);
+  const after = stack.getBoundingClientRect();
+  const targetW = Math.round(after.width);
+  const targetH = Math.round(Math.min(after.height, maxH));
+
+  stack.classList.toggle('open', !next);
+  stack.style.width = `${Math.round(before.width)}px`;
+  stack.style.height = `${Math.round(before.height)}px`;
+  if (!next) d.hidden = false;
+  void stack.offsetHeight;
+
+  stack.style.transition = '';
+  stack.classList.toggle('open', next);
+  stack.style.width = `${targetW}px`;
+  stack.style.height = `${targetH}px`;
+
+  drawerAnim = setTimeout(() => {
+    drawerAnim = null;
+    if (!state.drawerOpen) d.hidden = true;
+    stack.style.width = '';
+    stack.style.height = '';
+  }, 520);
 };
 $('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
-$('dash')?.addEventListener('click', e => { if ((e.target === $('dash') || e.target === $('home-stage')) && state.drawerOpen) setDrawer(false); });
+$('threads-toggle')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
+$('dash')?.addEventListener('click', e => { if ((e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) && state.drawerOpen) setDrawer(false); });
+
+// Calm ambient Time & Weather widget pill
+function syncAmbientTime() {
+  const tEl = $('ambient-time'), dEl = $('ambient-date');
+  if (!tEl || !dEl) return;
+  const now = new Date();
+  tEl.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  dEl.textContent = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+function syncAmbientWeather() {
+  const wEl = $('ambient-weather');
+  if (!wEl) return;
+  fetch('/weather', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
+    if (!d?.temp) { wEl.hidden = true; return; }
+    wEl.textContent = [d.temp, d.cond].filter(Boolean).join(' ');
+    wEl.hidden = false;
+  });
+}
+syncAmbientTime();
+setInterval(syncAmbientTime, 30_000);
+syncAmbientWeather();
+setInterval(syncAmbientWeather, 20 * 60_000);
 
 const live = createLive({
   headers: () => auth,
@@ -1876,14 +1966,16 @@ $('home-live')?.addEventListener('click', () => {
   live.toggle();
 });
 
-// On phones, keep the floating home dock's bottom clearance equal to its left/right screen margin.
+// On phones, keep the floating home dock's bottom clearance equal to its left/right screen margin,
+// and keep the thread composer's resting pill width synced to the dock's exact width.
 function syncDockGap() {
   const bar = $('dash-bar');
   if (!bar) return;
-  if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   const w = bar.offsetWidth;
+  if (w > 120) document.documentElement.style.setProperty('--dock-pill-w', `${Math.round(w)}px`);
+  if (innerWidth >= 760) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   if (!w) return;
-  const side = Math.max(16, Math.min(48, Math.round((innerWidth - w) / 2)));
+  const side = Math.max(20, Math.min(32, Math.round((innerWidth - w) / 2)));
   document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px))`);
 }
 if ($('dash-bar')) new ResizeObserver(syncDockGap).observe($('dash-bar'));

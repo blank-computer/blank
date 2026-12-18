@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<!-- The blank tile, an outline, until the person chooses their own icon (Settings → Look, or icon.png/icon.svg in the data folder). -->
-<style>rect{stroke:#5A5D61}@media(prefers-color-scheme:dark){rect{stroke:#E9ECEE}}</style>
-<rect x="44" y="44" width="424" height="424" rx="98" fill="none" stroke-width="14.5"/>
+<!-- Pure blank tile in the stock light grey. -->
+<rect x="36" y="36" width="440" height="440" rx="108" fill="#E6E5E5"/>
 </svg>

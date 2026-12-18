@@ -7,6 +7,7 @@ import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { readMeta, root, sockPath } from '../home.mjs';
+import { searchMemory } from '../memory.mjs';
 import { load as loadPlugins, toolsFor } from '../plugins.mjs';
 
 const id = process.argv[2];
@@ -53,6 +54,18 @@ const TOOLS = [
       effort: { type: 'string', description: 'when starting a new child thread: reasoning effort (optional)' },
       cwd: { type: 'string', description: 'when starting a new child thread: working folder (optional; defaults to this thread\'s folder)' },
       title: { type: 'string', description: 'when starting a new child thread: short title (optional)' } } } },
+  { name: 'memory_search', description: 'Search the person\'s verbatim ground-truth memory across all threads and imported/Live history (ranked with stemming and soft matching), or read one thread or time window cleanly.',
+    inputSchema: { type: 'object', properties: {
+      query: { type: 'string', description: 'Keywords or quoted phrases to search for.' },
+      since: { type: 'string', description: 'Optional start window: 24h, 7d, 2w, or YYYY-MM-DD.' },
+      until: { type: 'string', description: 'Optional end window: 24h, 7d, 2w, or YYYY-MM-DD.' },
+      thread: { type: 'string', description: 'Optional thread id to read cleanly without tool noise.' },
+      limit: { type: 'number', description: 'Max matches to return (default 20).' } } } },
+  { name: 'mcp_call', description: 'Inspect or invoke any shared MCP server configured in ~/.blank/mcp.json through blank\'s shared hub (especially useful for on-demand/lazy MCPs). Omit server/tool to list servers and their tools.',
+    inputSchema: { type: 'object', properties: {
+      server: { type: 'string', description: 'Configured MCP server name (leave out to list all configured servers).' },
+      tool: { type: 'string', description: 'Tool name on that MCP server (leave out to probe/list that server\'s tools).' },
+      arguments: { type: 'object', description: 'Arguments object for the tool call.' } } } },
 ];
 
 // Plugins' tools for this thread ($BLANK_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
@@ -75,6 +88,41 @@ async function browser(args) {
   const a = await postServer('/browse', args);
   if (a.result?.image) return { text: a.result.text, image: a.result.image }; // see: a picture, PNG
   return a.error ? { text: a.error, error: true } : { text: typeof a.result === 'string' ? a.result : JSON.stringify(a.result) };
+}
+
+async function getServer(path) {
+  try {
+    const secret = readFileSync(join(root, 'secret'), 'utf8').trim();
+    const r = await fetch(`http://127.0.0.1:${process.env.BLANK_PORT ?? 5070}${path}`, { headers: { authorization: `Bearer ${secret}` } });
+    return await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
+  } catch (e) { return { error: `blank's server could not be reached (${e.message})` }; }
+}
+
+async function mcpCall(args) {
+  if (!args.server) {
+    const a = await getServer('/mcps');
+    return a.error ? { text: a.error, error: true } : { text: JSON.stringify(a, null, 2) };
+  }
+  if (!args.tool) {
+    const a = await postServer('/mcps/probe', { name: String(args.server) });
+    return a.error && !a.ok ? { text: a.error, error: true } : { text: JSON.stringify(a, null, 2) };
+  }
+  const a = await postServer('/mcps/call', { server: String(args.server), tool: String(args.tool), arguments: args.arguments ?? {} });
+  if (a.error && !a.ok) return { text: a.error, error: true };
+  return { text: typeof a.text === 'string' ? a.text : JSON.stringify(a.result ?? a) };
+}
+
+function memorySearch(args) {
+  const res = searchMemory({
+    root,
+    query: args.query ?? '',
+    since: args.since ?? null,
+    until: args.until ?? null,
+    thread: args.thread ?? null,
+    limit: Math.max(1, Math.min(50, Number(args.limit) || 20)),
+  });
+  if (res.error) return { text: res.error, error: true };
+  return { text: res.text || 'nothing found' };
 }
 
 async function threadServer(path, payload) {
@@ -114,6 +162,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (!TOOLS.some(t => t.name === params.name)) return out({ id: rpc, error: { code: -32602, message: `No tool ${params.name}` } });
   const args = params.arguments ?? {};
   const result = params.name === 'browser' ? await browser(args)
+    : params.name === 'memory_search' ? memorySearch(args)
+    : params.name === 'mcp_call' ? await mcpCall(args)
     : params.name === 'thread_list' ? await threadServer('/threads/list', { from: id, all: Boolean(args.all) })
     : params.name === 'thread_message' ? await threadServer('/threads/message', { from: id, to: args.thread, text: args.text, harness: args.harness, model: args.model, effort: args.effort, cwd: args.cwd, title: args.title })
     : await toThread(params.name, args);

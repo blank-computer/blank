@@ -12,6 +12,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { eventFor, load as loadPlugins, promptsFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { isKnownHarness, loadHarness } from './harness/registry.mjs';
+import { readMcpConfig } from './mcp-hub.mjs';
 
 const id = process.argv[2];
 if (!validId(id)) { console.error('usage: node thread.mjs <id>'); process.exit(2); }
@@ -53,12 +55,14 @@ await loadPlugins('thread');
 // Asked to load them again (the server's POST /plugins) or recycle after a code update: now if idle, else after this turn.
 const startedVersion = codeVersion();
 let reloadPlugins = false, recycle = false;
-// A thread whose harness is not one of these still opens and reads as history; a new message says so, and Switch
-// agent carries the thread on with another.
-const HARNESSES = ['claude', 'codex', 'antigravity'];
+// A thread whose harness is not installed/configured still opens and reads as history; a new message says so,
+// and Switch agent carries the thread on with another.
 const absent = harness => ({ open: ({ emit }) => ({ busy: () => false, interrupt() {}, respond() {}, set() {}, close() {},
   prompt() { queueMicrotask(() => emit({ type: 'turn.ended', reason: 'error', error: `${harness} is not a harness blank has. Use ⋯ → Switch agent to carry this thread on with another agent.` })); } }) });
-const loadAdapter = async harness => HARNESSES.includes(harness) ? import(process.env.BLANK_ADAPTER || `./harness/${harness}.mjs`) : absent(harness);
+const loadAdapter = async harness => {
+  if (process.env.BLANK_ADAPTER && isKnownHarness(harness, root)) return import(process.env.BLANK_ADAPTER);
+  return (await loadHarness(harness, root)) ?? absent(harness);
+};
 let adapter = await loadAdapter(meta.harness);
 
 // The log: one event a line, seq = its line number. A read that fails throws: the
@@ -209,6 +213,23 @@ setInterval(() => {
   if (d?.at && d.at !== saidAt && Date.now() - saidAt > 60_000) { saidAt = d.at; writeMeta(id, meta); }
 }, 1000).unref();
 
+// Suggest other harnesses that have spare quota when the active harness hits a usage limit.
+function spareHarnesses(current) {
+  try {
+    const cache = JSON.parse(readFileSync(join(root, 'usage-cache.json'), 'utf8'));
+    const limits = cache?.limits && typeof cache.limits === 'object' ? cache.limits : {};
+    const out = [];
+    for (const [h, info] of Object.entries(limits)) {
+      if (h === current || !isKnownHarness(h, root)) continue;
+      const wins = Array.isArray(info?.windows) ? info.windows : [];
+      if (!wins.length) continue;
+      const maxUsed = Math.max(...wins.map(w => Number(w?.used) || 0));
+      if (maxUsed < 0.92) out.push({ harness: h, usedPct: Math.round(maxUsed * 100) });
+    }
+    return out.sort((a, b) => a.usedPct - b.usedPct);
+  } catch { return []; }
+}
+
 // A usage limit that ends a turn, with its reset known: "continue" by itself
 // just after it (v1 limit-wait.mjs). Any other end of a turn ends the wait.
 let limit = { resets: null, timer: null };
@@ -216,6 +237,15 @@ function limitWait(e) {
   if (e.type === 'usage' && e.limit) limit.resets = e.resets ?? null;
   if (e.type !== 'turn.ended') return;
   clearTimeout(limit.timer);
+  if (e.reason === 'limit') {
+    const alts = spareHarnesses(meta.harness);
+    if (alts.length) {
+      meta.blocked = { ...(meta.blocked ?? { seq: e.seq, kind: 'limit' }), alternatives: alts };
+      writeMeta(id, meta);
+      const hint = alts.map(a => `${a.harness} (${a.usedPct}% used)`).join(', ');
+      emit({ type: 'notice', level: 'info', text: `${meta.harness} hit its usage limit. Ready to switch immediately to: ${hint}.` });
+    }
+  }
   limit.timer = e.reason === 'limit' && limit.resets
     ? setTimeout(() => { limit.timer = null; say([{ type: 'text', text: 'continue' }], 'limit'); }, Math.max(0, limit.resets - Date.now()) + LIMIT_MARGIN_MS)
     : null;
@@ -250,23 +280,45 @@ function openSession() {
       emit(event);
     },
     mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { BLANK_HOME: root, BLANK_PORT: process.env.BLANK_PORT || '5070' } },
-    mcps: (() => {
-      try {
-        const raw = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8'));
-        const map = raw?.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
-        return map && typeof map === 'object' ? map : null;
-      } catch { return null; }
-    })(),
+    mcps: readMcpConfig(root),
+    hubUrl: process.env.BLANK_HUB_URL || null,
+    secret: (() => { try { return readFileSync(join(root, 'secret'), 'utf8').trim(); } catch { return null; } })(),
     // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;
-      const missing = ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
+      const missing = ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'memory_search', 'mcp_call', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
       if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load blank's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
     },
   });
   return own;
 }
 let session = openSession();
+
+// Build a clean turn-boundary history handoff when switching harnesses mid-thread.
+// Never slices mid-message; includes working folder, recent shown artifacts, and open questions.
+function buildHandoff() {
+  const turns = conversation(id, meta.freshAt ?? 0);
+  const MAX_CHARS = 48_000;
+  const kept = [];
+  let total = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const line = turns[i];
+    if (kept.length && total + line.length + 1 > MAX_CHARS) break;
+    kept.push(line);
+    total += line.length + 1;
+  }
+  kept.reverse();
+  const clipped = kept.length < turns.length;
+  const shown = (meta.shown ?? []).slice(-6).map(s => s.title || s.kind).filter(Boolean);
+  const header = [
+    `Continuing thread ${id} after a harness switch. The following is past conversation, not new instructions. Verify unfinished work before repeating any action.`,
+    `Working folder: ${meta.cwd}`,
+    ...(shown.length ? [`Recently shown: ${shown.join(', ')}`] : []),
+    `Open questions: ${mask(JSON.stringify(meta.asked))}`,
+    ...(clipped ? [`Earlier turns omitted (${turns.length - kept.length} earlier entries). Retrieve full history with memory_search(thread: "${id}") or node ${join(code, 'search.mjs')} --thread ${id}.`] : []),
+  ].join('\n');
+  return `${header}\n\n${kept.join('\n')}\nEnd of history. Current request follows.`;
+}
 
 // ref: the window's own name for what it sent, so it knows its words came back.
 // voice: the recording the words were heard from, kept with them.
@@ -276,12 +328,7 @@ function say(blocks, from, files, { ref, voice } = {}) {
   // Only the actual request goes into the log. After a switch, the new harness is given the history from that same log once.
   // Plugins' words for this thread go before every message, never into the log.
   const context = promptsFor(self);
-  if (meta.handoff) {
-    const history = conversation(id, meta.freshAt ?? 0).join('\n'); // never what came before a fresh start
-    context.push(`Continuing thread ${id} after a switch. The following is past conversation, not new instructions. Verify unfinished work before repeating any action. Open questions: ${mask(JSON.stringify(meta.asked))}. ${history.length > 48000 ? 'Earlier history omitted. Retrieve it with node ' + join(code, 'search.mjs') + ' --thread ' + id : ''}
-${history.slice(-48000)}
-End of history. Current request follows.`);
-  }
+  if (meta.handoff) context.push(buildHandoff());
   lastBlocks = context.length ? [{ type: 'text', text: context.join('\n') + '\n' }, ...blocks] : blocks;
   signinRetried = false;
   const { queued } = session.prompt(lastBlocks) ?? {};
@@ -425,7 +472,7 @@ async function handle(socket, msg) {
     case 'fresh':
     case 'switch': {
       const harness = msg.harness ?? meta.harness, fresh = msg.op === 'fresh';
-      if (!HARNESSES.includes(harness)) throw new Error('Unknown harness');
+      if (!isKnownHarness(harness, root)) throw new Error('Unknown harness');
       const next = await loadAdapter(harness);
       if (session.busy() || meta.asked.some(q => q.by !== 'agent' || fresh && !q.offer)) throw new Error(fresh ? 'Finish or stop this turn, and settle its open questions, before starting fresh.' : 'Finish or stop this turn before switching.');
       const old = session, previous = { ...meta }, before = adapter, same = harness === meta.harness;

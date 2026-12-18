@@ -7,6 +7,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { toHarnessMcps } from '../mcp-hub.mjs';
+import { needsApproval } from './guard.mjs';
 import { ancestors, globalInstructions, instructionFiles, openingPrompt, personInstructions } from './instructions.mjs';
 
 export const id = 'claude';
@@ -229,7 +231,7 @@ const toClaude = b => b.type === 'image'
   ? { type: 'image', source: { type: 'base64', media_type: b.mimeType, data: b.data } }
   : { type: 'text', text: String(b.text ?? '') };
 
-export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, mcps, emit, loaded = () => {}, query = sdkQuery }) {
+export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, mcps, hubUrl, secret, emit, loaded = () => {}, query = sdkQuery }) {
   const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
   const ctx = { resumed: Boolean(resume), effort: effort || null };
   let sessionId = resume ?? null;
@@ -266,6 +268,12 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
       return { behavior: 'allow', updatedInput: { ...input, answers } };
     }
     if (mode === 'auto') return { behavior: 'allow', updatedInput: input };
+    if (mode === 'guarded') {
+      const check = needsApproval(name, input);
+      if (!check.dangerous) return { behavior: 'allow', updatedInput: input };
+      const answer = await ask('permission.asked', { title: `${title || `Run ${name}?`} (${check.reason})`, input, options: ['allow', 'deny'] }, signal);
+      return answer === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'The person declined.' };
+    }
     const answer = await ask('permission.asked', { title: title || `Run ${name}?`, input, options: ['allow', 'deny'] }, signal);
     return answer === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'The person declined.' };
   }
@@ -324,13 +332,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
         // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json.
         ...(() => {
-          const all = {};
-          for (const [k, v] of Object.entries(mcps || {})) {
-            if (k === 'blank' || !v || v.disabled) continue;
-            if (v.url) all[k] = { type: v.type || 'http', url: v.url, ...(v.headers ? { headers: v.headers } : {}) };
-            else if (v.command) all[k] = { type: 'stdio', command: v.command, args: v.args ?? [], ...(v.env ? { env: v.env } : {}) };
-          }
-          if (mcp) all.blank = { type: 'stdio', ...mcp, alwaysLoad: true, timeout: 24 * 3600_000 };
+          const all = toHarnessMcps('claude', mcp, mcps, { hubUrl, secret });
           return Object.keys(all).length ? { mcpServers: all } : {};
         })(),
         permissionMode: permission(mode), allowDangerouslySkipPermissions: true,

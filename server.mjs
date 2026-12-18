@@ -13,20 +13,27 @@ import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { mask } from './mask.mjs';
-import { rpc, say } from './outside.mjs';
+import { command, rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
-import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
+import { allHarnessIds, isKnownHarness, loadHarness } from './harness/registry.mjs';
+import { searchMemory } from './memory.mjs';
+import { syncImportedSessions } from './import.mjs';
+import { createMcpHub, safeTarget } from './mcp-hub.mjs';
+import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
-import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, isOnboarded, markOnboarded, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
+import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, importMcps, isOnboarded, markOnboarded, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
 import { appendLiveLog, createLiveSession, liveInstructions, liveStatus, readLiveConfig, saveLiveConfig } from './live.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
 const THREAD_MSG_MOST = 8, THREAD_MSG_WINDOW = 10 * 60e3;
 const threadMsgs = new Map(); // from thread -> timestamps of recent thread_message sends
-const HARNESSES = ['claude', 'codex', 'antigravity'];
-// The harnesses installed on this computer, once at start: the page offers only these for a new thread.
-const detected = (await Promise.all(HARNESSES.map(h => import(`./harness/${h}.mjs`).then(m => m.detect()).then(d => d.installed && h).catch(() => null)))).filter(Boolean);
+// The harnesses installed on this computer (built-ins + custom ACP harnesses in ~/.blank/harnesses.json),
+// refreshed dynamically by harnessCache whenever new CLIs or harnesses.json entries appear.
+const detected = (await Promise.all(allHarnessIds(root).map(async h => {
+  const m = await loadHarness(h, root).catch(() => null);
+  return m?.detect ? m.detect().then(d => d.installed && h).catch(() => null) : null;
+}))).filter(Boolean);
 
 // Settings, Harnesses: each one's state and its own sign-in, started here and shown in the page (one at a time per
 // harness, 15 minutes at most). blank never reads or keeps a credential: the harness does all of it.
@@ -70,8 +77,9 @@ function cached(ttlMs, staleMs, load) {
     warm() { if (!value && !inflight) refresh().catch(() => {}); },
   };
 }
-const harnessCache = cached(60_000, 15_000, () => Promise.all(HARNESSES.map(async id => {
-  const m = await import(`./harness/${id}.mjs`);
+const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root).map(async id => {
+  const m = await loadHarness(id, root);
+  if (!m) return { id, installed: false, install: null };
   if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
   if (!detected.includes(id)) return { id, installed: false, install: m.install };
   const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
@@ -83,8 +91,8 @@ const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/code
 const harnessUsageCache = new Map();
 const usageFor = h => {
   if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
-    const m = await import(`./harness/${h}.mjs`);
-    if (typeof m.usage !== 'function') return null;
+    const m = await loadHarness(h, root);
+    if (typeof m?.usage !== 'function') return null;
     const d = await m.usage();
     const windows = Array.isArray(d?.windows) ? d.windows : [];
     const resetCredits = d?.resetCredits ?? null;
@@ -100,10 +108,12 @@ function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout
 async function signin({ harness: id, op, code }) {
   harnessCache.clear(); harnessUsageCache.get(id)?.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
-  const m = await import(`./harness/${id}.mjs`);
-  if (op === 'out') return m.signOut();
+  const m = await loadHarness(id, root);
+  if (!m) throw new Error(`${id} is not installed here`);
+  if (op === 'out') return m.signOut?.();
   if (op === 'cancel') return endSignin(id);
   if (op === 'start') {
+    if (typeof m.signIn !== 'function') throw new Error(`${id} does not use browser sign-in`);
     endSignin(id);
     const flow = await m.signIn(), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
     s.timer = setTimeout(() => endSignin(id), 15 * 60_000);
@@ -131,6 +141,32 @@ let voiceMod = null;
 async function voice() {
   voiceMod ??= await import('./voice/transcribe.mjs').catch(() => null);
   return voiceMod?.available() ? voiceMod : null;
+}
+
+// The MCP servers every harness is given (Settings, MCP): blank's own, with the tools it names (the kernel's and the
+// plugins'), and each one in ~/.blank/mcp.json as thread.mjs hands them over. Only what identifies one is said: its
+// kind, and the address (no query) or the command and its arguments, any that looks like a secret masked; never its
+// env or headers.
+const KERNEL_TOOLS = ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'memory_search', 'mcp_call'];
+const mcpHub = createMcpHub({ root, kernelTools: KERNEL_TOOLS });
+function mcpList() {
+  const file = join(root, 'mcp.json'), servers = [];
+  let tools = KERNEL_TOOLS;
+  try { tools = [...KERNEL_TOOLS, ...toolsFor({ id: null, meta: {}, save() {} }).map(t => t.name).filter(n => !KERNEL_TOOLS.includes(n))]; } catch {}
+  let error = null;
+  const exists = existsSync(file);
+  if (exists) {
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const map = raw?.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
+      for (const [name, cfg] of Object.entries(map && typeof map === 'object' ? map : {})) {
+        if (name === 'blank' || !cfg || typeof cfg !== 'object') continue;
+        const kind = cfg.url ? (cfg.type === 'sse' ? 'sse' : 'http') : cfg.command ? 'stdio' : 'unknown';
+        servers.push({ name, kind, target: kind === 'unknown' ? null : safeTarget(cfg), enabled: !cfg.disabled });
+      }
+    } catch (e) { error = e instanceof SyntaxError ? 'it is not valid JSON' : e.code ?? 'unreadable'; }
+  }
+  return { blank: { name: 'blank', builtin: true, tools }, servers, hub: mcpHub.listServers(), file: '~/.blank/mcp.json', exists, error };
 }
 
 // Standing instructions for agents on this computer, deduplicated across symlinks so a unified AGENTS.md shows once
@@ -589,7 +625,7 @@ const http = createServer(async (req, res) => {
       let to = a.to;
       if (creating) {
         const harness = a.harness ? String(a.harness).trim() : (senderMeta.harness || detected[0]);
-        if (!HARNESSES.includes(harness) || (detected.length && !detected.includes(harness))) {
+        if (!isKnownHarness(harness, root) || (detected.length && !detected.includes(harness))) {
           return json(res, 400, { error: `no harness ${harness} here; these are: ${detected.join(', ')}` });
         }
         const recent = (threadMsgs.get(a.from) ?? []).filter(t => Date.now() - t < THREAD_MSG_WINDOW);
@@ -648,7 +684,7 @@ const http = createServer(async (req, res) => {
     }
     if (path === '/live/session' && req.method === 'POST') {
       const list = await threads();
-      const instructions = liveInstructions({ appName: identity().name, model: readLiveConfig(root).model, harnesses: detected, threads: list });
+      const instructions = liveInstructions({ appName: identity().name, model: readLiveConfig(root).model, harnesses: detected, threads: list, root, mcps: mcpHub.listServers() });
       const sess = await createLiveSession(root, { instructions });
       if (!sess.ok) return json(res, sess.status || 502, { error: sess.error });
       return json(res, 200, sess);
@@ -703,7 +739,7 @@ const http = createServer(async (req, res) => {
         if (name === 'start_thread') {
           const prompt = String(args.prompt || '').trim();
           if (!prompt) return json(res, 200, { ok: false, error: 'prompt is required' });
-          const pick = args.harness && HARNESSES.includes(args.harness) ? args.harness : (detected[0] || 'claude');
+          const pick = args.harness && isKnownHarness(args.harness, root) ? args.harness : (detected[0] || 'claude');
           if (detected.length && !detected.includes(pick)) return json(res, 200, { ok: false, error: `Harness ${pick} is not installed here (${detected.join(', ')})` });
           const tid = randomUUID().slice(0, 8);
           mkdirSync(threadDir(tid), { recursive: true });
@@ -756,11 +792,10 @@ const http = createServer(async (req, res) => {
         }
         if (name === 'search_memory') {
           const q = String(args.query || '').trim();
-          const since = typeof args.since === 'string' && args.since.trim() ? args.since.trim() : '';
-          const cliArgs = [join(code, 'search.mjs'), ...(since ? ['--since', since] : []), ...(q ? q.split(/\s+/).filter(Boolean) : [])];
-          if (cliArgs.length === 1) return json(res, 200, { ok: false, error: 'query or since is required' });
-          const out = await new Promise(resolve => execFile(process.execPath, cliArgs, { timeout: 10_000, maxBuffer: 512 * 1024 }, (err, stdout) => resolve(err ? '' : stdout)));
-          return json(res, 200, { ok: true, results: mask(out).slice(0, 3200) || 'No matching memories found.' });
+          const since = typeof args.since === 'string' && args.since.trim() ? args.since.trim() : null;
+          if (!q && !since) return json(res, 200, { ok: false, error: 'query or since is required' });
+          const found = searchMemory({ root, query: q, since });
+          return json(res, 200, { ok: true, results: mask(found.text || '').slice(0, 3200) || 'No matching memories found.' });
         }
         if (name === 'show_in_view') {
           const tid = String(args.thread_id || '').trim();
@@ -827,6 +862,28 @@ const http = createServer(async (req, res) => {
         }
         if (name === 'clear_view') {
           return json(res, 200, { ok: true, stage: { kind: 'clear' } });
+        }
+        if (name === 'switch_harness') {
+          const tid = String(args.thread_id || '').trim();
+          const harness = String(args.harness || '').trim();
+          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
+          if (!isKnownHarness(harness, root) || (detected.length && !detected.includes(harness))) {
+            return json(res, 200, { ok: false, error: `Harness ${harness} is not installed here (${detected.join(', ')})` });
+          }
+          await command(tid, { op: 'switch', harness }, 'switched');
+          const follow = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+          if (follow) await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: follow }] });
+          changed(tid);
+          return json(res, 200, cleanMask({ ok: true, id: tid, harness, continued: Boolean(follow) }));
+        }
+        if (name === 'call_mcp') {
+          const srv = typeof args.server === 'string' ? args.server.trim() : '';
+          const tool = typeof args.tool === 'string' ? args.tool.trim() : '';
+          if (!srv) return json(res, 200, cleanMask({ ok: true, servers: mcpHub.listServers() }));
+          if (!tool) return json(res, 200, cleanMask(await mcpHub.probe(srv)));
+          const resTool = await mcpHub.callTool(srv, tool, args.arguments && typeof args.arguments === 'object' ? args.arguments : {});
+          const text = Array.isArray(resTool?.content) ? resTool.content.map(c => c.text ?? '').filter(Boolean).join('\n') : JSON.stringify(resTool);
+          return json(res, 200, cleanMask({ ok: true, server: srv, tool, result: text.slice(0, 3200) }));
         }
         return json(res, 400, { ok: false, error: `Unknown tool ${name}` });
       } catch (e) {
@@ -923,6 +980,42 @@ const http = createServer(async (req, res) => {
       return existsSync(file) ? sendFile(req, res, file, 'sandbox') : json(res, 404, { error: 'no app published' });
     }
     if (path === '/instructions' && req.method === 'GET') return json(res, 200, { files: readInstructions() });
+    if (path === '/mcps' && req.method === 'GET') return json(res, 200, mcpList());
+    if (path === '/mcps' && req.method === 'POST') {
+      let a = {};
+      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      try {
+        if (a.op === 'save') mcpHub.saveServer(a.name, a.config);
+        else if (a.op === 'toggle') mcpHub.toggleServer(a.name, Boolean(a.disabled));
+        else if (a.op === 'remove') mcpHub.removeServer(a.name);
+        else if (a.op === 'import') return json(res, 200, { ...importMcps(root, homedir(), a.names), mcps: mcpList() });
+        else return json(res, 400, { error: 'unknown op (use save, toggle, remove, or import)' });
+        return json(res, 200, mcpList());
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+    if (path === '/mcps/probe' && req.method === 'POST') {
+      let a = {};
+      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      if (!a.name) return json(res, 400, { error: 'name is required' });
+      return json(res, 200, await mcpHub.probe(String(a.name)));
+    }
+    if (path === '/mcps/call' && req.method === 'POST') {
+      let a = {};
+      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      if (!a.server || !a.tool) return json(res, 400, { error: 'server and tool are required' });
+      try {
+        const result = await mcpHub.callTool(String(a.server), String(a.tool), a.arguments && typeof a.arguments === 'object' ? a.arguments : {});
+        const text = Array.isArray(result?.content) ? result.content.map(c => c.text ?? '').filter(Boolean).join('\n') : JSON.stringify(result);
+        return json(res, 200, { ok: true, text: mask(text), result });
+      } catch (e) { return json(res, 400, { ok: false, error: mask(e?.message || String(e)) }); }
+    }
+    if (path.startsWith('/mcp-hub/') && req.method === 'POST') {
+      const srvName = decodeURIComponent(path.slice('/mcp-hub/'.length));
+      let msg;
+      try { msg = JSON.parse(await body(req)); } catch { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+      const answer = await mcpHub.handleProxyRpc(srvName, msg);
+      return answer ? json(res, 200, answer) : res.writeHead(202).end();
+    }
     if (path === '/pair' && req.method === 'GET') return json(res, 200, { ...(await pairCache.get()), port: PORT });
     if (path === '/voice' && req.method === 'GET') return json(res, 200, { available: Boolean(await voice()) });
     if (path === '/transcribe' && req.method === 'POST') {
@@ -1033,13 +1126,14 @@ function window(ws, req) {
         return send(slim ? { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list) } : { op: 'threads', threads: list });
       }
       if (msg.op === 'new') {
-        if (!HARNESSES.includes(msg.harness)) throw new Error(`unknown harness ${msg.harness}`);
+        if (!isKnownHarness(msg.harness, root)) throw new Error(`unknown harness ${msg.harness}`);
         const id = randomUUID().slice(0, 8);
         mkdirSync(threadDir(id), { recursive: true });
         // Chosen before the first message (the page's ⋯ on a new thread): model, effort, mode, name.
         const pick = Object.fromEntries(['model', 'effort', 'title'].filter(k => typeof msg[k] === 'string' && msg[k]).map(k => [k, msg[k]]));
         if (typeof msg.fast === 'boolean') pick.fast = msg.fast;
-        writeMeta(id, { harness: msg.harness, cwd: msg.cwd || process.env.HOME, mode: msg.mode === 'ask' ? 'ask' : 'auto', ...pick, created: Date.now() });
+        const mode = ['ask', 'guarded', 'auto'].includes(msg.mode) ? msg.mode : 'auto';
+        writeMeta(id, { harness: msg.harness, cwd: msg.cwd || process.env.HOME, mode, ...pick, created: Date.now() });
         return send({ op: 'created', thread: id, ref: msg.ref });
       }
       if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
@@ -1100,7 +1194,7 @@ http.on('upgrade', (req, sock, head) => {
 await loadPlugins('server');
 // What a plugin leaves running by itself (a timer, a promise nobody waits for) may fail without taking the server down.
 process.on('unhandledRejection', e => console.error(`blank: unhandled: ${e?.stack ?? e}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stopPlugins(); process.exit(0); });
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { mcpHub.closeAll(); await stopPlugins(); process.exit(0); });
 // The port it really has (0 asks for any) is what the threads it starts, and their tools and plugins, reach it on.
 // After a restart onto newer code, ask stale thread processes to exit cleanly (now if idle, else once their turn ends).
 async function recycleStale() {
@@ -1113,8 +1207,12 @@ async function recycleStale() {
   }
 }
 http.listen(PORT, '127.0.0.1', async () => {
-  console.log((process.env.BLANK_PORT = String(http.address().port)) && `blank on http://127.0.0.1:${http.address().port}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
+  const actualPort = String(http.address().port);
+  process.env.BLANK_PORT = actualPort;
+  process.env.BLANK_HUB_URL = `http://127.0.0.1:${actualPort}/mcp-hub`;
+  console.log(`blank on http://127.0.0.1:${actualPort}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
   recycleStale().catch(() => {});
   harnessCache.warm();
   usageStatsCache.warm();
+  setTimeout(() => { try { syncImportedSessions({ root }); } catch {} }, 1500).unref();
 });

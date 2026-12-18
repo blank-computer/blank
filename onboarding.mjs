@@ -76,6 +76,61 @@ export function scanComputer(home = homedir()) {
   return { home, clusters, totalRepos, totalItems };
 }
 
+function parseTomlStringList(raw) {
+  const out = [];
+  const re = /"((?:\\.|[^"\\])*)"|'([^']*)'/g;
+  for (const m of String(raw || '').matchAll(re)) {
+    out.push(m[1] != null ? m[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\') : m[2]);
+  }
+  return out;
+}
+
+function parseTomlKvTable(chunk) {
+  const out = {};
+  for (const line of String(chunk || '').split('\n')) {
+    const clean = line.replace(/#.*$/, '').trim();
+    if (!clean) continue;
+    const m = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*=\s*(?:"((?:\\.|[^"\\])*)"|'([^']*)')\s*$/.exec(clean);
+    if (!m) continue;
+    const key = m[1] || m[2] || m[3];
+    const val = m[4] != null ? m[4].replace(/\\"/g, '"').replace(/\\\\/g, '\\') : m[5];
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function parseCodexMcpToml(text) {
+  const servers = new Map();
+  const re = /^\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))(?:\.(env|http_headers))?\]\s*$/gm;
+  const matches = [...String(text || '').matchAll(re)];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const name = m[1] || m[2] || m[3];
+    const sub = m[4] || null;
+    if (!name) continue;
+    const start = m.index + m[0].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+    const chunk = text.slice(start, end).split(/\n\[/)[0];
+    const entry = servers.get(name) ?? {};
+    if (sub === 'env') {
+      entry.env = { ...(entry.env || {}), ...parseTomlKvTable(chunk) };
+    } else if (sub === 'http_headers') {
+      entry.headers = { ...(entry.headers || {}), ...parseTomlKvTable(chunk) };
+    } else {
+      const url = /^\s*url\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
+      const command = /^\s*command\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
+      const argsRaw = /^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(chunk)?.[1];
+      const disabled = /^\s*enabled\s*=\s*false\b/m.test(chunk);
+      if (url) entry.url = url;
+      if (command) entry.command = command;
+      if (argsRaw != null) entry.args = parseTomlStringList(argsRaw);
+      if (disabled) entry.disabled = true;
+    }
+    servers.set(name, entry);
+  }
+  return servers;
+}
+
 /** Fast, read-only scan of MCP servers configured across individual harnesses and tools. */
 export function scanMcps(home = homedir(), root = null) {
   const existing = [];
@@ -89,19 +144,27 @@ export function scanMcps(home = homedir(), root = null) {
     } catch {}
   }
 
+  const existingSet = new Set(existing.map(n => n.toLowerCase()));
   const discovered = [];
+  const duplicates = [];
   const skip = new Set(['blank', 'imperfect']);
   const add = (name, source, path, cfg) => {
     if (!name || skip.has(name.toLowerCase()) || !cfg || typeof cfg !== 'object' || cfg.disabled) return;
     const kind = cfg.url ? 'url' : cfg.command ? 'stdio' : null;
     if (!kind) return;
-    discovered.push({ name, source, path, kind, target: String(cfg.url || cfg.command).slice(0, 120) });
+    const config = cfg.url
+      ? { ...(cfg.type ? { type: cfg.type } : {}), url: String(cfg.url), ...(cfg.headers && Object.keys(cfg.headers).length ? { headers: cfg.headers } : {}) }
+      : { command: String(cfg.command), ...(Array.isArray(cfg.args) && cfg.args.length ? { args: cfg.args.map(String) } : {}), ...(cfg.env && Object.keys(cfg.env).length ? { env: cfg.env } : {}) };
+    const item = { name, source, path, kind, target: String(cfg.url || cfg.command).slice(0, 120), config };
+    discovered.push(item);
+    if (existingSet.has(name.toLowerCase())) duplicates.push({ name, source, path });
   };
 
   const jsonSources = [
     ['Claude Code', join(home, '.claude.json')],
     ['Claude Code', join(home, '.claude', 'settings.json')],
     ['Antigravity', join(home, '.gemini', 'antigravity', 'mcp_config.json')],
+    ['Antigravity CLI', join(home, '.gemini', 'antigravity-cli', 'mcp_config.json')],
     ['Gemini', join(home, '.gemini', 'settings.json')],
     ['Cursor', join(home, '.cursor', 'mcp.json')],
     ['Claude Desktop', join(home, '.config', 'Claude', 'claude_desktop_config.json')],
@@ -128,23 +191,38 @@ export function scanMcps(home = homedir(), root = null) {
   if (existsSync(codexToml)) {
     try {
       const text = readFileSync(codexToml, 'utf8');
-      const re = /^\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\]\s*$/gm;
-      const matches = [...text.matchAll(re)];
-      for (let i = 0; i < matches.length; i++) {
-        const m = matches[i];
-        const name = m[1] || m[2] || m[3];
-        if (!name || name.includes('.')) continue;
-        const start = m.index + m[0].length;
-        const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
-        const chunk = text.slice(start, end).split(/\n\[/)[0];
-        const url = /^\s*url\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
-        const command = /^\s*command\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
-        add(name, 'Codex', '~/.codex/config.toml', { url, command });
+      for (const [name, cfg] of parseCodexMcpToml(text)) {
+        add(name, 'Codex', '~/.codex/config.toml', cfg);
       }
     } catch {}
   }
 
-  return { existing, discovered };
+  return { existing, discovered, duplicates };
+}
+
+/** Merge discovered external MCPs (with full args/env/headers) into $BLANK_HOME/mcp.json without overwriting existing entries. */
+export function importMcps(root, home = homedir(), names = null) {
+  const { discovered } = scanMcps(home, root);
+  const want = Array.isArray(names) && names.length ? new Set(names) : null;
+  let current = {};
+  try {
+    const raw = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8'));
+    current = (raw?.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw) || {};
+  } catch {}
+  const added = [];
+  for (const item of discovered) {
+    if (want && !want.has(item.name)) continue;
+    if (item.name in current) continue;
+    current[item.name] = item.config;
+    added.push(item.name);
+  }
+  if (added.length) {
+    mkdirSync(root, { recursive: true });
+    const file = join(root, 'mcp.json');
+    writeFileSync(`${file}.tmp`, JSON.stringify({ mcpServers: current }, null, 2) + '\n', { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  }
+  return { added, total: Object.keys(current).length };
 }
 
 export function isOnboarded(root) {

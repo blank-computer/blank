@@ -4,15 +4,19 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
+import { mask } from '../mask.mjs';
+import { toHarnessMcps } from '../mcp-hub.mjs';
+import { needsApproval } from './guard.mjs';
 
 // The harness's ACP server, started for one thread. Every line in and out is recorded when BLANK_RECORD names a
 // file (the replay tests' fixtures).
 export function acpServer(name, command, args) {
   return ({ onMessage, onExit }) => {
     const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const waiting = new Map();
-    let seq = 0, buffer = '', ended = null;
+    const stderrTail = [];
+    let seq = 0, buffer = '', errBuf = '', ended = null;
     const end = error => {
       if (ended) return;
       ended = error;
@@ -20,8 +24,21 @@ export function acpServer(name, command, args) {
       waiting.clear();
       onExit(error);
     };
-    child.on('error', () => end(new Error(`${name} could not start`)));
-    child.on('exit', () => end(new Error(`${name} stopped`)));
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', chunk => {
+      errBuf += chunk;
+      for (let at; (at = errBuf.indexOf('\n')) >= 0;) {
+        const line = errBuf.slice(0, at).trim();
+        errBuf = errBuf.slice(at + 1);
+        if (line) { stderrTail.push(mask(line).slice(0, 300)); if (stderrTail.length > 20) stderrTail.shift(); }
+      }
+    });
+    child.on('error', e => end(new Error(`${name} could not start${e?.message ? `: ${e.message}` : ''}`)));
+    child.on('exit', code => {
+      if (errBuf.trim()) { stderrTail.push(mask(errBuf.trim()).slice(0, 300)); errBuf = ''; }
+      const detail = stderrTail.slice(-2).join(' | ');
+      end(new Error(`${name} stopped${code && code !== 0 ? ` (${code})` : ''}${detail ? `: ${detail}` : ''}`));
+    });
     child.stdin.on('error', () => {});
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
@@ -68,6 +85,8 @@ const startedPlain = (first, u) => {
   return { type: 'tool.started', id: first.toolCallId, name, title: String(u.title ?? first.title ?? '').replace(/\s+/g, ' ').trim() };
 };
 
+const isSubagentCall = first => first?.kind === 'subagent' || /\binvoke_subagent\b/i.test(String(first?.title ?? ''));
+
 // One session/update as log events.
 export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = {}) {
   switch (u.sessionUpdate) {
@@ -89,8 +108,22 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
     }
     case 'tool_call_update': {
       const out = said(ctx), first = ctx.calls?.get(u.toolCallId);
-      if (first) { ctx.calls.delete(u.toolCallId); out.push(started(first, u)); }
-      if (['completed', 'failed'].includes(u.status)) out.push({ type: 'tool.ended', id: u.toolCallId, status: u.status === 'failed' ? 'error' : 'ok' });
+      if (first) {
+        ctx.calls.delete(u.toolCallId);
+        if (isSubagentCall(first)) {
+          (ctx.subagents ??= new Set()).add(u.toolCallId);
+          out.push({ type: 'subagent.started', id: u.toolCallId, title: String(u.title ?? first.title ?? 'subagent').replace(/\s+/g, ' ').trim() });
+        } else {
+          out.push(started(first, u));
+        }
+      }
+      if (['completed', 'failed'].includes(u.status)) {
+        if (ctx.subagents?.delete(u.toolCallId)) {
+          out.push({ type: 'subagent.ended', id: u.toolCallId, title: String(u.title ?? '').replace(/\s+/g, ' ').trim(), status: u.status === 'failed' ? 'failed' : 'completed' });
+        } else {
+          out.push({ type: 'tool.ended', id: u.toolCallId, status: u.status === 'failed' ? 'error' : 'ok' });
+        }
+      }
       return out;
     }
     // The context in use, where the harness says it (ACP's usage_update).
@@ -107,14 +140,16 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
 }
 
 const toAcp = b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, data: b.data } : { type: 'text', text: String(b.text ?? '') };
-export const mcpServers = (mcp, mcps = null) => [
-  ...Object.entries(mcps || {}).filter(([k, v]) => k !== 'blank' && v && !v.disabled).map(([name, v]) =>
-    v.url
-      ? { name, type: v.type || 'http', url: v.url, headers: Object.entries(v.headers ?? {}).map(([h, val]) => ({ name: h, value: String(val) })) }
-      : { name, command: v.command, args: v.args ?? [], env: Object.entries(v.env ?? {}).map(([k, val]) => ({ name: k, value: String(val) })) }
-  ),
-  ...(mcp ? [{ name: 'blank', command: mcp.command, args: mcp.args ?? [], env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }] : []),
-];
+export const mcpServers = (mcp, mcps = null, opts = {}) => toHarnessMcps('acp', mcp, mcps, opts);
+
+const ACP_RATE_LIMIT = /(?:rate[_ ]?limit|quota[_ ]?exceeded|resource_exhausted|\b429\b|usage limit|too many requests)/i;
+function parseResetMs(text) {
+  const iso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\b/.exec(String(text || ''))?.[1];
+  if (iso) { const t = Date.parse(iso); if (Number.isFinite(t) && t > Date.now()) return t; }
+  const mins = /in\s+(\d+)\s*(?:min|minute)/i.exec(String(text || ''))?.[1];
+  if (mins) return Date.now() + Number(mins) * 60_000;
+  return null;
+}
 
 // One thread's session in the harness, behind blank's adapter contract. `h` is what the harness has of its own:
 //   id, name, server            its id, the name it is called in notices, its ACP server (acpServer(...))
@@ -125,7 +160,7 @@ export const mcpServers = (mcp, mcps = null) => [
 //   asks                        its own requests to the client: method -> (params, reply) -> event | undefined
 //   settle(current, sessionId, want, set, emit) model, effort and mode, where they changed
 //   autoAllow                   permission requests are answered "allow" by blank itself in mode auto
-export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcps, emit, server: makeServer = h.server }) {
+export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcps, hubUrl, secret, emit, loaded = () => {}, server: makeServer = h.server }) {
   const ctx = {}, shape = { started: h.started, more: h.more };
   const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
   let server = null, sessionId = resume ?? null, opened = null, chain = Promise.resolve(), sending = 0, models = [], set = {};
@@ -152,9 +187,18 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcp
       const current = connect();
       const hello = await current.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'blank', title: 'blank', version: '2' } });
       await h.authenticate?.(current, hello);
-      const params = h.session({ cwd, mode, mcp, mcps });
+      const params = h.session({ cwd, mode, mcp, mcps, hubUrl, secret });
       const r = sessionId ? await current.request('session/resume', { sessionId, ...params }) : await current.request('session/new', params);
       sessionId = r.sessionId ?? sessionId;
+      // Report loaded kernel tools when the ACP server declares its MCP tool list.
+      const declaredTools = Array.isArray(r?.tools) ? r.tools : Array.isArray(r?._meta?.tools) ? r._meta.tools : null;
+      if (declaredTools) {
+        const names = declaredTools.map(t => typeof t === 'string' ? t : t?.name).filter(Boolean);
+        const blankTools = names.filter(n => n.startsWith('mcp__blank__')).map(n => n.slice(12));
+        if (blankTools.length || r?._meta?.mcpServers?.blank?.status === 'failed') loaded(blankTools);
+      } else if (r?._meta?.mcpServers?.blank?.status === 'failed') {
+        loaded([]);
+      }
       models = r.models?.availableModels ?? [];
       const options = r.configOptions ?? [];
       const modelOpt = options.find(o => o.id === 'model' || o.category === 'model');
@@ -172,7 +216,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcp
   function absorb(msg) {
     const p = msg.params ?? {};
     if (msg.id != null) return ask(msg);
-    // A sub-agent's session may report through the same server: only this one's updates count.
+    // A sub-agent's or other thread's session may report through the same server: only this one's updates count.
     if (p.sessionId !== sessionId || !['session/update', ...(h.methods ?? [])].includes(msg.method)) return;
     if (p.update?.sessionUpdate === 'config_option_update' && Array.isArray(p.update.configOptions)) { set.options = p.update.configOptions; return; }
     for (const e of acpEvents(p.update ?? {}, ctx, shape)) emit(e);
@@ -185,6 +229,12 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcp
       const pick = kinds => kinds.map(k => params.options?.find(o => o.kind === k)?.optionId).find(Boolean);
       const reply = answer => server?.respond(rpc, { outcome: answer == null ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: pick(answer === 'allow' ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always']) } });
       if (h.autoAllow && mode === 'auto') return reply('allow');
+      if (h.autoAllow && mode === 'guarded') {
+        const check = needsApproval(params.toolCall?.title ?? params.toolCall?.kind, params.toolCall?.rawInput ?? {});
+        if (!check.dangerous) return reply('allow');
+        waiting.set(qid, reply);
+        return emit({ type: 'permission.asked', id: qid, title: `${params.toolCall?.title ?? `Let ${h.name} do this`}? (${check.reason})`, options: ['allow', 'deny'] });
+      }
       waiting.set(qid, reply);
       return emit({ type: 'permission.asked', id: qid, title: `${params.toolCall?.title ?? `Let ${h.name} do this`}?`, options: ['allow', 'deny'] });
     }
@@ -205,6 +255,13 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcp
     // turn (and any background tasks) alive, so wait until the last in-flight prompt settles.
     if (sending > 0) {
       if (error && server) emit({ type: 'notice', level: 'error', text: error });
+      return;
+    }
+    if (error && ACP_RATE_LIMIT.test(error)) {
+      const resets = parseResetMs(error);
+      emit({ type: 'usage', limit: true, resets });
+      emit({ type: 'turn.ended', reason: 'limit' });
+      h.afterTurn?.(ctx, emit);
       return;
     }
     if (error) emit({ type: 'notice', level: 'error', text: error });

@@ -11,7 +11,7 @@ export const id = 'antigravity';
 export async function detect() {
   let version = null;
   try { version = /\d+\.\d+\.\d+/.exec(execFileSync('agy', ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }))?.[0] ?? null; } catch {}
-  return { installed: Boolean(version), version, can: { steer: true, images: true, subagents: false, limits: true } };
+  return { installed: Boolean(version), version, can: { steer: true, images: true, subagents: true, limits: true } };
 }
 
 // Signing in (Settings): Antigravity's own sign-in, started and shown; blank never reads a credential.
@@ -121,7 +121,7 @@ function makeHarness(fetchUsage) {
     id, name: 'Antigravity', server: acpServer('Antigravity', 'agy', ['acp', '--disable-telemetry']), autoAllow: true,
     // The folder, the kernel tools, and blank's prompt (with the person's instruction files above the project, which
     // Antigravity does not read itself) appended to its own system prompt.
-    session: ({ cwd, mcp, mcps }) => ({ cwd, mcpServers: mcpServers(mcp, mcps), _meta: { antigravity: { systemPrompt: {
+    session: ({ cwd, mcp, mcps, hubUrl, secret }) => ({ cwd, mcpServers: mcpServers(mcp, mcps, { hubUrl, secret }), _meta: { antigravity: { systemPrompt: {
       append: [openingPrompt(), RECONCILE, personInstructions([
         ...globalInstructions({ alreadyRead: [join(homedir(), '.gemini', 'config', 'AGENTS.md'), join(homedir(), '.gemini', 'GEMINI.md')] }),
         ...instructionFiles(aboveGitRoot(cwd), ['AGENTS.md', 'GEMINI.md']),

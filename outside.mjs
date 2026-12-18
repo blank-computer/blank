@@ -1,16 +1,15 @@
 import { mask } from './mask.mjs';
+import { searchMemory } from './memory.mjs';
 // blank's own MCP, for agents outside it (Antigravity, Codex,
 // Claude Code on any machine of the tailnet): POST /mcp, Streamable HTTP with
 // plain JSON answers and no session, behind the pairing secret as a bearer
 // header (the server checks it). Hand-written like tools/mcp.mjs, which is the
 // other direction: the kernel tools a thread's own harness is given.
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { code, ensureThread, logPath, sockPath, threadDir, validId, writeMeta } from './home.mjs';
+import { ensureThread, logPath, root, sockPath, threadDir, validId, writeMeta } from './home.mjs';
 
 const WAIT_MS = Number(process.env.BLANK_MCP_WAIT_MS) || 40_000; // under Codex's 60 s for a tool call
 
@@ -108,9 +107,11 @@ async function call(name, a, { threads, harnesses }) {
     return JSON.stringify({ harnesses, threads: list }, (_, value) => typeof value === 'string' ? mask(value) : value);
   }
   if (name === 'search') {
-    const words = (String(a.words ?? '').match(/"[^"]+"|\S+/g) ?? []).map(w => w.replace(/^"|"$/g, ''));
-    if (!words.length) throw new Error('no words');
-    return new Promise((ok, fail) => execFile(process.execPath, [join(code, 'search.mjs'), ...words], { maxBuffer: 4e6 }, (e, out) => e ? fail(e) : ok(out || 'nothing found')));
+    const words = String(a.words ?? '').trim();
+    if (!words) throw new Error('no words');
+    const res = searchMemory({ root, query: words });
+    if (res.error) throw new Error(res.error);
+    return res.text || 'nothing found';
   }
   if (name === 'prompt' && !a.thread) {
     const harness = a.harness ?? harnesses[0];

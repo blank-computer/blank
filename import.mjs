@@ -241,6 +241,70 @@ export function importSessions({
   return summary;
 }
 
+// Incremental sync: only re-parses external harness logs whose mtime/size changed since the last sync,
+// so sessions run outside blank stay unified in $BLANK_HOME/record/ without re-reading unchanged files.
+export function syncImportedSessions({
+  root: base = dirname(recordDir),
+  home = homedir(),
+  env = process.env,
+  sources = ['claude', 'codex', 'antigravity'],
+  force = false,
+} = {}) {
+  if (!force) {
+    try {
+      const ob = JSON.parse(readFileSync(join(base, 'onboarded'), 'utf8'));
+      if (ob?.memoryImported === false) return { skipped: true, updated: 0 };
+    } catch {}
+  }
+  const recPath = join(base, 'record');
+  const thrPath = join(base, 'threads');
+  const cacheDir = join(base, 'cache');
+  const stateFile = join(cacheDir, 'import-state.json');
+  let prev = {};
+  try { prev = JSON.parse(readFileSync(stateFile, 'utf8')) || {}; } catch {}
+  const owned = ownedSessions(thrPath);
+  const discover = discoverSources(home, env);
+  const next = { ...prev };
+  let updated = 0, dirty = false;
+
+  for (const name of sources) {
+    const finder = discover[name];
+    if (!finder) continue;
+    for (const item of finder()) {
+      let st;
+      try { st = statSync(item.file); } catch { continue; }
+      const stamp = `${Math.round(st.mtimeMs)}:${st.size}`;
+      if (prev[item.file] === stamp) continue;
+      dirty = true;
+      if (st.size === 0 || owned.has(item.fallbackId) || (name === 'codex' && skipCodexFile(item.file, false))) {
+        next[item.file] = stamp;
+        continue;
+      }
+      let raw;
+      try { raw = readFileSync(item.file, 'utf8'); } catch { continue; }
+      const parsed = item.parse(raw, item.fallbackId, { includeExec: false });
+      next[item.file] = stamp;
+      if (!parsed?.events || owned.has(parsed.session)) continue;
+      const id = cleanId(parsed.session);
+      if (!id) continue;
+      const dir = join(recPath, `${name}-${id}`);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = join(dir, 'log.jsonl');
+      writeFileSync(`${file}.tmp`, parsed.events.map(e => JSON.stringify(e)).join('\n') + '\n');
+      renameSync(`${file}.tmp`, file);
+      updated++;
+    }
+  }
+  if (dirty) {
+    try {
+      mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+      writeFileSync(`${stateFile}.tmp`, JSON.stringify(next));
+      renameSync(`${stateFile}.tmp`, stateFile);
+    } catch {}
+  }
+  return { skipped: false, updated };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const args = process.argv.slice(2);
   let dryRun = false, includeExec = false;

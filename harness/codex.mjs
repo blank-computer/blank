@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { mask } from '../mask.mjs';
+import { toHarnessMcps } from '../mcp-hub.mjs';
+import { needsApproval } from './guard.mjs';
 import { aboveGitRoot, globalInstructions, instructionFiles, openingPrompt, personInstructions } from './instructions.mjs';
 
 export const id = 'codex';
@@ -66,9 +69,10 @@ export async function signIn({ server = appServer } = {}) {
 // when BLANK_RECORD names a file (the replay tests' fixtures).
 export function appServer({ onMessage, onExit }) {
   const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
-  const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = new Map();
-  let seq = 0, buffer = '', ended = null;
+  const stderrTail = [];
+  let seq = 0, buffer = '', errBuf = '', ended = null;
   const end = error => {
     if (ended) return;
     ended = error;
@@ -76,8 +80,21 @@ export function appServer({ onMessage, onExit }) {
     waiting.clear();
     onExit(error);
   };
-  child.on('error', () => end(new Error('Codex could not start')));
-  child.on('exit', () => end(new Error('Codex stopped')));
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', chunk => {
+    errBuf += chunk;
+    for (let at; (at = errBuf.indexOf('\n')) >= 0;) {
+      const line = errBuf.slice(0, at).trim();
+      errBuf = errBuf.slice(at + 1);
+      if (line) { stderrTail.push(mask(line).slice(0, 300)); if (stderrTail.length > 20) stderrTail.shift(); }
+    }
+  });
+  child.on('error', e => end(new Error(`Codex could not start${e?.message ? `: ${e.message}` : ''}`)));
+  child.on('exit', code => {
+    if (errBuf.trim()) { stderrTail.push(mask(errBuf.trim()).slice(0, 300)); errBuf = ''; }
+    const detail = stderrTail.slice(-2).join(' | ');
+    end(new Error(`Codex stopped${code && code !== 0 ? ` (${code})` : ''}${detail ? `: ${detail}` : ''}`));
+  });
   child.stdin.on('error', () => {});
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
@@ -239,12 +256,16 @@ export async function usage({ server = appServer } = {}) {
 
 const toCodex = b => b.type === 'image' ? { type: 'image', url: `data:${b.mimeType};base64,${b.data}` } : { type: 'text', text: String(b.text ?? ''), text_elements: [] };
 
-export function open({ resume, cwd, model, effort, mode = 'auto', mcp, mcps, emit, loaded = () => {}, server: makeServer = appServer }) {
+export function open({ resume, cwd, model, effort, mode = 'auto', mcp, mcps, hubUrl, secret, emit, loaded = () => {}, server: makeServer = appServer }) {
   const ctx = {};
   let server = null, threadId = resume ?? null, opened = null, turnId = null, ended = null, chain = Promise.resolve(), sending = 0;
   const waiting = new Map(); // question or permission id -> answer(answer)
 
-  const policy = () => mode === 'auto' ? { approvalPolicy: 'never', sandbox: 'danger-full-access' } : { approvalPolicy: 'on-request', sandbox: 'workspace-write' };
+  const policy = () => mode === 'auto'
+    ? { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+    : mode === 'guarded'
+      ? { approvalPolicy: 'on-request', sandbox: 'danger-full-access' }
+      : { approvalPolicy: 'on-request', sandbox: 'workspace-write' };
 
   function connect() {
     if (server) return server;
@@ -269,13 +290,7 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, mcps, emi
         ...instructionFiles(aboveGitRoot(cwd), ['AGENTS.override.md', 'AGENTS.md']),
       ])].filter(Boolean).join('\n\n');
       // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json; a call may take a day.
-      const allMcp = {};
-      for (const [k, v] of Object.entries(mcps || {})) {
-        if (k === 'blank' || !v || v.disabled) continue;
-        if (v.url) allMcp[k] = { url: v.url, ...(v.headers ? { http_headers: v.headers } : {}) };
-        else if (v.command) allMcp[k] = { command: v.command, args: v.args ?? [], ...(v.env ? { env: v.env } : {}) };
-      }
-      if (mcp) allMcp.blank = { ...mcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 };
+      const allMcp = toHarnessMcps('codex', mcp, mcps, { hubUrl, secret });
       const tools = Object.keys(allMcp).length ? { mcp_servers: allMcp } : {};
       const params = { cwd, ...policy(), config: { features: FEATURES, skills: { bundled: { enabled: false } }, suppress_unstable_features_warning: true, ...tools }, developerInstructions, ...(model ? { model } : {}) };
       const r = threadId
@@ -330,6 +345,12 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, mcps, emi
       return emit({ type: 'question.asked', id: qid, questions });
     }
     if (/requestApproval$/.test(method)) {
+      if (mode === 'guarded') {
+        const check = needsApproval(params.command ? 'shell' : 'apply_patch', params);
+        if (!check.dangerous) { server?.respond(rpc, { decision: 'accept' }); return; }
+        waiting.set(qid, answer => server?.respond(rpc, { decision: answer === 'allow' ? 'accept' : 'decline' }));
+        return emit({ type: 'permission.asked', id: qid, title: `${params.command ? `Run ${params.command}?` : 'Let Codex change these files?'} (${check.reason})`, options: ['allow', 'deny'] });
+      }
       waiting.set(qid, answer => server?.respond(rpc, { decision: answer === 'allow' ? 'accept' : 'decline' }));
       return emit({ type: 'permission.asked', id: qid, title: params.command ? `Run ${params.command}?` : 'Let Codex change these files?', options: ['allow', 'deny'] });
     }

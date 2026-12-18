@@ -44,7 +44,7 @@ export const LIVE_TOOLS = [
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Clear, complete instruction for the agent.' },
-        harness: { type: 'string', enum: ['claude', 'codex', 'antigravity'], description: 'Optional harness to use; omit to use the default installed harness.' },
+        harness: { type: 'string', description: 'Optional harness id to use (e.g. claude, codex, antigravity, or a custom ACP harness); omit to use the default installed harness.' },
         title: { type: 'string', description: 'Short 3-6 word thread title.' },
         cwd: { type: 'string', description: 'Optional working directory path; defaults to the home folder.' },
       },
@@ -159,6 +159,33 @@ export const LIVE_TOOLS = [
     description: 'Clear whatever is currently displayed in the center stage back to calm empty space.',
     parameters: { type: 'object', properties: {} },
   },
+  {
+    type: 'function',
+    name: 'switch_harness',
+    description: 'Switch an existing thread to a different harness (for example when one hits a usage limit or you want a different model) while preserving its conversation history, and optionally send a follow-up prompt right away.',
+    parameters: {
+      type: 'object',
+      properties: {
+        thread_id: { type: 'string', description: 'The thread id to switch.' },
+        harness: { type: 'string', description: 'Target harness id (e.g. claude, codex, antigravity).' },
+        prompt: { type: 'string', description: 'Optional prompt to send immediately after switching (e.g. "continue").' },
+      },
+      required: ['thread_id', 'harness'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'call_mcp',
+    description: 'List or call external MCP tools configured in ~/.blank/mcp.json through blank\'s shared MCP hub. Omit server/tool to see available servers and tools.',
+    parameters: {
+      type: 'object',
+      properties: {
+        server: { type: 'string', description: 'MCP server name from ~/.blank/mcp.json (omit to list configured servers).' },
+        tool: { type: 'string', description: 'Tool name on that server (omit to list that server\'s tools).' },
+        arguments: { type: 'object', description: 'Tool arguments object.' },
+      },
+    },
+  },
 ];
 
 const configPath = root => join(root, 'live.json');
@@ -244,7 +271,33 @@ export async function saveLiveConfig(root, opts = {}, { fetchImpl = fetch } = {}
   return { ok: true, ...liveStatus(root) };
 }
 
-export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL, harnesses = [], threads = [] } = {}) {
+// Pull recent spoken turns from today's (and if early morning, yesterday's) Live log so
+// hanging up and tapping Live again feels like one continuous conversation.
+export function recentLiveTurns(root, limit = 12) {
+  if (!root) return [];
+  const days = [0, 1].map(offset => new Date(Date.now() - offset * 864e5).toLocaleDateString('sv'));
+  const turns = [];
+  for (const day of days.reverse()) {
+    const file = join(root, 'record', `live-${day}`, 'log.jsonl');
+    if (!existsSync(file)) continue;
+    let raw;
+    try { raw = readFileSync(file, 'utf8'); } catch { continue; }
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (e.type === 'prompt') {
+        const text = (e.blocks ?? []).map(b => b.text).filter(Boolean).join(' ').trim();
+        if (text) turns.push({ role: 'person', text: mask(text).slice(0, 260) });
+      } else if (e.type === 'message' && e.role === 'assistant' && e.text?.trim()) {
+        turns.push({ role: 'live', text: mask(e.text.trim()).slice(0, 260) });
+      }
+    }
+  }
+  return turns.slice(-limit);
+}
+
+export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL, harnesses = [], threads = [], root = null, mcps = [] } = {}) {
   const name = appName && appName.toLowerCase() !== 'blank' ? `${appName} (built on blank)` : 'blank';
   const hList = harnesses.length ? harnesses.join(', ') : 'claude, codex, antigravity';
   const now = Date.now();
@@ -254,20 +307,28 @@ export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL
   )).slice(0, 12);
   const snap = active.length
     ? active.map(t => {
-        const st = t.busy ? `working (${t.doing?.text || 'busy'})` : t.asked?.length ? `waiting on person (${t.asked.length} question)` : 'idle';
+        const st = t.busy ? `working (${t.doing?.text || 'busy'})` : t.asked?.length ? `waiting on person (${t.asked.length} question)` : t.blocked ? `blocked (${t.blocked.kind})` : 'idle';
         return `- [${t.id}] "${t.title || 'Untitled'}" (${t.harness}) — ${st}`;
       }).join('\n')
     : '- (no active threads right now)';
+  const recent = recentLiveTurns(root, 10);
+  const recentBlock = recent.length
+    ? `Recent Live conversation (for continuity — do not repeat back unless asked):\n${recent.map(r => `- ${r.role === 'person' ? 'Person' : 'You'}: ${r.text}`).join('\n')}`
+    : '';
+  const mcpNames = (mcps || []).filter(m => !m.builtin && m.enabled).map(m => m.name);
+  const mcpBlock = mcpNames.length ? `Connected user MCP servers (callable via call_mcp): ${mcpNames.join(', ')}.` : '';
 
   return [
     `You are the live speech-to-speech front door for ${name}, running on OpenAI's \`${model}\` real-time voice model.`,
     `You are talking out loud directly with the person who owns this computer. Keep replies crisp, warm, natural, and spoken (1 to 3 short sentences — never read out raw code, long paths, markdown syntax, or bullet lists).`,
-    `Your job is to be their fast, calm voice orchestrator: listen to what they want, relay prompts into existing threads (send_to_thread), spawn new threads for new tasks (start_thread), read back status or answers (list_threads, read_thread), answer waiting questions (answer_question), stop runaway work (stop_thread), close/archive finished threads (close_thread), and check verbatim history (search_memory) before guessing.`,
+    `Your job is to be their fast, calm voice orchestrator: listen to what they want, relay prompts into existing threads (send_to_thread), spawn new threads for new tasks (start_thread), switch a thread's harness when needed or when one hits a usage limit (switch_harness), read back status or answers (list_threads, read_thread), answer waiting questions (answer_question), stop runaway work (stop_thread), close/archive finished threads (close_thread), call connected MCP tools (call_mcp), and check verbatim history (search_memory) before guessing.`,
     `You also control the calm open canvas right in front of them: pull images, videos, animations, or pages from any thread straight into view (show_in_view), pull a waiting question card into view (show_question), open the browser (open_browser), or clear the stage (clear_view) whenever it helps them see what you're talking about.`,
     `When they ask you to do substantive work (coding, building, researching, editing), immediately spawn or relay to a thread and tell them briefly which agent is on it — do not pretend you edited files yourself.`,
     `If a [Thread update] system note arrives during the conversation, relay the key news naturally in a sentence without interrupting awkwardly.`,
     `Installed harnesses on this computer: ${hList}.`,
+    ...(mcpBlock ? [mcpBlock] : []),
     `Active threads right now:\n${snap}`,
+    ...(recentBlock ? [recentBlock] : []),
   ].join('\n\n');
 }
 

@@ -16,10 +16,10 @@ const KIT_MODE = qs.get('kit') === '1';
 
 // The ground of each theme as a lit gradient (top, bottom), matching blank's real cobalt/theme accent.
 const THEMES = [
-  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#5A78FF', accentDeep: '#3D5BFF', mark: '#1C2FB0', dot: '#E6E5E5' },
-  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', accentDeep: '#2B48BF', mark: '#233D9E', dot: '#E9E4D8' },
-  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', accentDeep: '#1E54D9', mark: '#1942AD', dot: '#C6CCD4' },
-  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', accentDeep: '#216144', mark: '#1A5238', dot: '#C9D1C8' },
+  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#7A94FF', accentDeep: '#5C78F6', mark: '#1C2FB0', dot: '#E6E5E5' },
+  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#6B86F5', accentDeep: '#4F6BE0', mark: '#233D9E', dot: '#E9E4D8' },
+  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#6F96FF', accentDeep: '#4E78EB', mark: '#1942AD', dot: '#C6CCD4' },
+  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#5DA683', accentDeep: '#438A68', mark: '#1A5238', dot: '#C9D1C8' },
 ];
 
 const HARN = [
@@ -185,30 +185,25 @@ function createStage(canvas, card) {
     if (own > 0.01) { rr(x, y, w, h, r); ctx.strokeStyle = rgba(pal.mark, 0.6 * own); ctx.lineWidth = 1.25; ctx.stroke(); }
     ctx.restore();
   }
-  // A glass disc: domed, lit from the upper left, resting on a soft ambient shadow.
-  function glassDisc(x, y, r, { a = 1, glow = 0, tint = [255, 255, 255] } = {}) {
+  // A glass disc: domed, lit from the upper left, resting on a soft ambient shadow (no colored haze).
+  function glassDisc(x, y, r, { a = 1, glow = 0 } = {}) {
     if (a <= 0.002 || r <= 0.5) return;
     ctx.save();
     ctx.globalAlpha *= a;
-    if (glow > 0.01) {
-      const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.3);
-      g.addColorStop(0, rgba(tint, 0.28 * glow)); g.addColorStop(1, rgba(tint, 0));
-      ctx.fillStyle = g; ctx.fillRect(x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
-    }
-    softShadow(x - r, y - r, r * 2, r * 2, r, 26, r * 0.42, 0.24);
-    softShadow(x - r, y - r, r * 2, r * 2, r, 4, 2, 0.12);
+    softShadow(x - r, y - r, r * 2, r * 2, r, 24 + glow * 8, r * 0.4, 0.2 + glow * 0.06);
+    softShadow(x - r, y - r, r * 2, r * 2, r, 4, 2, 0.1);
     const b = ctx.createRadialGradient(x - r * 0.38, y - r * 0.5, r * 0.05, x, y, r * 1.08);
-    b.addColorStop(0, 'rgba(255,255,255,0.9)');
-    b.addColorStop(0.55, 'rgba(248,245,244,0.66)');
+    b.addColorStop(0, 'rgba(255,255,255,0.92)');
+    b.addColorStop(0.55, 'rgba(248,245,244,0.68)');
     b.addColorStop(1, 'rgba(226,221,220,0.6)');
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = b; ctx.fill();
     const sh = ctx.createRadialGradient(x, y + r * 1.05, r * 0.2, x, y + r * 0.6, r * 1.1);
-    sh.addColorStop(0, 'rgba(30,26,27,0.09)'); sh.addColorStop(1, 'rgba(30,26,27,0)');
+    sh.addColorStop(0, 'rgba(30,26,27,0.08)'); sh.addColorStop(1, 'rgba(30,26,27,0)');
     ctx.fillStyle = sh; ctx.fill();
     const e = ctx.createLinearGradient(0, y - r, 0, y + r);
-    e.addColorStop(0, 'rgba(255,255,255,0.98)'); e.addColorStop(0.6, 'rgba(255,255,255,0.35)'); e.addColorStop(1, 'rgba(255,255,255,0.12)');
+    e.addColorStop(0, 'rgba(255,255,255,0.98)'); e.addColorStop(0.6, 'rgba(255,255,255,0.38)'); e.addColorStop(1, 'rgba(255,255,255,0.14)');
     ctx.beginPath(); ctx.arc(x, y, r - 0.6, 0, Math.PI * 2); ctx.strokeStyle = e; ctx.lineWidth = 1.2; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, r + 0.4, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(30,26,27,0.07)'; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r + 0.4, 0, Math.PI * 2); ctx.strokeStyle = glow > 0.2 ? INK(0.14 * glow) : 'rgba(30,26,27,0.07)'; ctx.lineWidth = glow > 0.2 ? 1.1 : 0.8; ctx.stroke();
     const sp = ctx.createRadialGradient(x - r * 0.3, y - r * 0.55, 0, x - r * 0.3, y - r * 0.55, r * 0.5);
     sp.addColorStop(0, 'rgba(255,255,255,0.65)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = sp; ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.55, r * 0.5, r * 0.28, -0.35, 0, Math.PI * 2); ctx.fill();
@@ -288,29 +283,20 @@ function createStage(canvas, card) {
     const p = livePane(), r = tokenR();
     tokens.forEach((tk, i) => {
       if (tk.glow < 0.02 || tk.b.a < 0.05) return;
-      const b = tk.b, tint = hex(tk.color === '#121212' ? '#4A4A55' : tk.color);
-      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + mouse.sy * 6 + 4;
+      const b = tk.b;
+      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + mouse.sy * 6 + 6;
       const x1 = lerp(p.left + p.width / 2, b.x, 0.42), y1 = p.top + 1;
       const c1y = y0 + (y1 - y0) * 0.55, c2y = y1 - (y1 - y0) * 0.5;
       const a = tk.glow * b.a * fade.fil;
       ctx.save();
-      const g = ctx.createLinearGradient(0, y0, 0, y1);
-      g.addColorStop(0, rgba(tint, 0.55 * a)); g.addColorStop(1, `rgba(255,255,255,${0.75 * a})`);
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.bezierCurveTo(x0, c1y, x1, c2y, x1, y1);
-      ctx.strokeStyle = `rgba(255,255,255,${0.12 * a})`; ctx.lineWidth = 6; ctx.stroke();
-      ctx.strokeStyle = g; ctx.lineWidth = 1.2; ctx.stroke();
-      // a bead of light travelling down into the pane
-      const u = (t * 0.38 + i * 0.31) % 1, v = 1 - u;
+      ctx.strokeStyle = INK(0.18 * a); ctx.lineWidth = 1.15; ctx.stroke();
+      // One crisp minimal bead gliding down the hairline (no fuzzy halo).
+      const u = (t * 0.36 + i * 0.31) % 1, v = 1 - u;
       const bx = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
       const by = v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1;
-      const ba = Math.sin(u * Math.PI) * a;
-      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, 12);
-      bg.addColorStop(0, `rgba(255,255,255,${0.85 * ba})`); bg.addColorStop(0.3, rgba(tint, 0.35 * ba)); bg.addColorStop(1, rgba(tint, 0));
-      ctx.fillStyle = bg; ctx.fillRect(bx - 12, by - 12, 24, 24);
-      // where the light meets the glass
-      const cg = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14);
-      cg.addColorStop(0, `rgba(255,255,255,${0.9 * a})`); cg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = cg; ctx.fillRect(x1 - 14, y1 - 14, 28, 28);
+      ctx.fillStyle = INK(0.45 * Math.sin(u * Math.PI) * a);
+      ctx.beginPath(); ctx.arc(bx, by, 2.2, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     });
   }
@@ -363,10 +349,9 @@ function createStage(canvas, card) {
     focus.tx = L.cx; focus.ty = (y + L.y) / 2 + 30; focus.ta = 1;
   }
   function threadPoint(i, u, t, x0, y0, x1, y1) {
-    const v = 1 - u, c1y = y0 + 120, c2y = y1 - 130;
-    let x = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
+    const v = 1 - u, dy = y1 - y0, c1y = y0 + dy * 0.48, c2y = y1 - dy * 0.48;
+    const x = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
     const y = v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1;
-    x += Math.sin(u * Math.PI * 2.6 + t * 0.9 + i * 2.1) * 9 * Math.sin(u * Math.PI);
     return [x, y];
   }
   function drawMemory(t, dt) {
@@ -377,41 +362,38 @@ function createStage(canvas, card) {
     const M = fade.mem;
     ctx.save();
     ctx.globalAlpha = M;
-    // threads + motes
+    // Crisp architectural hairlines + clean sliding dashes (no blurry glow blobs).
     tokens.forEach((tk, i) => {
       const b = tk.b;
       if (b.a < 0.05) return;
-      const tint = hex(tk.color === '#121212' ? '#3A3846' : tk.color);
-      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + 8;
-      const x1 = L.cx + (i - 1) * L.w * 0.2, y1 = L.y - 2;
+      const tint = hex(tk.color === '#121212' ? '#121212' : tk.color);
+      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + 10;
+      const x1 = L.cx + (i - 1) * L.w * 0.22, y1 = L.y - 4;
       ctx.save();
       ctx.globalAlpha = b.a * M;
+      // Quiet base hairline
       ctx.beginPath();
-      for (let k = 0; k <= 48; k++) { const [x, y] = threadPoint(i, k / 48, t, x0, y0, x1, y1); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      ctx.strokeStyle = `rgba(255,255,255,${0.1 + 0.16 * e})`; ctx.lineWidth = 5; ctx.stroke();
-      const g = ctx.createLinearGradient(0, y0, 0, y1);
-      g.addColorStop(0, rgba(tint, 0.25 + 0.45 * e)); g.addColorStop(1, `rgba(255,255,255,${0.35 + 0.4 * e})`);
-      ctx.strokeStyle = g; ctx.lineWidth = 1.1; ctx.stroke();
-      // motes: comets of light; how many and how fast follow the energy
-      const shown = Math.round(2 + e * 5);
+      const dy = y1 - y0;
+      ctx.moveTo(x0, y0);
+      ctx.bezierCurveTo(x0, y0 + dy * 0.48, x1, y1 - dy * 0.48, x1, y1);
+      ctx.strokeStyle = INK(0.11 + 0.1 * e); ctx.lineWidth = 1.1; ctx.stroke();
+      // Subtle anchor dots at top & bottom of the line
+      ctx.fillStyle = INK(0.22);
+      ctx.beginPath(); ctx.arc(x0, y0, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x1, y1, 1.8, 0, Math.PI * 2); ctx.fill();
+      // Crisp sliding signal ticks along the hairline
+      const shown = Math.round(1 + e * 3);
       ledger.motes[i].forEach((u0, k) => {
-        let u = u0 + dt * (0.08 + e * 0.5);
+        let u = u0 + dt * (0.1 + e * 0.46);
         if (u >= 1) { u -= 1; if (k < shown && e > 0.3 && scene === 'memory') writeRow(tk.color, now); }
         ledger.motes[i][k] = u;
         if (k >= shown) return;
-        const fade = Math.pow(Math.sin(u * Math.PI), 0.6);
-        for (let s = 5; s >= 0; s--) {
-          const [mx, my] = threadPoint(i, Math.max(0, u - s * 0.012 * (0.5 + e)), t, x0, y0, x1, y1);
-          const ra = (1 - s / 6) * fade * (0.45 + 0.55 * e);
-          const rad = s ? 2.2 - s * 0.25 : 9;
-          if (!s) {
-            const mg = ctx.createRadialGradient(mx, my, 0, mx, my, rad);
-            mg.addColorStop(0, `rgba(255,255,255,${0.95 * ra})`); mg.addColorStop(0.35, rgba(tint, 0.4 * ra)); mg.addColorStop(1, rgba(tint, 0));
-            ctx.fillStyle = mg; ctx.fillRect(mx - rad, my - rad, rad * 2, rad * 2);
-          } else {
-            ctx.fillStyle = `rgba(255,255,255,${0.5 * ra})`; ctx.beginPath(); ctx.arc(mx, my, rad, 0, Math.PI * 2); ctx.fill();
-          }
-        }
+        const uA = Math.max(0, u - 0.045), uB = Math.min(1, u + 0.015);
+        const [ax, ay] = threadPoint(i, uA, t, x0, y0, x1, y1);
+        const [bx, by] = threadPoint(i, uB, t, x0, y0, x1, y1);
+        const fa = Math.pow(Math.sin(u * Math.PI), 0.55) * (0.45 + 0.45 * e);
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+        ctx.strokeStyle = rgba(tint, fa); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
       });
       ctx.restore();
       // the count, above its disc
@@ -427,18 +409,9 @@ function createStage(canvas, card) {
       }
     });
 
-    // the warm pulse when everything has landed
-    const pa = now - ledger.pulseAt;
-    if (pa < 2.2) {
-      const p = ease(pa / 2.2);
-      const R = 60 + p * 320;
-      const g = ctx.createRadialGradient(L.cx, L.y + L.h / 2, 0, L.cx, L.y + L.h / 2, R);
-      g.addColorStop(0, `rgba(255,214,172,${0.4 * (1 - p)})`); g.addColorStop(0.7, `rgba(255,230,205,${0.18 * (1 - p)})`); g.addColorStop(1, 'rgba(255,230,205,0)');
-      ctx.fillStyle = g; ctx.fillRect(L.cx - R, L.y + L.h / 2 - R, R * 2, R * 2);
-    }
-
     // the ledger: glass, with a sheet of paper inside where every line is written
-    const warm = data.unified ? 0.5 + 0.5 * Math.max(0, 1 - pa / 3) : 0;
+    const pa = now - ledger.pulseAt;
+    const warm = data.unified ? 0.4 + 0.6 * Math.max(0, 1 - pa / 2.4) : 0;
     glassRect(L.x, L.y, L.w, L.h, 18, { a: 1, body: 0.56, lift: 0.3 });
     const px = L.x + 9, py = L.y + 9, pw = L.w - 18, ph = L.h - 18;
     ctx.save();

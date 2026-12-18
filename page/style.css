@@ -7,10 +7,10 @@
 @font-face { font-family: 'Inter Tight'; src: url('/fonts/inter-tight-variable.woff2') format('woff2'); font-weight: 300 600; font-display: swap; }
 
 /* Contrast on the ground (#E6E5E5): ink 14.9:1, muted 8.9:1, the deep blue (text and thin marks) 8.0:1;
-   black on the blue 5.6:1. */
+   black on the lighter cobalt blue ~7.4:1 (AAA). */
 :root {
   --ground: #E6E5E5; --ink: #121212; --muted: #3D3B3B;
-  --accent: #5A78FF; --accent-ink: #000000; --accent-deep: #3D5BFF; --accent-mark: #1C2FB0;
+  --accent: #7A94FF; --accent-ink: #000000; --accent-deep: #5C78F6; --accent-mark: #1C2FB0;
   --frost: var(--frost-fill); --frost-filter: blur(22px) saturate(1.35);
   --frost-depth: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 18px 54px rgb(30 26 27 / 0.14);
   --frost-edge: rgb(255 255 255 / 0.65);

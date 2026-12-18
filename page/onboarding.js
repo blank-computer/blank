@@ -90,12 +90,12 @@ function createStage(canvas, card) {
     const w = W <= 860 ? W - 24 : paneAt?.w ?? PANE[scene] ?? 392;
     const h = parseFloat(card?.style.height) || ({ memory: 330, scan: 220, identity: 300 })[scene] || 380;
     let x, y;
-    if (W <= 860) { x = 12; y = H - h - 12; }
-    else if (place === 'right') { x = W - 72 - w; y = H / 2 - h / 2; }
-    else if (place === 'low-left') { x = 64; y = H - 64 - h; }
-    else if (place === 'left') { x = 64; y = H / 2 - h / 2; }
-    else if (place === 'bottom') { x = W / 2 - w / 2; y = H - 56 - h; }
-    else { x = W / 2 - w / 2; y = Math.max(paneAt ? 250 : 300, H * 0.6 - h / 2); }
+    if (W <= 860) { x = 12; y = Math.max(12, H - h - 12); }
+    else if (place === 'right') { x = W - 72 - w; y = Math.max(16, H / 2 - h / 2); }
+    else if (place === 'low-left') { x = 64; y = Math.max(16, H - 64 - h); }
+    else if (place === 'left') { x = 64; y = Math.max(16, H / 2 - h / 2); }
+    else if (place === 'bottom') { x = W / 2 - w / 2; y = Math.max(16, H - 56 - h); }
+    else { x = W / 2 - w / 2; y = Math.max(16, Math.min(Math.max(paneAt ? 220 : 260, H * 0.6 - h / 2), H - h - 16)); }
     return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h };
   }
   function livePane() {
@@ -749,8 +749,17 @@ function createStage(canvas, card) {
     const S = 136 * tile.s * breathe, x = tile.x + mouse.sx * 10, y = tile.y + mouse.sy * 6;
     ctx.save(); ctx.globalAlpha = tile.a;
     glassRect(x - S / 2, y - S / 2, S, S, S * 0.26, { a: 1, lift: 0.6 + 0.2 * Math.sin(t * 1.15), body: 0.62 });
-    const i = S * 0.4;
-    rr(x - i / 2, y - i / 2, i, i, i * 0.24); ctx.strokeStyle = INK(0.85); ctx.lineWidth = 1.5; ctx.stroke();
+    if (data.iconImg && data.iconImg.complete && data.iconImg.naturalWidth > 0) {
+      const sz = S * 0.72;
+      ctx.save();
+      rr(x - sz / 2, y - sz / 2, sz, sz, sz * 0.22);
+      ctx.clip();
+      ctx.drawImage(data.iconImg, x - sz / 2, y - sz / 2, sz, sz);
+      ctx.restore();
+    } else {
+      const i = S * 0.4;
+      rr(x - i / 2, y - i / 2, i, i, i * 0.24); ctx.strokeStyle = INK(0.85); ctx.lineWidth = 1.5; ctx.stroke();
+    }
     ctx.restore();
     text(data.name || 'blank', x, tile.y + 68 * breathe + 46, `500 30px "Inter Tight", Inter, sans-serif`, INK(0.9), 'center', tile.a);
   }
@@ -858,9 +867,38 @@ async function runOnboarding() {
 
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 },
-    scene: 'agents', mode: null, customDir: '', theme: 'stock', name: '', unified: false, importing: false, done: false,
+    scene: 'agents', mode: null, customDir: '', theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false,
   };
+
+  function syncIcon(ver) {
+    const v = Number(ver || 0);
+    if (!v) { st.iconVer = 0; st.iconImg = null; stage.updateData({ iconImg: null }); return; }
+    if (v === st.iconVer && st.iconImg) return;
+    st.iconVer = v;
+    const img = new Image();
+    img.onload = () => { if (st.iconVer === v) { st.iconImg = img; stage.updateData({ iconImg: img }); } };
+    img.src = `/icon?v=${v}`;
+    const link = document.querySelector('link[rel="icon"]');
+    if (link) link.href = `/icon?v=${v}`;
+  }
+  function syncOpenBtn() {
+    const open = inner.querySelector('#open-btn');
+    if (!open) return;
+    open.hidden = !st.done;
+    open.textContent = `Open ${st.name.trim() || 'blank'}`;
+  }
+  async function refreshIdentity() {
+    const m = await fetch('/manifest.webmanifest', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null);
+    if (!m) return;
+    const v = Number(/v=(\d+)/.exec(m.icons?.[0]?.src || '')?.[1] || 0);
+    syncIcon(v);
+    if (m.name && m.name !== 'blank' && !st.name) {
+      st.name = m.name;
+      stage.updateData({ name: st.name });
+      syncOpenBtn();
+    }
+  }
 
   // ---------- server ----------
   async function fetchState() {
@@ -871,6 +909,7 @@ async function runOnboarding() {
     st.memory = d.memory || st.memory;
     st.scan = d.scan || st.scan;
     if (d.identity?.name && d.identity.name !== 'blank') st.name = d.identity.name;
+    if (d.identity?.icon) syncIcon(d.identity.icon);
     st.chosen ??= st.harnesses.find(h => h.signedIn)?.id ?? null;
   }
   async function pollHarnesses() {
@@ -883,8 +922,9 @@ async function runOnboarding() {
   fetch('/voice', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null).then(d => { st.voice = Boolean(d?.available) && Boolean(navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder); });
 
   // ---------- the pane ----------
-  const fit = () => { card.style.height = inner.offsetHeight + 2 + 'px'; };
+  const fit = () => { card.style.height = Math.min(inner.offsetHeight + 2, innerHeight - 24) + 'px'; };
   new ResizeObserver(fit).observe(inner);
+  addEventListener('resize', fit);
   function swap(build, cls) {
     inner.classList.add('out');
     setTimeout(() => { card.className = cls; build(); fit(); requestAnimationFrame(() => inner.classList.remove('out')); }, 260);
@@ -1025,6 +1065,11 @@ async function runOnboarding() {
       ws.onmessage = ev => {
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.op === 'hello') return ok(ws);
+        if (m.op === 'identity' && m.identity) {
+          if (m.identity.icon != null) syncIcon(m.identity.icon);
+          if (m.identity.name && m.identity.name !== 'blank') { st.name = m.identity.name; stage.updateData({ name: st.name }); syncOpenBtn(); }
+          return;
+        }
         if (m.op === 'created') { waiting.get(m.ref)?.(m.thread); waiting.delete(m.ref); return; }
         if (m.thread && m.thread !== st.thread) return;
         if (m.op === 'event') onEvent(m.event);
@@ -1074,7 +1119,7 @@ async function runOnboarding() {
     const agents = st.harnesses.map(h => `${harnessName(h.id)} (${!h.installed ? 'not installed' : h.signedIn ? `signed in${h.plan ? `, ${h.plan}` : ''}` : 'not signed in'})`).join(', ');
     return `You are welcoming me to blank, live, inside its first-run setup screen. I just picked you as my guide.
 
-How it looks to me: your replies appear in a small frosted card over a calm animated picture. Keep each reply to one to two short, warm, plain sentences — **strictly one question per turn**, and make sure your \`ask\` options match that exact question (never ask one question in text and a different question in \`ask\`). I can tap an \`ask\` option or type/speak my own answer.
+How it looks to me: your replies appear in a small frosted card over a calm animated picture. Keep each reply to one to two short, warm, plain sentences — **strictly one question per turn**, and make sure your \`ask\` options match that exact question (never ask one question in text and a different question in \`ask\`). Never repeat your text before and after calling \`ask\` — say it once. I can tap an \`ask\` option or type/speak my own answer.
 
 The picture follows you — **always emit the stage directive BEFORE asking the choice for that stage** so I can see the animation live while deciding. Put exactly one hidden line on its own at the start of any reply that shifts topic:
 <!-- stage: memory -->            my past sessions flowing into one record
@@ -1091,9 +1136,9 @@ Walk me through, one crisp turn at a time:
 1. **Home machine & memory (\`<!-- stage: memory -->\`):** First ask if I only run agents on this computer or also on another computer / server / cloud — explain in one line that blank keeps one home machine for \`~/.blank/\` so memory never splits (other devices connect over Tailscale). Once we know this is the home machine, offer to copy my past sessions into \`~/.blank/record/\` (originals untouched). If I agree, run \`node ~/blank/import.mjs\`, tell me how many came in, and emit \`<!-- stage: memory unified -->\`.
 2. **My computer (\`<!-- stage: scan -->\`):** Briefly describe what is already here (read-only, nothing moved), then move straight to choosing where new work goes.
 3. **Where new work goes (\`<!-- stage: workbench -->\` BEFORE asking!):** Ask with \`ask\` options: \`Workbench + archive\`, \`Organize what's here\`, \`My own folders\` (hovering each option previews its animation live). Confirm my choice with its matching stage directive.
-4. **Light (\`<!-- stage: identity -->\` BEFORE asking!):** Ask which light I prefer (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`), apply it with \`theme=...\`, then ask if I want to give my blank its own name (default "blank").
-5. **Finish:** Confirm the name & light, then emit \`<!-- stage: done -->\` on its own line and tell me to press **Open blank**.
-Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself (unless I asked for custom folder notes beyond the three presets): the setup screen saves my choices from your directives when I press Open blank.
+4. **Light & identity (\`<!-- stage: identity -->\` BEFORE asking!):** Ask which light I prefer (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`), apply it with \`theme=...\`, then ask if I want to give my blank its own name (default "blank"). If I also ask for a custom icon, save it to \`~/.blank/icon.svg\` or \`~/.blank/icon.png\` and it will appear live on the tile.
+5. **Finish:** Confirm the name & light, then emit \`<!-- stage: done -->\` on its own line and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
+Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself (unless I asked for custom folder notes beyond the three presets, or a custom icon): the setup screen saves my choices from your directives when I press Open.
 
 What is on this computer (read just now):
 Agents: ${agents}
@@ -1137,6 +1182,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       lastTop = log.scrollTop;
     }, { passive: true });
     showWorking();
+    syncOpenBtn();
     progress();
   }
 
@@ -1171,6 +1217,38 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
 
   // ---------- events from the thread ----------
   const asks = new Map();
+  const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function isDupAgent(body) {
+    const a = norm(body);
+    if (!a) return true;
+    const refs = [];
+    const openQ = [...asks.values()].at(-1)?.querySelector('.ob-agent')?.textContent;
+    if (openQ) refs.push(openQ);
+    const kids = [...log.children].filter(el => el !== live && el !== asksEl && el !== working);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const el = kids[i];
+      if (el.classList.contains('ob-mine')) break;
+      if (el.classList.contains('ob-agent')) { refs.push(el.textContent || ''); break; }
+      if (el.classList.contains('ob-ask')) {
+        const q = el.querySelector('.ob-agent');
+        if (q) { refs.push(q.textContent || ''); break; }
+      }
+    }
+    for (const r of refs) {
+      const b = norm(r);
+      if (!b) continue;
+      if (a === b) return true;
+      if ((b.includes(a) || a.includes(b)) && Math.min(a.length, b.length) / Math.max(a.length, b.length) > 0.72) return true;
+      const wa = new Set(a.split(' ').filter(w => w.length > 2));
+      const wb = new Set(b.split(' ').filter(w => w.length > 2));
+      if (wa.size >= 5 && wb.size >= 5) {
+        let hit = 0;
+        for (const w of wa) if (wb.has(w)) hit++;
+        if (hit / Math.max(wa.size, wb.size) >= 0.8) return true;
+      }
+    }
+    return false;
+  }
   function onEvent(e) {
     if (e.seq) { if (e.seq <= st.last) return; st.last = e.seq; }
     if (e.parent) return;
@@ -1181,13 +1259,17 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       if (text && e.from !== 'agent') bubble(text);
       return showWorking();
     }
-    if (e.type === 'tool.ended') { st.doing = ''; return showWorking(); }
+    if (e.type === 'tool.ended') {
+      st.doing = '';
+      if (['identity', 'done'].includes(st.scene)) refreshIdentity();
+      return showWorking();
+    }
     if (e.type === 'message' && e.text) {
       st.live = ''; live.hidden = true; live.innerHTML = '';
       st.doing = ''; showWorking();
       directives(e.text);
       const body = strip(e.text);
-      if (body) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+      if (body && !isDupAgent(body)) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
       return;
     }
     if (e.type === 'question.asked' || e.type === 'permission.asked') {
@@ -1203,7 +1285,12 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     if (e.type === 'turn.ended') {
       st.busy = false; st.doing = '';
       if (st.importing) { st.importing = false; stage.updateData({ importing: false }); }
-      if (st.live) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(strip(st.live)); add(d); st.live = ''; live.hidden = true; }
+      if (['identity', 'done'].includes(st.scene)) refreshIdentity();
+      if (st.live) {
+        const body = strip(st.live);
+        if (body && !isDupAgent(body)) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+        st.live = ''; live.hidden = true;
+      }
       if (e.reason === 'error') note(e.error || 'The agent stopped with an error.', 'warn');
       return showWorking();
     }
@@ -1250,13 +1337,18 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       if (o.description) b.title = o.description;
       const pv = previewOf(label);
       b.onmouseenter = b.onfocus = () => {
+        if (box.classList.contains('settled')) return;
         if (pv.scene) { stage.setScene(pv.scene, { customDir: st.customDir || '~/projects', repoNames: repoNames() }); stage.setPane({ place: placeOf(st.scene), w: 404 }); }
         if (pv.theme) stage.setTheme(pv.theme);
       };
-      b.onmouseleave = b.onblur = () => { if (pv.scene) showScene(st.scene, false); if (pv.theme) stage.setTheme(THEMES.find(t => t.id === st.theme)); };
+      b.onmouseleave = b.onblur = () => {
+        if (box.classList.contains('settled')) return;
+        if (pv.scene) showScene(st.scene, false);
+        if (pv.theme) stage.setTheme(THEMES.find(t => t.id === st.theme));
+      };
       b.onclick = () => {
         if (!send({ op: 'respond', thread: st.thread, id, answer: label })) return note('Offline. Try again in a moment.', 'warn');
-        if (pv.theme) st.theme = pv.theme.id;
+        if (pv.theme) { st.theme = pv.theme.id; stage.setTheme(pv.theme); }
         if (pv.scene) { st.mode = pv.scene; showScene(pv.scene); }
         settleAsk(id, label);
         stuck = true;
@@ -1294,7 +1386,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     const rest = spec.replace(/(\w+)=("([^"]*)"|'([^']*)'|\S+)/g, (_, k, v, a, b) => { kv[k] = a ?? b ?? v; return ''; }).split(/\s+/).filter(Boolean);
     const scene = rest[0] || st.scene;
     if (kv.dir) st.customDir = kv.dir;
-    if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); }
+    if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); syncOpenBtn(); }
     if (kv.theme && THEMES.some(t => t.id === kv.theme)) { st.theme = kv.theme; stage.setTheme(THEMES.find(t => t.id === kv.theme)); }
     if (['workbench', 'organize', 'custom'].includes(scene)) st.mode = scene;
     if (scene === 'memory' && rest.includes('unified') && !st.unified) {
@@ -1302,6 +1394,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       fetchState().then(() => stage.updateData({ byHarness: st.memory.byHarness, total: st.memory.totalExisting, unified: true }));
     }
     if (scene === 'done') st.done = true;
+    if (['identity', 'done'].includes(scene)) refreshIdentity();
     if (['agents', 'memory', 'scan', 'workbench', 'organize', 'custom', 'identity', 'done'].includes(scene)) showScene(scene);
   }
   const repoNames = () => (st.scan.clusters || []).flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name));
@@ -1310,7 +1403,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
     if (scene === 'scan') return { clusters: st.scan.clusters };
     if (['workbench', 'organize', 'custom'].includes(scene)) return { customDir: st.customDir || '~/projects', repoNames: repoNames() };
-    return { name: st.name.trim() || 'blank' };
+    return { name: st.name.trim() || 'blank', iconImg: st.iconImg };
   }
   function showScene(scene, commit = true) {
     if (commit) st.scene = scene;
@@ -1318,8 +1411,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     stage.setPane({ place: placeOf(st.scene), w: 404 });
     if (!commit) return;
     card.className = `ob-card chat ${PLACE[placeOf(scene)]}`;
-    const open = inner.querySelector('#open-btn');
-    if (open) open.hidden = !st.done;
+    syncOpenBtn();
     progress();
   }
 

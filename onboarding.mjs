@@ -149,19 +149,25 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
 
   upsertWorkspacePrompt(root, block);
 
-  // Optional personal name & theme swatch
+  // Optional personal name, custom icon & theme swatch
   const name = String(opts.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (name && name.toLowerCase() !== 'blank') {
     writeFileSync(join(root, 'name'), name + '\n');
-    // Keep the Linux desktop app launcher name in sync if installed.
-    const deskEntry = join(home, '.local', 'share', 'applications', 'blank-desk.desktop');
-    if (existsSync(deskEntry)) {
-      try {
-        const raw = readFileSync(deskEntry, 'utf8');
-        const safe = name.replace(/[\r\n]/g, ' ');
-        writeFileSync(deskEntry, /^Name=.*$/m.test(raw) ? raw.replace(/^Name=.*$/m, `Name=${safe}`) : raw);
-      } catch {}
-    }
+  }
+  // Keep the Linux desktop app launcher name and icon in sync if installed.
+  const deskEntry = join(home, '.local', 'share', 'applications', 'blank-desk.desktop');
+  if (existsSync(deskEntry)) {
+    try {
+      let raw = readFileSync(deskEntry, 'utf8');
+      if (name && name.toLowerCase() !== 'blank' && /^Name=.*$/m.test(raw)) {
+        raw = raw.replace(/^Name=.*$/m, `Name=${name.replace(/[\r\n]/g, ' ')}`);
+      }
+      const customIcon = ['icon.png', 'icon.svg'].map(f => join(root, f)).find(f => existsSync(f));
+      if (customIcon && /^Icon=.*$/m.test(raw)) {
+        raw = raw.replace(/^Icon=.*$/m, `Icon=${customIcon}`);
+      }
+      writeFileSync(deskEntry, raw);
+    } catch {}
   }
   const themeKey = String(opts.theme ?? '');
   if (themeKey && Object.hasOwn(THEMES, themeKey) && THEMES[themeKey]) {

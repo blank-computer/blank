@@ -204,7 +204,7 @@ const THEMES = {
 };
 
 export function applyOnboarding(root, home = homedir(), opts = {}) {
-  const mode = ['workbench', 'organize', 'custom'].includes(opts.mode) ? opts.mode : 'workbench';
+  const mode = ['workbench', 'organize', 'custom', 'skip'].includes(opts.mode) ? opts.mode : 'workbench';
   const customDir = String(opts.customDir ?? '').trim().slice(0, 180);
   const autoTidy = opts.autoTidy !== false;
   const scan = scanComputer(home);
@@ -214,7 +214,13 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
     .map(c => `- \`${c.rel}\` (${c.items} items${c.repos ? `, ${c.repos} git repos` : ''})`);
 
   let block = '';
-  if (mode === 'custom' && customDir) {
+  if (mode === 'skip') {
+    block = [
+      '## Workspace & outputs',
+      '- The person chose to leave their folders as-is for now. Observe how they actually work and only propose a tailored, reversible folder structure (`node ~/blank/tools/organize.mjs`) via `ask` (`offer: true`) once you see real friction.',
+      ...(existingLines.length ? ['- Existing folders on this computer:', ...existingLines] : []),
+    ].join('\n');
+  } else if (mode === 'custom' && customDir) {
     block = [
       '## Workspace & outputs',
       `- Put new projects, code, scripts, animations, and creations in \`${customDir}\` (one flat, named folder per thing, kept in place permanently so paths in ground truth never break).`,
@@ -253,11 +259,20 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
     } catch {}
   }
   const themeKey = String(opts.theme ?? '');
+  const shape = opts.shape === 'round' ? 'round' : 'square';
   if (themeKey && Object.hasOwn(THEMES, themeKey) && THEMES[themeKey]) {
     writeFileSync(join(root, 'theme.css'), THEMES[themeKey]);
   }
 
-  const record = { at: Date.now(), mode, autoTidy, customDir: mode === 'custom' ? customDir : '' };
+  const record = {
+    at: Date.now(),
+    mode,
+    shape,
+    autoTidy,
+    customDir: mode === 'custom' ? customDir : '',
+    memoryImported: opts.memoryImported !== false,
+    foldersOrganized: mode !== 'skip',
+  };
   writeFileSync(join(root, 'onboarded'), JSON.stringify(record, null, 2) + '\n');
 
   // Auto-archive the onboarding thread so the user enters a calm, fresh workspace.
@@ -296,6 +311,11 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
 export function markOnboarded(root, data = { skipped: true }) {
   writeFileSync(join(root, 'onboarded'), JSON.stringify({ at: Date.now(), ...data }, null, 2) + '\n');
   return { ok: true };
+}
+
+export function preferredCorners(root) {
+  try { return JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'))?.shape === 'round' ? 'rounded' : 'square'; }
+  catch { return 'square'; }
 }
 
 export function feedbackDismissed(root) {

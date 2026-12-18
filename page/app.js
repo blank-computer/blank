@@ -114,6 +114,7 @@ function receive(msg) {
     if (state.version && msg.version !== state.version) state.stale = true;
     state.version ??= msg.version;
     if (msg.identity) ownIdentity(msg.identity);
+    if (msg.corners) { state.corners = msg.corners; corners(); }
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') {
@@ -1236,8 +1237,8 @@ function seg(key, fallback, values, apply) {
   }
   return row;
 }
-// Corners: rounded or square (his word, 4 Dec); index.html sets it before the first paint.
-const corners = () => { document.documentElement.dataset.corners = store.get('corners', 'rounded'); place(); };
+// Corners: square by default, or rounded if chosen during setup / Settings; index.html sets it before the first paint.
+const corners = () => { document.documentElement.dataset.corners = store.get('corners', state.corners || 'square'); place(); };
 corners();
 const APK_URL = 'https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk';
 const isLocal = () => ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
@@ -1293,7 +1294,7 @@ function openSettings() {
   setupBtn.onclick = () => { location.href = '/onboarding.html'; };
   sheet('Settings', [
     h('h3', null, 'Harnesses'), box,
-    field('Corners', seg('corners', 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
+    field('Corners', seg('corners', state.corners || 'square', [['square', 'Square'], ['rounded', 'Rounded']], corners)),
     field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair'), pairBox,

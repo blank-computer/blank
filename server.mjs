@@ -17,7 +17,7 @@ import { rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
-import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, isOnboarded, markOnboarded, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
+import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, isOnboarded, markOnboarded, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
@@ -618,6 +618,7 @@ const http = createServer(async (req, res) => {
         mcps: scanMcps(homedir(), root),
         pair: { ...pair, port: PORT },
         platform: detectPlatform(),
+        voice: Boolean(await voice()),
         feedbackDismissed: feedbackDismissed(root),
         identity: identity(),
       });
@@ -807,7 +808,7 @@ function window(ws, req) {
       if (msg.deltas) { slim = true; deltaWindows.add(send); }
       live = Boolean(msg.stream);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
-      send({ op: 'hello', voice: Boolean(await voice()), version, harnesses: detected, identity: identity() });
+      send({ op: 'hello', voice: Boolean(await voice()), corners: preferredCorners(root), version, harnesses: detected, identity: identity() });
       const cutoff = Date.now() - 600_000;
       for (const n of recentNotifies) if (n.t >= cutoff) send(n);
       return;

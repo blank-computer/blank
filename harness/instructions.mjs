@@ -17,7 +17,20 @@ export function openingPrompt() {
     .replaceAll('{memory}', root)
     .replaceAll('{search}', join(code, 'search.mjs'))
     .replaceAll('{plugins}', join(code, 'PLUGINS.md'))
-    .replaceAll('{tidy}', join(code, 'tools', 'tidy.mjs')) + mergeNote();
+    .replaceAll('{tidy}', join(code, 'tools', 'tidy.mjs')) + mergeNote() + setupNote();
+}
+
+export function setupNote(base = root) {
+  let ob;
+  try { ob = JSON.parse(readFileSync(join(base, 'onboarded'), 'utf8')); } catch { return ''; }
+  const notes = [];
+  if (ob?.memoryImported === false) {
+    notes.push('- Past harness sessions were not imported during setup, so older history outside blank is still siloed inside individual harnesses. Do not nag; if a task ever hits missing older context (or after several threads together), briefly explain the tradeoff and use `ask` with `offer: true` to offer importing past sessions into `~/.blank/record/` (`node ~/blank/import.mjs`).');
+  }
+  if (ob?.mode === 'skip' || ob?.foldersOrganized === false) {
+    notes.push('- The person skipped setting up a shared creations folder during setup. Do not force a prescribed folder layout — observe how they actually work across threads, and once you notice scattered outputs or friction, independently construct a folder organization tailored specifically to their workflow and propose it with `ask` (`offer: true`), always reversible via `node ~/blank/tools/organize.mjs`.');
+  }
+  return notes.length ? `\n\nDeferred setup context (for your awareness — never interrupt active work):\n${notes.join('\n')}` : '';
 }
 
 // Core page files an update changed while the person has their own version, in $BLANK_HOME/page or a plugin's

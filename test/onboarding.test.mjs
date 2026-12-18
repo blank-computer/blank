@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { applyOnboarding, isOnboarded, markOnboarded, scanComputer, scanMcps } from '../onboarding.mjs';
+import { applyOnboarding, isOnboarded, markOnboarded, preferredCorners, scanComputer, scanMcps } from '../onboarding.mjs';
+import { setupNote } from '../harness/instructions.mjs';
 import { moveItem, moveStatus, undoMoves } from '../tools/organize.mjs';
 import { tidy } from '../tools/tidy.mjs';
 
@@ -137,6 +138,32 @@ test('organize move logs every batch and undo restores original paths cleanly', 
     assert.equal(readFileSync(join(home, 'Desktop', 'notes.txt'), 'utf8'), 'notes');
     assert.equal(existsSync(join(home, 'workbench', 'loose-dir')), false);
     assert.equal(moveStatus({ root }).total, 0);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('onboarding defaults to square corners, records rounded choice, and surfaces non-prescriptive deferred setup notes', () => {
+  const home = mkdtempSync(join(tmpdir(), 'blank-ob-shape-'));
+  const root = join(home, '.blank');
+  mkdirSync(root, { recursive: true });
+  try {
+    assert.equal(preferredCorners(root), 'square');
+    applyOnboarding(root, home, { mode: 'skip', shape: 'round', memoryImported: false });
+    assert.equal(preferredCorners(root), 'rounded');
+    assert.equal(existsSync(join(root, 'theme.css')), false);
+    const ob = JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'));
+    assert.equal(ob.shape, 'round');
+    assert.equal(ob.memoryImported, false);
+    assert.equal(ob.foldersOrganized, false);
+    const note = setupNote(root);
+    assert.ok(note.includes('siloed inside individual harnesses'));
+    assert.ok(note.includes('tailored specifically to their workflow'));
+    assert.ok(note.includes('offer: true'));
+
+    applyOnboarding(root, home, { mode: 'workbench', shape: 'square', memoryImported: true });
+    assert.equal(preferredCorners(root), 'square');
+    assert.equal(setupNote(root), '');
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

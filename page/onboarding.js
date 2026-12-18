@@ -1,9 +1,9 @@
-// Living Landscape Onboarding Stage + Reusable Visual Animation Kit (`window.blankStage`).
-// Zero external dependencies. Runs inside blank on first setup (and replayable anytime via /onboarding.html).
-// Agents can also drive `window.blankStage.setScene(name, data)` or open `/onboarding.html?kit=1&scene=...`.
+// The living onboarding: one canvas picture under one frosted pane that glides to wherever the
+// picture leaves room. Also a small reusable animation kit: `window.blankStage.setScene(name, data)`,
+// or open `/onboarding.html?kit=1&scene=agents|memory|scan|workbench|organize|custom|identity`.
 import { harnessName, mark } from './marks.js';
 
-// Accept #secret on direct link too, matching app.js
+// Accept #secret on a direct link too, as app.js does
 if (location.hash.length > 1) {
   localStorage.secret = decodeURIComponent(location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
@@ -13,542 +13,841 @@ const auth = () => ({ authorization: `Bearer ${localStorage.secret ?? ''}` });
 const qs = new URLSearchParams(location.search);
 const KIT_MODE = qs.get('kit') === '1';
 
+// The ground of each theme as a lit gradient (top, bottom), like blank.computer's warm grey.
 const THEMES = [
-  { id: 'stock', label: 'Stock Grey', ground: '#BFBDBD', ink: '#121212', accent: '#5A78FF', mark: '#1C2FB0' },
-  { id: 'paper', label: 'Warm Paper', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', mark: '#233D9E' },
-  { id: 'slate', label: 'Cool Slate', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', mark: '#1942AD' },
-  { id: 'sage',  label: 'Soft Sage',  ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', mark: '#1A5238' },
+  { id: 'stock', label: 'Grey',  top: '#898586', bottom: '#A39E9F', ground: '#BFBDBD', ink: '#121212', accent: '#2E4BFF', mark: '#1C2FB0', dot: '#B3AEAF' },
+  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', mark: '#233D9E', dot: '#E9E4D8' },
+  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', mark: '#1942AD', dot: '#C6CCD4' },
+  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', mark: '#1A5238', dot: '#C9D1C8' },
+];
+
+const HARN = [
+  { id: 'claude', color: '#D97757' },
+  { id: 'codex', color: '#121212' },
+  { id: 'antigravity', color: '#1C2FB0' },
 ];
 
 // =============================================================================
-// 1. REUSABLE LANDSCAPE ANIMATION KIT (Canvas 2D, 60 fps, pure state -> visual)
+// 1. THE STAGE: canvas 2D, springs, light. Pure state -> picture.
 // =============================================================================
-function createStage(canvas) {
+function createStage(canvas, card) {
   const ctx = canvas.getContext('2d');
-  let W = innerWidth, H = innerHeight, DPR = Math.min(2, devicePixelRatio || 1);
-  let scene = 'blank';
-  let sceneStart = performance.now();
-  let sceneData = {};
-  let palette = THEMES[0];
-
+  let W = 0, H = 0, DPR = 1;
   const resize = () => {
     DPR = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
-    canvas.width = Math.round(W * DPR);
-    canvas.height = Math.round(H * DPR);
-    canvas.style.width = W + 'px';
-    canvas.style.height = H + 'px';
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    shadows.clear();
   };
-  addEventListener('resize', resize);
-  resize();
 
+  // ---------- small maths ----------
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
   const lerp = (a, b, t) => a + (b - a) * t;
-  const easeOut = t => 1 - Math.pow(1 - clamp(t), 3);
-  const easeInOut = t => { t = clamp(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const ease = t => 1 - Math.pow(1 - clamp(t), 3);
+  const hex = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+  const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const rgba = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+  const seeded = seed => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
-  function rrect(x, y, w, h, r) {
+  // ---------- springs: every moving thing is a Body ----------
+  function body(x, y, o = {}) {
+    return { x, y, vx: 0, vy: 0, tx: x, ty: y, s: o.s ?? 1, vs: 0, ts: o.s ?? 1, r: 0, vr: 0, tr: 0,
+             a: o.a ?? 0, ta: o.a ?? 0, k: o.k ?? 120, z: o.z ?? 0.78,
+             to(tx, ty) { this.tx = tx; this.ty = ty; return this; } };
+  }
+  function stepBody(b, dt) {
+    const k = b.k, c = 2 * Math.sqrt(k) * b.z;
+    b.vx += (k * (b.tx - b.x) - c * b.vx) * dt; b.x += b.vx * dt;
+    b.vy += (k * (b.ty - b.y) - c * b.vy) * dt; b.y += b.vy * dt;
+    b.vs += (k * (b.ts - b.s) - c * b.vs) * dt; b.s += b.vs * dt;
+    b.vr += (k * (b.tr - b.r) - c * b.vr) * dt; b.r += b.vr * dt;
+    b.a += (b.ta - b.a) * (1 - Math.exp(-dt * 5.5));
+  }
+  const place = (b, x, y) => { b.x = b.tx = x; b.y = b.ty = y; b.vx = b.vy = 0; };
+
+  // ---------- state ----------
+  let scene = 'blank', sceneAt = performance.now(), data = {};
+  let pal = { top: hex(THEMES[0].top), bottom: hex(THEMES[0].bottom), ink: hex(THEMES[0].ink), mark: hex(THEMES[0].mark) };
+  let palT = { ...pal };
+  let mouse = { x: 0, y: 0, sx: 0, sy: 0 };
+  let focus = { x: innerWidth / 2, y: innerHeight * 0.42, a: 0.6 };
+  const fade = { mem: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
+  addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
+
+  const PATHS = Object.fromEntries(HARN.map(h => [h.id, new Path2D(mark(h.id).querySelector('path').getAttribute('d'))]));
+  const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
+
+  // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
+  const PANE = { agents: 392, blank: 392, memory: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420 };
+  function paneRect() {
+    const w = W <= 860 ? W - 24 : PANE[scene] ?? 392;
+    const h = parseFloat(card?.style.height) || ({ memory: 330, scan: 220, identity: 300 })[scene] || 380;
+    let x, y;
+    if (W <= 860) { x = 12; y = H - h - 12; }
+    else if (scene === 'memory') { x = W - 72 - w; y = H / 2 - h / 2; }
+    else if (scene === 'scan') { x = 64; y = H - 64 - h; }
+    else if (['workbench', 'organize', 'custom'].includes(scene)) { x = 64; y = H / 2 - h / 2; }
+    else if (scene === 'identity' || scene === 'ready') { x = W / 2 - w / 2; y = H - 56 - h; }
+    else { x = W / 2 - w / 2; y = Math.max(300, H * 0.6 - h / 2); }
+    return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h };
+  }
+  function livePane() {
+    if (!KIT_MODE && card && !card.classList.contains('away')) {
+      const r = card.getBoundingClientRect();
+      if (r.width > 0) return r;
+    }
+    return paneRect();
+  }
+  // The free part of the screen: beside the pane, or above it when it sits in the middle.
+  function freeArea() {
+    const p = paneRect();
+    if (W > 860 && p.left > W * 0.5) return { x0: 48, x1: p.left - 48, y0: 84, y1: H - 56 };
+    if (W > 860 && p.right < W * 0.5) return { x0: p.right + 56, x1: W - 56, y0: 84, y1: H - 56 };
+    return { x0: 24, x1: W - 24, y0: 76, y1: p.top - 24 };
+  }
+
+  // ---------- drawing primitives ----------
+  function rr(x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-
-  function frostedCard(x, y, w, h, r, { stroke = 'rgba(0,0,0,0.12)', fill = 'rgba(255,255,255,0.48)', shadow = 0.1 } = {}) {
+  // Soft shadows are drawn once into sprites and reused: cheap at 60 fps, even without a GPU.
+  const shadows = new Map();
+  function shadowSprite(w, h, r, blur) {
+    w = Math.max(8, Math.round(w / 6) * 6); h = Math.max(8, Math.round(h / 6) * 6); r = Math.round(r);
+    const key = `${w}|${h}|${r}|${blur}`;
+    let s = shadows.get(key);
+    if (s) return s;
+    if (shadows.size > 160) shadows.clear();
+    const pad = blur * 2;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil((w + pad * 2) * DPR); c.height = Math.ceil((h + pad * 2) * DPR);
+    const o = c.getContext('2d');
+    o.scale(DPR, DPR);
+    o.shadowColor = 'rgb(30,26,27)'; o.shadowBlur = blur * DPR; o.shadowOffsetX = 10000 * DPR;
+    o.beginPath(); o.roundRect(pad - 10000, pad, w, h, r); o.fill();
+    s = { c, pad, w, h };
+    shadows.set(key, s);
+    return s;
+  }
+  function softShadow(x, y, w, h, r, blur, dy, alpha) {
+    if (alpha <= 0.002) return;
+    const s = shadowSprite(w, h, r, blur);
     ctx.save();
-    ctx.shadowColor = `rgba(0,0,0,${shadow})`;
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    ctx.fillStyle = fill;
-    rrect(x, y, w, h, r);
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
+    ctx.globalAlpha *= alpha;
+    ctx.drawImage(s.c, x - s.pad, y - s.pad + dy, w + s.pad * 2, h + s.pad * 2);
     ctx.restore();
   }
 
-  function drawGrid(alpha = 0.06) {
+  // A raised pane of glass (tiles, ledger): ambient + contact shadow, luminous body, lit rim.
+  function glassRect(x, y, w, h, r, { a = 1, lift = 0, body: fill = 0.6, rim = 1 } = {}) {
+    if (a <= 0.002) return;
     ctx.save();
-    ctx.strokeStyle = `rgba(18,18,18,${alpha})`;
-    ctx.lineWidth = 1;
-    const step = 44;
-    for (let x = (W % step) / 2; x < W; x += step) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
-    }
-    for (let y = (H % step) / 2; y < H; y += step) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    }
+    ctx.globalAlpha *= a;
+    softShadow(x, y, w, h, r, 22 + lift * 16, 10 + lift * 12, 0.16 + lift * 0.1);
+    softShadow(x, y, w, h, r, 3, 1.5, 0.1);
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, `rgba(252,250,249,${fill + 0.1})`);
+    g.addColorStop(1, `rgba(240,236,235,${fill - 0.08})`);
+    rr(x, y, w, h, r); ctx.fillStyle = g; ctx.fill();
+    const e = ctx.createLinearGradient(0, y, 0, y + h);
+    e.addColorStop(0, `rgba(255,255,255,${0.9 * rim})`);
+    e.addColorStop(1, `rgba(255,255,255,${0.22 * rim})`);
+    rr(x + 0.5, y + 0.5, w - 1, h - 1, r - 0.5); ctx.strokeStyle = e; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
   }
-
-  function drawBlankTile(cx, cy, size, alpha = 1) {
+  // A recessed tray: a quiet well the tiles settle into.
+  function trayWell(x, y, w, h, r, a, own = 0) {
+    if (a <= 0.002) return;
     ctx.save();
-    ctx.globalAlpha = alpha;
-    frostedCard(cx - size / 2, cy - size / 2, size, size, size * 0.24, { fill: 'rgba(255,255,255,0.68)' });
-    ctx.strokeStyle = palette.mark;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 5]);
-    rrect(cx - size * 0.28, cy - size * 0.28, size * 0.56, size * 0.56, size * 0.1);
-    ctx.stroke();
+    ctx.globalAlpha *= a;
+    rr(x, y, w, h, r);
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill();
+    ctx.save(); ctx.clip();
+    const s = ctx.createLinearGradient(0, y, 0, y + 18);
+    s.addColorStop(0, 'rgba(30,26,27,0.13)'); s.addColorStop(1, 'rgba(30,26,27,0)');
+    ctx.fillStyle = s; ctx.fillRect(x, y, w, 18);
+    ctx.restore();
+    const e = ctx.createLinearGradient(0, y, 0, y + h);
+    e.addColorStop(0, 'rgba(30,26,27,0.16)'); e.addColorStop(1, 'rgba(255,255,255,0.55)');
+    rr(x + 0.5, y + 0.5, w - 1, h - 1, r); ctx.strokeStyle = e; ctx.lineWidth = 1; ctx.stroke();
+    if (own > 0.01) { rr(x, y, w, h, r); ctx.strokeStyle = rgba(pal.mark, 0.6 * own); ctx.lineWidth = 1.25; ctx.stroke(); }
     ctx.restore();
   }
-
-  // ---- Scene: blank / agents ----
-  function drawAgents(t, dt) {
-    drawGrid(0.045);
-    const cx = W * 0.5, cy = H * 0.5;
-    const harnesses = sceneData.harnesses || [
-      { id: 'claude', label: 'Claude Code', connected: true, color: '#D97757' },
-      { id: 'codex', label: 'Codex', connected: false, color: '#121212' },
-      { id: 'antigravity', label: 'Antigravity', connected: false, color: '#1C2FB0' },
-    ];
-    // Calm ambient ripples radiating from center
-    for (let i = 0; i < 3; i++) {
-      const p = ((t * 0.22 + i / 3) % 1);
-      const rad = lerp(90, Math.min(W, H) * 0.46, p);
-      ctx.save();
-      ctx.strokeStyle = `rgba(28,47,176,${(1 - p) * 0.14})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
+  // A glass disc: domed, lit from the upper left, resting on a soft ambient shadow.
+  function glassDisc(x, y, r, { a = 1, glow = 0, tint = [255, 255, 255] } = {}) {
+    if (a <= 0.002 || r <= 0.5) return;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.3);
+      g.addColorStop(0, rgba(tint, 0.28 * glow)); g.addColorStop(1, rgba(tint, 0));
+      ctx.fillStyle = g; ctx.fillRect(x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
     }
+    softShadow(x - r, y - r, r * 2, r * 2, r, 26, r * 0.42, 0.24);
+    softShadow(x - r, y - r, r * 2, r * 2, r, 4, 2, 0.12);
+    const b = ctx.createRadialGradient(x - r * 0.38, y - r * 0.5, r * 0.05, x, y, r * 1.08);
+    b.addColorStop(0, 'rgba(255,255,255,0.9)');
+    b.addColorStop(0.55, 'rgba(248,245,244,0.66)');
+    b.addColorStop(1, 'rgba(226,221,220,0.6)');
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = b; ctx.fill();
+    const sh = ctx.createRadialGradient(x, y + r * 1.05, r * 0.2, x, y + r * 0.6, r * 1.1);
+    sh.addColorStop(0, 'rgba(30,26,27,0.09)'); sh.addColorStop(1, 'rgba(30,26,27,0)');
+    ctx.fillStyle = sh; ctx.fill();
+    const e = ctx.createLinearGradient(0, y - r, 0, y + r);
+    e.addColorStop(0, 'rgba(255,255,255,0.98)'); e.addColorStop(0.6, 'rgba(255,255,255,0.35)'); e.addColorStop(1, 'rgba(255,255,255,0.12)');
+    ctx.beginPath(); ctx.arc(x, y, r - 0.6, 0, Math.PI * 2); ctx.strokeStyle = e; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r + 0.4, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(30,26,27,0.07)'; ctx.lineWidth = 0.8; ctx.stroke();
+    const sp = ctx.createRadialGradient(x - r * 0.3, y - r * 0.55, 0, x - r * 0.3, y - r * 0.55, r * 0.5);
+    sp.addColorStop(0, 'rgba(255,255,255,0.65)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sp; ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.55, r * 0.5, r * 0.28, -0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // The real vector mark, pressed into the glass: a faint light edge under it, then the ink.
+  function drawMark(id, x, y, size, color, a = 1) {
+    const p = PATHS[id];
+    if (!p || a <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.translate(x - size / 2, y - size / 2);
+    ctx.scale(size / 24, size / 24);
+    ctx.save(); ctx.translate(0, 0.6); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill(p); ctx.restore();
+    ctx.fillStyle = color; ctx.fill(p);
+    ctx.restore();
+  }
+  function text(str, x, y, font, color, align = 'center', alpha = 1) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+    ctx.fillText(str, x, y);
+    ctx.restore();
+  }
+  const INK = a => rgba(pal.ink, a);
+  const MONO = 'ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
+  const fitText = (str, font, max) => {
+    ctx.font = font;
+    if (ctx.measureText(str).width <= max) return str;
+    while (str.length > 2 && ctx.measureText(str + '…').width > max) str = str.slice(0, -1);
+    return str + '…';
+  };
 
-    // Orbiting harness nodes around the periphery of the centered card
-    const rx = Math.min(W * 0.36, 460), ry = Math.min(H * 0.34, 290);
-    const angles = [-Math.PI * 0.78, -Math.PI * 0.22, Math.PI * 0.18];
-    harnesses.forEach((h, i) => {
-      const a = angles[i % angles.length] + Math.sin(t * 0.45 + i * 2) * 0.05;
-      const nx = cx + Math.cos(a) * rx;
-      const ny = cy + Math.sin(a) * ry;
-      const enter = easeOut((dt - i * 0.12) / 0.6);
-      const px = lerp(cx, nx, enter), py = lerp(cy, ny, enter);
+  // ---------- the ground: lit warm grey, a pool of light on whatever matters ----------
+  function drawGround(t) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, rgba(pal.top)); g.addColorStop(0.3, rgba(mixc(pal.top, pal.bottom, 0.36)));
+    g.addColorStop(0.6, rgba(mixc(pal.top, pal.bottom, 0.86))); g.addColorStop(1, rgba(pal.bottom));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const kx = W * (0.5 + Math.sin(t * 0.07) * 0.06);
+    const k = ctx.createRadialGradient(kx, -H * 0.2, 0, kx, -H * 0.2, Math.max(W, H) * 0.95);
+    k.addColorStop(0, 'rgba(255,249,242,0.2)'); k.addColorStop(1, 'rgba(255,249,242,0)');
+    ctx.fillStyle = k; ctx.fillRect(0, 0, W, H);
+    const f = ctx.createRadialGradient(focus.x, focus.y, 0, focus.x, focus.y, Math.min(W, H) * 0.62);
+    f.addColorStop(0, `rgba(255,251,247,${0.2 * focus.a})`); f.addColorStop(1, 'rgba(255,251,247,0)');
+    ctx.fillStyle = f; ctx.fillRect(0, 0, W, H);
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.78);
+    v.addColorStop(0, 'rgba(30,26,27,0)'); v.addColorStop(1, 'rgba(30,26,27,0.14)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  }
 
-      // Connection arc
+  const harnessState = id => (data.harnesses || []).find(h => h.id === id) ||
+    { id, installed: true, connected: KIT_MODE && id === 'claude' };
+  const tokenR = () => Math.min(40, Math.max(28, W * 0.028));
+
+  // =========================================================================
+  // Scene 1: blank -> agents. Glass tokens wake, drift into an arc above the pane,
+  // and the connected ones glow and hang a filament of light into it.
+  // =========================================================================
+  function layoutAgents(sdt) {
+    const p = paneRect();
+    const gap = Math.min(250, W * 0.19);
+    const y = clamp(p.top - 150, 120, H);
+    tokens.forEach((tk, i) => {
+      const b = tk.b, h = harnessState(tk.id);
+      if (scene === 'blank' || sdt < 0.25 + i * 0.16) { b.to(W / 2, H * 0.42); b.ts = 0.55; b.ta = 0; return; }
+      b.to(W / 2 + (i - 1) * gap, y - (i === 1 ? 30 : 0));
+      b.ts = 1; b.ta = h.installed === false ? 0.38 : h.connected ? 1 : 0.62;
+      tk.glow += ((h.connected ? 1 : 0) - tk.glow) * 0.06;
+      tk.ink += ((h.installed === false ? 0.35 : h.connected ? 1 : 0.5) - tk.ink) * 0.08;
+    });
+    focus.tx = W / 2; focus.ty = y + 40; focus.ta = scene === 'blank' ? 0.4 : 1;
+  }
+  function drawFilaments(t) {
+    if (fade.fil < 0.01) return;
+    const p = livePane(), r = tokenR();
+    tokens.forEach((tk, i) => {
+      if (tk.glow < 0.02 || tk.b.a < 0.05) return;
+      const b = tk.b, tint = hex(tk.color === '#121212' ? '#4A4A55' : tk.color);
+      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + mouse.sy * 6 + 4;
+      const x1 = lerp(p.left + p.width / 2, b.x, 0.42), y1 = p.top + 1;
+      const c1y = y0 + (y1 - y0) * 0.55, c2y = y1 - (y1 - y0) * 0.5;
+      const a = tk.glow * b.a * fade.fil;
       ctx.save();
-      ctx.strokeStyle = h.connected ? palette.accent : 'rgba(18,18,18,0.14)';
-      ctx.lineWidth = h.connected ? 2.5 : 1.5;
-      if (!h.connected) ctx.setLineDash([6, 6]);
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
-      ctx.restore();
-
-      if (h.connected) {
-        const u = (t * 0.65 + i * 0.33) % 1;
-        const dx = lerp(px, cx, u), dy = lerp(py, cy, u);
-        ctx.save();
-        ctx.fillStyle = h.color || palette.accent;
-        ctx.beginPath(); ctx.arc(dx, dy, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-
-      // Node pill
-      frostedCard(px - 74, py - 24, 148, 48, 24, {
-        fill: h.connected ? 'rgba(255,255,255,0.78)' : 'rgba(255,255,255,0.42)',
-        stroke: h.connected ? palette.mark : 'rgba(0,0,0,0.1)',
-      });
-      ctx.save();
-      ctx.fillStyle = h.connected ? (h.color || palette.mark) : 'rgba(18,18,18,0.35)';
-      ctx.beginPath(); ctx.arc(px - 48, py, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = palette.ink;
-      ctx.font = '600 13px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(h.label, px - 32, py + 0.5);
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, rgba(tint, 0.55 * a)); g.addColorStop(1, `rgba(255,255,255,${0.75 * a})`);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.bezierCurveTo(x0, c1y, x1, c2y, x1, y1);
+      ctx.strokeStyle = `rgba(255,255,255,${0.12 * a})`; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = g; ctx.lineWidth = 1.2; ctx.stroke();
+      // a bead of light travelling down into the pane
+      const u = (t * 0.38 + i * 0.31) % 1, v = 1 - u;
+      const bx = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
+      const by = v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1;
+      const ba = Math.sin(u * Math.PI) * a;
+      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, 12);
+      bg.addColorStop(0, `rgba(255,255,255,${0.85 * ba})`); bg.addColorStop(0.3, rgba(tint, 0.35 * ba)); bg.addColorStop(1, rgba(tint, 0));
+      ctx.fillStyle = bg; ctx.fillRect(bx - 12, by - 12, 24, 24);
+      // where the light meets the glass
+      const cg = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14);
+      cg.addColorStop(0, `rgba(255,255,255,${0.9 * a})`); cg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = cg; ctx.fillRect(x1 - 14, y1 - 14, 28, 28);
       ctx.restore();
     });
   }
+  function drawTokens(t) {
+    const r = tokenR();
+    // draw back to front by y, so lower discs sit over higher ones
+    [...tokens].sort((a, b) => a.b.y - b.b.y).forEach((tk) => {
+      const b = tk.b;
+      if (b.a < 0.01) return;
+      const i = HARN.findIndex(h => h.id === tk.id);
+      const fx = b.x + mouse.sx * 10, fy = b.y + Math.sin(t * 0.8 + i * 2.1) * 3 + mouse.sy * 6;
+      const rad = r * b.s;
+      const tint = hex(tk.color === '#121212' ? '#6E6A80' : tk.color);
+      glassDisc(fx, fy, rad, { a: b.a, glow: tk.glow * (0.8 + 0.2 * Math.sin(t * 1.6 + i)), tint });
+      drawMark(tk.id, fx, fy, rad * 0.98, tk.color, b.a * tk.ink);
+    });
+  }
 
-  // ---- Scene: memory (walled silos dissolving into one open local JSONL ledger) ----
+  // =========================================================================
+  // Scene 2: one memory. The three discs hang above; threads of light weave down
+  // into one glass-and-paper ledger. Unify: the streams quicken, then settle with a warm pulse.
+  // =========================================================================
+  const ledger = { rows: [], scroll: 0, vs: 0, last: 0, pulseAt: -99, was: false, energy: 0.2, motes: HARN.map((_, i) => Array.from({ length: 7 }, (_, k) => (k / 7 + i * 0.13) % 1)) };
+  {
+    const rnd = seeded(7);
+    for (let i = 0; i < 9; i++) ledger.rows.push({ c: hex(HARN[i % 3].color), w: 0.32 + rnd() * 0.52, born: -99 });
+  }
+  function ledgerRect() {
+    const A = freeArea(), cx = (A.x0 + A.x1) / 2;
+    const w = Math.min(430, (A.x1 - A.x0) * 0.66), h = 176;
+    const y = A.y0 + (A.y1 - A.y0) * 0.64 - h / 2;
+    return { x: cx - w / 2, y, w, h, cx };
+  }
+  function layoutMemory() {
+    const A = freeArea(), L = ledgerRect();
+    const gap = Math.min(200, (A.x1 - A.x0) * 0.26);
+    const y = A.y0 + (A.y1 - A.y0) * 0.2;
+    const going = data.importing ? 1 : 0;
+    tokens.forEach((tk, i) => {
+      const b = tk.b, h = harnessState(tk.id);
+      b.to(L.cx + (i - 1) * gap, y + (i === 1 ? -10 : 0)); b.ts = 1.08;
+      b.ta = h.installed === false ? 0.45 : 1;
+      tk.glow += ((data.unified ? 0.55 : going * 0.9) - tk.glow) * 0.05;
+      tk.ink += (1 - tk.ink) * 0.08;
+    });
+    const target = data.importing ? 1 : data.unified ? 0.5 : 0.22;
+    ledger.energy += (target - ledger.energy) * (target > ledger.energy ? 0.04 : 0.02);
+    if (data.unified && !ledger.was) ledger.pulseAt = performance.now() / 1000;
+    ledger.was = Boolean(data.unified);
+    focus.tx = L.cx; focus.ty = (y + L.y) / 2 + 30; focus.ta = 1;
+  }
+  function threadPoint(i, u, t, x0, y0, x1, y1) {
+    const v = 1 - u, c1y = y0 + 120, c2y = y1 - 130;
+    let x = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
+    const y = v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1;
+    x += Math.sin(u * Math.PI * 2.6 + t * 0.9 + i * 2.1) * 9 * Math.sin(u * Math.PI);
+    return [x, y];
+  }
   function drawMemory(t, dt) {
-    drawGrid(0.055);
-    const areaW = W > 860 ? W * 0.58 : W;
-    const cx = areaW * 0.5, cy = H * 0.52;
-    const unified = Boolean(sceneData.unified);
-    const byH = sceneData.byHarness || {};
-    const silos = [
-      { id: 'claude', label: 'Claude Code', col: '#D97757', count: (byH.claude?.newCount ?? 0) + (byH.claude?.existing ?? 0) },
-      { id: 'codex', label: 'Codex', col: '#222226', count: (byH.codex?.newCount ?? 0) + (byH.codex?.existing ?? 0) },
-      { id: 'antigravity', label: 'Antigravity', col: '#1C2FB0', count: (byH.antigravity?.newCount ?? 0) + (byH.antigravity?.existing ?? 0) },
-    ];
-
-    const topY = cy - Math.min(185, H * 0.22);
-    const botY = cy + Math.min(125, H * 0.16);
-    const span = Math.min(areaW * 0.3, 215);
-
-    silos.forEach((s, i) => {
-      const sx = cx + (i - 1) * span;
-      const enter = easeOut((dt - i * 0.1) / 0.55);
-      const sy = lerp(topY - 30, topY, enter);
-
-      // Flowing curve into unified ledger
+    const L = ledgerRect(), r = tokenR();
+    const counts = data.byHarness || {};
+    const e = ledger.energy;
+    const now = performance.now() / 1000;
+    const M = fade.mem;
+    ctx.save();
+    ctx.globalAlpha = M;
+    // threads + motes
+    tokens.forEach((tk, i) => {
+      const b = tk.b;
+      if (b.a < 0.05) return;
+      const tint = hex(tk.color === '#121212' ? '#3A3846' : tk.color);
+      const x0 = b.x + mouse.sx * 10, y0 = b.y + r * b.s + 8;
+      const x1 = L.cx + (i - 1) * L.w * 0.2, y1 = L.y - 2;
       ctx.save();
-      ctx.strokeStyle = unified ? s.col : 'rgba(18,18,18,0.18)';
-      ctx.globalAlpha = unified ? 0.65 : 0.45;
-      ctx.lineWidth = unified ? 2.5 : 1.5;
-      if (!unified) ctx.setLineDash([6, 6]);
+      ctx.globalAlpha = b.a * M;
       ctx.beginPath();
-      ctx.moveTo(sx, sy + 52);
-      ctx.bezierCurveTo(sx, cy, cx, cy - 20, cx, botY - 68);
-      ctx.stroke();
+      for (let k = 0; k <= 48; k++) { const [x, y] = threadPoint(i, k / 48, t, x0, y0, x1, y1); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.strokeStyle = `rgba(255,255,255,${0.1 + 0.16 * e})`; ctx.lineWidth = 5; ctx.stroke();
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, rgba(tint, 0.25 + 0.45 * e)); g.addColorStop(1, `rgba(255,255,255,${0.35 + 0.4 * e})`);
+      ctx.strokeStyle = g; ctx.lineWidth = 1.1; ctx.stroke();
+      // motes: comets of light; how many and how fast follow the energy
+      const shown = Math.round(2 + e * 5);
+      ledger.motes[i].forEach((u0, k) => {
+        let u = u0 + dt * (0.08 + e * 0.5);
+        if (u >= 1) { u -= 1; if (k < shown && e > 0.3 && scene === 'memory') writeRow(tk.color, now); }
+        ledger.motes[i][k] = u;
+        if (k >= shown) return;
+        const fade = Math.pow(Math.sin(u * Math.PI), 0.6);
+        for (let s = 5; s >= 0; s--) {
+          const [mx, my] = threadPoint(i, Math.max(0, u - s * 0.012 * (0.5 + e)), t, x0, y0, x1, y1);
+          const ra = (1 - s / 6) * fade * (0.45 + 0.55 * e);
+          const rad = s ? 2.2 - s * 0.25 : 9;
+          if (!s) {
+            const mg = ctx.createRadialGradient(mx, my, 0, mx, my, rad);
+            mg.addColorStop(0, `rgba(255,255,255,${0.95 * ra})`); mg.addColorStop(0.35, rgba(tint, 0.4 * ra)); mg.addColorStop(1, rgba(tint, 0));
+            ctx.fillStyle = mg; ctx.fillRect(mx - rad, my - rad, rad * 2, rad * 2);
+          } else {
+            ctx.fillStyle = `rgba(255,255,255,${0.5 * ra})`; ctx.beginPath(); ctx.arc(mx, my, rad, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      });
       ctx.restore();
-
-      // Animated memory packets flowing from silos into local JSONL
-      const nDots = unified ? 5 : 2;
-      for (let k = 0; k < nDots; k++) {
-        const u = ((t * (unified ? 0.55 : 0.25) + i * 0.27 + k / nDots) % 1);
-        const inv = 1 - u;
-        const bx = inv * inv * inv * sx + 3 * inv * inv * u * sx + 3 * inv * u * u * cx + u * u * u * cx;
-        const by = inv * inv * inv * (sy + 52) + 3 * inv * inv * u * cy + 3 * inv * u * u * (cy - 20) + u * u * u * (botY - 68);
-        ctx.save();
-        ctx.fillStyle = s.col;
-        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9;
-        ctx.beginPath(); ctx.arc(bx, by, unified ? 5.5 : 4, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
+      // the count, above its disc
+      const c = counts[tk.id];
+      const n = c ? (c.newCount ?? 0) + (c.existing ?? 0) : 0;
+      if (n) {
+        const ty = b.y - r * b.s - 20;
+        ctx.font = `600 15px "Inter Tight", Inter, sans-serif`; const w1 = ctx.measureText(String(n)).width;
+        ctx.font = `400 12px Inter, sans-serif`; const w2 = ctx.measureText(' sessions').width;
+        const sx = b.x + mouse.sx * 10 - (w1 + w2) / 2;
+        text(String(n), sx, ty, `600 15px "Inter Tight", Inter, sans-serif`, INK(0.9), 'left', b.a);
+        text(' sessions', sx + w1, ty + 0.5, `400 12px Inter, sans-serif`, INK(0.55), 'left', b.a);
       }
-
-      // Silo box
-      frostedCard(sx - 76, sy - 46, 152, 96, 18, {
-        fill: 'rgba(255,255,255,0.6)',
-        stroke: unified ? s.col : 'rgba(0,0,0,0.14)',
-      });
-      ctx.save();
-      ctx.fillStyle = s.col;
-      rrect(sx - 76, sy - 46, 152, 10, 4);
-      ctx.fill();
-      ctx.fillStyle = palette.ink;
-      ctx.font = '600 13.5px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(s.label, sx, sy - 6);
-      ctx.fillStyle = 'rgba(18,18,18,0.58)';
-      ctx.font = '500 12px Inter, system-ui, sans-serif';
-      ctx.fillText(s.count ? `${s.count} sessions` : 'ready', sx, sy + 20);
-      ctx.restore();
     });
 
-    // Unified local JSONL ledger at bottom
-    const lw = Math.min(areaW * 0.72, 430), lh = 138;
-    frostedCard(cx - lw / 2, botY - 68, lw, lh, 22, {
-      fill: unified ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.62)',
-      stroke: unified ? palette.mark : 'rgba(0,0,0,0.14)',
-      shadow: 0.14,
-    });
-    ctx.save();
-    ctx.fillStyle = palette.mark;
-    ctx.font = '700 11.5px "SF Mono", monospace';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText('~/.blank/record/ · PLAIN LOCAL JSONL', cx - lw / 2 + 22, botY - 38);
-
-    // Animated verbatim log lines
-    const lines = [
-      '{"role":"person", "text":"Switch to Claude and finish…"}',
-      '{"role":"agent",  "text":"Picked right up with full history."}',
-      '{"shown":"preview.mp4", "owned_by":"you"}',
-    ];
-    lines.forEach((txt, idx) => {
-      const pulse = 0.55 + 0.45 * Math.sin(t * 2.2 - idx * 0.8);
-      ctx.fillStyle = idx === 0 ? palette.ink : 'rgba(18,18,18,0.62)';
-      ctx.globalAlpha = unified ? 0.95 : 0.45 + pulse * 0.25;
-      ctx.font = '500 12px "SF Mono", monospace';
-      ctx.fillText(txt, cx - lw / 2 + 22, botY - 4 + idx * 24, lw - 44);
-    });
-    ctx.restore();
-  }
-
-  // ---- Scene: scan (real blueprint map of their existing computer folders) ----
-  function drawScan(t, dt) {
-    drawGrid(0.065);
-    const clusters = (sceneData.clusters || []).slice(0, 7);
-    const cx = W > 860 ? W * 0.56 : W * 0.5;
-    const cy = W > 860 ? H * 0.43 : H * 0.34;
-
-    // Central computer root node (~/)
-    frostedCard(cx - 58, cy - 30, 116, 60, 18, { fill: 'rgba(255,255,255,0.82)', stroke: palette.mark });
-    ctx.save();
-    ctx.fillStyle = palette.ink;
-    ctx.font = '700 16px "SF Mono", monospace';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('~/', cx, cy);
-    ctx.restore();
-
-    const list = clusters.length ? clusters : [
-      { rel: '~/Desktop', items: 14, repos: 0 },
-      { rel: '~/Projects', items: 8, repos: 5 },
-      { rel: '~/Documents', items: 22, repos: 0 },
-      { rel: '~/Downloads', items: 41, repos: 0 },
-    ];
-    const rx = Math.min(W * 0.32, 340), ry = Math.min(H * 0.24, 200);
-
-    list.forEach((c, i) => {
-      const ang = -Math.PI * 0.85 + (i / Math.max(1, list.length - 1)) * Math.PI * 1.45;
-      const enter = easeOut((dt - i * 0.08) / 0.55);
-      const bob = Math.sin(t * 1.1 + i * 1.4) * 4;
-      const nx = cx + Math.cos(ang) * rx * enter;
-      const ny = cy + Math.sin(ang) * ry * enter + bob;
-
-      ctx.save();
-      ctx.strokeStyle = c.isWorkbench ? palette.accent : 'rgba(18,18,18,0.18)';
-      ctx.lineWidth = c.isWorkbench ? 2.4 : 1.5;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(nx, ny); ctx.stroke();
-      ctx.restore();
-
-      const cw = 166, ch = 66;
-      frostedCard(nx - cw / 2, ny - ch / 2, cw, ch, 16, {
-        fill: c.isWorkbench ? 'rgba(90,120,255,0.18)' : 'rgba(255,255,255,0.68)',
-        stroke: c.isWorkbench ? palette.mark : 'rgba(0,0,0,0.13)',
-      });
-      ctx.save();
-      ctx.fillStyle = palette.ink;
-      ctx.font = '650 13.5px "SF Mono", monospace';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(c.rel, nx - cw / 2 + 14, ny - 10, cw - 28);
-      ctx.fillStyle = 'rgba(18,18,18,0.62)';
-      ctx.font = '500 12px Inter, system-ui, sans-serif';
-      const detail = `${c.items} items` + (c.repos ? ` · ${c.repos} git` : '');
-      ctx.fillText(detail, nx - cw / 2 + 14, ny + 14, cw - 28);
-      ctx.restore();
-    });
-  }
-
-  // ---- Scene: outputs (live visual comparison of workbench | organize | custom!) ----
-  function drawOutputs(t, dt, mode) {
-    drawGrid(0.055);
-    const leftPad = W > 860 ? 520 : 20;
-    const areaW = Math.max(320, W - leftPad - 36);
-    const cx = leftPad + areaW * 0.5;
-    const cy = H * 0.51;
-    const enter = easeOut(dt / 0.5);
-
-    if (mode === 'custom') {
-      const boxW = Math.min(areaW * 0.72, 420), boxH = 260;
-      frostedCard(cx - boxW / 2, cy - boxH / 2, boxW, boxH, 24, { fill: 'rgba(255,255,255,0.72)', stroke: palette.mark });
-      ctx.save();
-      ctx.fillStyle = palette.mark;
-      ctx.font = '700 12px "SF Mono", monospace';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('YOUR FOLDER RULE', cx - boxW / 2 + 24, cy - boxH / 2 + 34);
-      ctx.fillStyle = palette.ink;
-      ctx.font = '600 18px "SF Mono", monospace';
-      ctx.fillText(sceneData.customDir || '~/projects/<name>/', cx - boxW / 2 + 24, cy - boxH / 2 + 66, boxW - 48);
-      const items = ['game-prototype/', 'client-deck/', 'video-edit/', 'automation/'];
-      items.forEach((it, i) => {
-        const ix = cx - boxW / 2 + 24 + (i % 2) * (boxW * 0.45);
-        const iy = cy + 8 + Math.floor(i / 2) * 58;
-        frostedCard(ix, iy, boxW * 0.41, 44, 12, { fill: 'rgba(255,255,255,0.85)', shadow: 0.05 });
-        ctx.fillStyle = palette.ink;
-        ctx.font = '500 13px "SF Mono", monospace';
-        ctx.fillText(it, ix + 14, iy + 22);
-      });
-      ctx.restore();
-      return;
+    // the warm pulse when everything has landed
+    const pa = now - ledger.pulseAt;
+    if (pa < 2.2) {
+      const p = ease(pa / 2.2);
+      const R = 60 + p * 320;
+      const g = ctx.createRadialGradient(L.cx, L.y + L.h / 2, 0, L.cx, L.y + L.h / 2, R);
+      g.addColorStop(0, `rgba(255,214,172,${0.4 * (1 - p)})`); g.addColorStop(0.7, `rgba(255,230,205,${0.18 * (1 - p)})`); g.addColorStop(1, 'rgba(255,230,205,0)');
+      ctx.fillStyle = g; ctx.fillRect(L.cx - R, L.y + L.h / 2 - R, R * 2, R * 2);
     }
 
-    // Workbench vs Organize — 3 clear visual columns: Existing -> ~/workbench -> ~/archive
-    const colW = Math.min(areaW * 0.29, 210);
-    const gap = Math.min(areaW * 0.045, 28);
-    const x1 = cx - colW - gap;
-    const x2 = cx;
-    const x3 = cx + colW + gap;
-    const boxH = Math.min(H * 0.58, 430);
-    const top = cy - boxH / 2;
+    // the ledger: glass, with a sheet of paper inside where every line is written
+    const warm = data.unified ? 0.5 + 0.5 * Math.max(0, 1 - pa / 3) : 0;
+    glassRect(L.x, L.y, L.w, L.h, 18, { a: 1, body: 0.56, lift: 0.3 });
+    const px = L.x + 9, py = L.y + 9, pw = L.w - 18, ph = L.h - 18;
+    ctx.save();
+    rr(px, py, pw, ph, 11);
+    const pg = ctx.createLinearGradient(0, py, 0, py + ph);
+    pg.addColorStop(0, `rgba(253,251,247,${0.82 + warm * 0.1})`); pg.addColorStop(1, `rgba(247,243,237,${0.74 + warm * 0.1})`);
+    ctx.fillStyle = pg; ctx.fill();
+    if (warm > 0.01) { ctx.strokeStyle = `rgba(232,170,110,${0.45 * warm})`; ctx.lineWidth = 1.2; ctx.stroke(); }
+    ctx.clip();
+    text('~/.blank/record/', px + 16, py + 21, `500 12px ${MONO}`, INK(0.72), 'left');
+    const total = data.total || 0;
+    if (total) text(String(total), px + pw - 16, py + 21, `500 12px ${MONO}`, INK(0.5), 'right');
+    ctx.fillStyle = INK(0.07); ctx.fillRect(px + 16, py + 38, pw - 32, 1);
+    // rows scroll up as new lines are written at the bottom
+    ledger.vs += (90 * (0 - ledger.scroll) - 2 * Math.sqrt(90) * 0.9 * ledger.vs) * dt;
+    ledger.scroll += ledger.vs * dt;
+    const rowH = 17, top = py + 46, bottom = py + ph - 14;
+    ctx.beginPath(); ctx.rect(px, top - 4, pw, bottom - top + 12); ctx.clip();
+    const rows = ledger.rows;
+    for (let k = rows.length - 1, y = bottom + ledger.scroll; k >= 0 && y > top - rowH; k--, y -= rowH) {
+      const row = rows[k];
+      const grow = ease((now - row.born) / 0.5);
+      const fadeTop = clamp((y - top + 6) / 20);
+      ctx.globalAlpha = fadeTop * M;
+      ctx.fillStyle = rgba(row.c, 0.85); rr(px + 16, y - 3, 6, 6, 2); ctx.fill();
+      ctx.fillStyle = INK(0.13); rr(px + 30, y - 2.5, (pw - 62) * row.w * grow, 5, 2.5); ctx.fill();
+      if (row.w > 0.55) { ctx.fillStyle = INK(0.07); rr(px + 30 + (pw - 62) * row.w * grow + 6, y - 2.5, 26 * grow, 5, 2.5); ctx.fill(); }
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+  function writeRow(color, now) {
+    ledger.lastBy ??= {};
+    if (now - ledger.last < 0.1 || now - (ledger.lastBy[color] ?? 0) < 0.36) return;
+    ledger.last = ledger.lastBy[color] = now;
+    ledger.rows.push({ c: hex(color), w: 0.28 + Math.random() * 0.56, born: now });
+    if (ledger.rows.length > 16) ledger.rows.shift();
+    ledger.scroll += 17;
+  }
 
-    // Column 1: Existing folders
-    frostedCard(x1 - colW / 2, top, colW, boxH, 20, {
-      fill: mode === 'organize' ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.62)',
-      stroke: 'rgba(0,0,0,0.12)',
+  // =========================================================================
+  // Scene 3: your computer. A calm constellation of the folders that are really there:
+  // glass orbs sized by what they hold, satellites for their contents, repos lit.
+  // =========================================================================
+  let orbs = [], orbsKey = '';
+  const DEMO_CLUSTERS = [
+    { rel: '~/Projects', items: 18, dirs: 14, files: 4, repos: 6 },
+    { rel: '~/Desktop', items: 32, dirs: 6, files: 26, repos: 0 },
+    { rel: '~/Documents', items: 54, dirs: 12, files: 42, repos: 0 },
+    { rel: '~/Downloads', items: 120, dirs: 9, files: 111, repos: 0 },
+  ];
+  function ensureOrbs() {
+    const list = ((data.clusters && data.clusters.length) ? data.clusters : DEMO_CLUSTERS).slice(0, 8);
+    const key = list.map(c => c.rel + c.items).join('|');
+    if (key === orbsKey) return;
+    orbsKey = key;
+    const A = freeArea(), cx = (A.x0 + A.x1) / 2, cy = (A.y0 + A.y1) / 2;
+    orbs = list.map((c, i) => {
+      const rnd = seeded(31 + i * 17);
+      const sats = [];
+      const nRepo = Math.min(c.repos || 0, 9);
+      const nDir = Math.min(Math.max(0, (c.dirs || 0) - (c.repos || 0)), 12);
+      const nFile = Math.min(c.files || 0, 10);
+      const push = (kind, n) => { for (let k = 0; k < n; k++) sats.push({ kind, R: 12 + rnd() * 30, a0: rnd() * Math.PI * 2, sp: (0.08 + rnd() * 0.1) * (rnd() > 0.5 ? 1 : -1) }); };
+      push('repo', nRepo); push('dir', nDir); push('file', nFile);
+      return { c, b: body(cx, cy, { s: 0.3, k: 70, z: 0.7 }), r: 26 + 12 * Math.log10((c.items || 1) + 1), sats };
     });
-    // Column 2: ~/workbench/ (Hero active desk)
-    frostedCard(x2 - colW / 2, top - 14, colW, boxH + 28, 22, {
-      fill: 'rgba(255,255,255,0.82)',
-      stroke: palette.mark,
-      shadow: 0.14,
+  }
+  function scanGeometry() {
+    const A = freeArea();
+    const cx = (A.x0 + A.x1) / 2, cy = (A.y0 + A.y1) / 2 - 10;
+    return { cx, cy, rx: Math.min((A.x1 - A.x0) * 0.34, 320), ry: Math.min((A.y1 - A.y0) * 0.3, 210) };
+  }
+  function layoutScan(sdt) {
+    ensureOrbs();
+    const G = scanGeometry(), n = orbs.length;
+    orbs.forEach((o, i) => {
+      const ang = -Math.PI / 2 + 0.38 + (i / n) * Math.PI * 2;
+      const on = sdt > 0.3 + i * 0.12;
+      o.ang = ang;
+      o.b.to(on ? G.cx + Math.cos(ang) * G.rx : G.cx, on ? G.cy + Math.sin(ang) * G.ry : G.cy);
+      o.b.ts = on ? 1 : 0.3; o.b.ta = on ? 1 : 0;
     });
-    // Column 3: ~/archive/ (Calm quiet drift)
-    frostedCard(x3 - colW / 2, top + 14, colW, boxH - 28, 20, {
-      fill: 'rgba(255,255,255,0.46)',
-      stroke: 'rgba(0,0,0,0.1)',
+    tokens.forEach(tk => { tk.b.to(tk.b.tx, Math.min(tk.b.ty, 40)); tk.b.ts = 0.5; tk.b.ta = 0; tk.glow *= 0.9; });
+    focus.tx = G.cx; focus.ty = G.cy; focus.ta = 1;
+  }
+  function drawScan(t) {
+    const G = scanGeometry();
+    const hx = G.cx + mouse.sx * 6, hy = G.cy + mouse.sy * 4;
+    ctx.save();
+    ctx.globalAlpha = fade.scan;
+    // hairlines of light from home to each place
+    orbs.forEach((o, i) => {
+      if (o.b.a < 0.02) return;
+      const ox = o.b.x + mouse.sx * 14, oy = o.b.y + Math.sin(t * 0.55 + i * 1.7) * 5 + mouse.sy * 8;
+      o.dx = ox; o.dy = oy;
+      const g = ctx.createLinearGradient(hx, hy, ox, oy);
+      g.addColorStop(0, `rgba(255,255,255,${0.6 * o.b.a})`); g.addColorStop(1, `rgba(255,255,255,${0.12 * o.b.a})`);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ox, oy); ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.stroke();
+    });
+    glassDisc(hx, hy, 24 * (0.6 + 0.4 * fade.scan), { a: 1 });
+    text('~', hx, hy - 1, `500 22px "Inter Tight", Inter, sans-serif`, INK(0.75));
+    ctx.restore();
+    // orbs, back (higher) to front (lower)
+    [...orbs].sort((a, b) => a.b.y - b.b.y).forEach((o) => {
+      if (o.b.a < 0.02) return;
+      const breathe = 1 + Math.sin(t * 0.9 + o.r) * 0.015;
+      const R = o.r * o.b.s * breathe, x = o.dx, y = o.dy;
+      const sat = (front) => o.sats.forEach((s) => {
+        const a = s.a0 + t * s.sp;
+        const fz = Math.sin(a);
+        if ((fz > 0) !== front) return;
+        const sx = x + Math.cos(a) * (R + s.R), sy = y + fz * (R + s.R) * 0.46;
+        const depth = 0.55 + 0.45 * (fz + 1) / 2;
+        ctx.save(); ctx.globalAlpha *= o.b.a * depth;
+        if (s.kind === 'repo') {
+          const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, 9);
+          g.addColorStop(0, rgba(pal.mark, 0.45)); g.addColorStop(1, rgba(pal.mark, 0));
+          ctx.fillStyle = g; ctx.fillRect(sx - 9, sy - 9, 18, 18);
+          ctx.fillStyle = rgba(pal.mark, 0.95); ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, Math.PI * 2); ctx.fill();
+        } else if (s.kind === 'dir') {
+          ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(sx, sy, 2.8, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(30,26,27,0.12)'; ctx.lineWidth = 0.6; ctx.stroke();
+        } else {
+          ctx.fillStyle = INK(0.28); ctx.beginPath(); ctx.arc(sx, sy, 1.8, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      });
+      sat(false);
+      glassDisc(x, y, R, { a: o.b.a, glow: o.c.isWorkbench ? 0.5 : 0, tint: pal.mark });
+      sat(true);
+      const ly = y + R + 26;
+      text(o.c.rel, x, ly, `600 13.5px "Inter Tight", Inter, sans-serif`, INK(0.88), 'center', o.b.a);
+      const detail = `${o.c.items}` + (o.c.repos ? ` · ${o.c.repos} repos` : '');
+      text(detail, x, ly + 17, `400 11.5px ${MONO}`, INK(0.5), 'center', o.b.a);
+    });
+  }
+
+  // =========================================================================
+  // Scene 4: where new work goes. One set of glass tiles that morphs between three ways:
+  //   workbench: calm rows in workbench/, a quiet one now and then drifting to archive/
+  //   organize:  loose tiles lift and snap into rows; repos glow, protected, untouched
+  //   custom:    one tray named by you; nothing moves on its own
+  // =========================================================================
+  const TW = 140, TH = 42, TG = 12;
+  const WORK = ['launch-reel', 'voice-notes', 'splat-game', 'portfolio', 'scripts', 'pitch-deck', 'sketches', 'mixtape'];
+  const out = {
+    tiles: WORK.map(name => ({ name, b: body(0, 0, { k: 150, z: 0.62 }), quiet: 0, hideUntil: 0, moveAt: 0 })),
+    repos: ['my-app', 'client-site'].map(name => ({ name, b: body(0, 0, { k: 120, z: 0.8 }), guard: 0 })),
+    trayA: body(0, 0, { k: 90, z: 0.85 }), sizeA: body(460, 158, { k: 90, z: 0.85 }),
+    trayB: body(0, 0, { k: 90, z: 0.85 }), sizeB: body(172, 158, { k: 90, z: 0.85 }),
+    label: '', labelA: 0, mode: '', wb: [], ar: [], cycle: -1, placed: false, scattered: false,
+  };
+  const SCATTER = [[-330, 190, -9], [-170, 268, 7], [-12, 200, -4], [160, 286, 11], [322, 196, -13], [108, -176, 8], [292, -118, -6], [-300, 318, 5]];
+  function outGeometry() {
+    const A = freeArea();
+    return { cx: (A.x0 + A.x1) / 2, cy: (A.y0 + A.y1) / 2 };
+  }
+  function slotIn(tray, size, i, cols) {
+    const col = i % cols, row = Math.floor(i / cols);
+    return [tray.tx + 20 + col * (TW + TG) + TW / 2, tray.ty + 46 + row * (TH + TG) + TH / 2];
+  }
+  function layoutOutputs(sdt, now) {
+    const mode = scene, G = outGeometry();
+    const { tiles, repos, trayA, sizeA, trayB, sizeB } = out;
+    if (data.repoNames?.length) data.repoNames.filter(n => n.length <= 11).slice(0, 2).forEach((n, i) => { repos[i].name = n; });
+    if (mode !== out.mode) {
+      out.mode = mode; out.scattered = false;
+      tiles.forEach(t => { t.hideUntil = 0; t.moveAt = 0; t.quiet = 0; });
+      out.cycle = -1;
+      if (mode === 'workbench') { out.wb = [0, 1, 2, 3, 4, 5]; out.ar = [6, 7]; }
+    }
+    // trays
+    const wide = 4 * TW + 3 * TG + 40, wbW = 3 * TW + 2 * TG + 40, arW = TW + 40, th = 46 + 2 * TH + TG + 20;
+    if (mode === 'workbench') {
+      const total = wbW + 56 + arW;
+      trayA.to(G.cx - total / 2, G.cy - 50); sizeA.to(wbW, th);
+      trayB.to(G.cx - total / 2 + wbW + 56, G.cy - 50); sizeB.to(arW, th); trayB.ta = 1;
+    } else if (mode === 'organize') {
+      trayA.to(G.cx - wide / 2, G.cy - 40); sizeA.to(wide, th);
+      trayB.to(G.cx + wide / 2 + 40, G.cy - 40); sizeB.to(arW, th); trayB.ta = 0;
+    } else {
+      const th3 = 46 + 3 * TH + 2 * TG + 20;
+      trayA.to(G.cx - wbW / 2, G.cy - th3 / 2 + 20); sizeA.to(wbW, th3);
+      trayB.to(G.cx + wbW / 2 + 40, G.cy - 40); sizeB.to(arW, th); trayB.ta = 0;
+    }
+    trayA.ta = 1;
+    if (!out.placed) {
+      [trayA, trayB, sizeA, sizeB].forEach(b => place(b, b.tx, b.ty));
+      tiles.forEach((t, i) => place(t.b, G.cx, G.cy));
+      out.placed = true;
+    }
+    const label = mode === 'custom' ? (data.customDir || '~/projects').trim() || '~/projects' : 'workbench/';
+    if (label !== out.label) { out.label = label; out.labelA = 0; }
+    out.labelA += (1 - out.labelA) * 0.08;
+
+    // repos: above the main tray, left where they are
+    repos.forEach((r, i) => {
+      r.b.to(trayA.tx + 20 + TW / 2 + i * (TW + TG), trayA.ty - 46); r.b.ta = 1;
+      r.guard += ((mode === 'organize' ? 1 : 0) - r.guard) * 0.06;
     });
 
-    const head = (x, y, title, sub, accent) => {
-      ctx.save();
-      ctx.fillStyle = accent || palette.ink;
-      ctx.font = '700 13px "SF Mono", monospace';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(title, x, y);
-      ctx.fillStyle = 'rgba(18,18,18,0.55)';
-      ctx.font = '500 11.5px Inter, system-ui, sans-serif';
-      ctx.fillText(sub, x, y + 18);
-      ctx.restore();
-    };
-    head(x1, top + 28, 'EXISTING', mode === 'organize' ? 'repos safe · clutter sorted' : 'mapped · untouched');
-    head(x2, top + 16, '~/workbench/', 'one folder per thing', palette.mark);
-    head(x3, top + 40, '~/archive/', 'quiet 14d · never deleted');
-
-    // Existing folder tiles (Column 1)
-    const existItems = [
-      { label: 'my-app (.git)', repo: true },
-      { label: 'client-site (.git)', repo: true },
-      { label: 'loose-demo/', repo: false },
-      { label: 'random-notes/', repo: false },
-    ];
-    existItems.forEach((it, i) => {
-      const baseY = top + 76 + i * 64;
-      let tx = x1, ty = baseY, alpha = 1;
-      if (mode === 'organize' && !it.repo) {
-        // Animate loose generated folders gliding cleanly into ~/workbench/!
-        const cyc = easeInOut(((t * 0.28 + i * 0.18) % 1));
-        tx = lerp(x1, x2, cyc);
-        ty = lerp(baseY, top + 220 + (i - 2) * 58, cyc) - Math.sin(cyc * Math.PI) * 26;
+    if (mode === 'workbench') {
+      const P = 3.6, c = Math.floor((sdt - 1.4) / P);
+      if (c > out.cycle && c >= 0) {
+        out.cycle = c;
+        const s = c % 6, q = out.wb[s], leaving = out.ar[1];
+        out.ar = [q, out.ar[0]];
+        out.wb[s] = leaving;
+        tiles[q].moveAt = now + 0.9;
+        tiles[leaving].hideUntil = now + 1.6;
       }
-      ctx.save();
-      ctx.globalAlpha = alpha * enter;
-      frostedCard(tx - colW * 0.41, ty, colW * 0.82, 46, 12, {
-        fill: it.repo ? 'rgba(255,255,255,0.86)' : 'rgba(90,120,255,0.14)',
-        stroke: it.repo ? 'rgba(35,133,81,0.45)' : 'rgba(28,47,176,0.32)',
-        shadow: 0.06,
+      tiles.forEach((t, j) => {
+        const s = out.wb.indexOf(j), inWb = s >= 0;
+        if (t.hideUntil && now < t.hideUntil) { t.b.ta = 0; t.b.ts = 0.94; return; }
+        if (t.hideUntil) { const [x, y] = slotIn(trayA, sizeA, s, 3); place(t.b, x, y + 8); t.b.y = y + 8; t.hideUntil = 0; t.quiet = 0; }
+        if (inWb) {
+          const [x, y] = slotIn(trayA, sizeA, s, 3);
+          t.b.to(x, y); t.b.ta = 1; t.b.ts = 1; t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.05;
+        } else {
+          const k = out.ar.indexOf(j);
+          t.quiet += (1 - t.quiet) * 0.05;
+          if (t.moveAt && now < t.moveAt) return;
+          t.moveAt = 0;
+          const [x, y] = slotIn(trayB, sizeB, k, 1);
+          t.b.to(x, y); t.b.ta = 0.72; t.b.ts = 1; t.b.tr = 0;
+        }
       });
-      ctx.fillStyle = palette.ink;
-      ctx.font = '500 12px "SF Mono", monospace';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(it.label, tx, ty + 23, colW * 0.74);
-      ctx.restore();
-    });
-
-    // Active workbench tiles (Column 2) + gentle drift into ~/archive/ (Column 3)
-    const activeItems = ['splat-scouts/', 'launch-reel/', 'voice-tool/'];
-    activeItems.forEach((name, i) => {
-      const y = top + 66 + i * 58;
-      frostedCard(x2 - colW * 0.42, y, colW * 0.84, 46, 12, {
-        fill: 'rgba(255,255,255,0.92)',
-        stroke: 'rgba(28,47,176,0.28)',
-        shadow: 0.06,
+    } else if (mode === 'organize') {
+      if (sdt < 0.32) tiles.forEach(t => { t.b.ta = 0; });
+      else if (!out.scattered) {
+        out.scattered = true;
+        tiles.forEach((t, i) => { const [dx, dy, rot] = SCATTER[i]; place(t.b, G.cx + dx, G.cy + dy); t.b.r = t.b.tr = rot * Math.PI / 180; t.b.ta = 1; t.b.s = t.b.ts = 1; t.quiet = 0.6; });
+      } else {
+        tiles.forEach((t, i) => {
+          if (sdt < 1.0 + i * 0.27) return;
+          const [x, y] = slotIn(trayA, sizeA, i, 4);
+          t.b.to(x, y); t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.08;
+          t.b.ts = Math.hypot(t.b.x - x, t.b.y - y) > 10 ? 1.07 : 1;
+        });
+      }
+    } else {
+      const P = 2.8, c = Math.floor((sdt - 1.6) / P);
+      if (c > out.cycle && c >= 0) { out.cycle = c; tiles[(c * 3) % 8].hideUntil = now + 0.35; }
+      tiles.forEach((t, i) => {
+        const [x, y] = slotIn(trayA, sizeA, i, 3);
+        if (t.hideUntil && now < t.hideUntil) { t.b.ta = 0; t.b.ts = 0.96; return; }
+        if (t.hideUntil) { place(t.b, x, y - 70); t.b.s = 1.08; t.hideUntil = 0; }
+        t.b.to(x, y); t.b.ta = 1; t.b.ts = 1; t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.06;
       });
-      ctx.save();
-      ctx.fillStyle = palette.mark;
-      ctx.beginPath(); ctx.arc(x2 - colW * 0.32, y + 23, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = palette.ink;
-      ctx.font = '600 12.5px "SF Mono", monospace';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(name, x2 - colW * 0.24, y + 23, colW * 0.6);
-      ctx.restore();
-    });
-
-    // Quiet folder drifting smoothly from ~/workbench/ -> ~/archive/
-    const driftU = easeInOut((t * 0.24) % 1);
-    const dx = lerp(x2, x3, driftU);
-    const dy = lerp(top + boxH - 86, top + 100, driftU) - Math.sin(driftU * Math.PI) * 20;
+    }
+    tokens.forEach(tk => { tk.b.ta = 0; tk.b.ts = 0.5; tk.glow *= 0.9; });
+    focus.tx = G.cx; focus.ty = G.cy + 20; focus.ta = 1;
+  }
+  function drawTile(t, x, y, { repo = false, guard = 0, time = 0 } = {}) {
+    const b = t.b;
+    if (b.a < 0.01) return;
+    const w = TW * b.s, h = TH * b.s;
+    const lift = clamp((b.s - 1) / 0.07) * 0.9 + clamp(Math.hypot(b.vx, b.vy) / 900) * 0.4;
     ctx.save();
-    ctx.strokeStyle = 'rgba(18,18,18,0.2)';
-    ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(x2 + colW / 2, cy); ctx.lineTo(x3 - colW / 2, cy); ctx.stroke();
-    ctx.restore();
-
-    frostedCard(dx - colW * 0.4, dy, colW * 0.8, 44, 12, {
-      fill: 'rgba(255,255,255,0.72)',
-      stroke: 'rgba(0,0,0,0.16)',
-      shadow: 0.05,
-    });
-    ctx.save();
-    ctx.fillStyle = 'rgba(18,18,18,0.62)';
-    ctx.font = '500 12px "SF Mono", monospace';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('oct-prototype/', dx, dy + 22);
-    ctx.restore();
-
-    // Archived settled items
-    ['old-drafts/', 'aug-sketch/'].forEach((name, i) => {
-      const y = top + 168 + i * 58;
-      frostedCard(x3 - colW * 0.4, y, colW * 0.8, 44, 12, { fill: 'rgba(255,255,255,0.52)', shadow: 0.03 });
-      ctx.save();
-      ctx.fillStyle = 'rgba(18,18,18,0.48)';
-      ctx.font = '500 12px "SF Mono", monospace';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(name, x3, y + 22);
+    ctx.translate(x, y); ctx.rotate(b.r);
+    if (guard > 0.01) {
+      const p = 0.75 + 0.25 * Math.sin(time * 2);
+      ctx.save(); ctx.globalAlpha = b.a * guard;
+      const g = ctx.createRadialGradient(0, 0, 10, 0, 0, w * 0.75);
+      g.addColorStop(0, rgba(pal.mark, 0.22 * p)); g.addColorStop(1, rgba(pal.mark, 0));
+      ctx.fillStyle = g; ctx.fillRect(-w, -w, w * 2, w * 2);
+      rr(-w / 2 - 4.5, -h / 2 - 4.5, w + 9, h + 9, 14); ctx.strokeStyle = rgba(pal.mark, 0.55 * p); ctx.lineWidth = 1.25; ctx.stroke();
       ctx.restore();
-    });
+    }
+    glassRect(-w / 2, -h / 2, w, h, 10, { a: b.a * (1 - t.quiet * 0.25), lift, body: 0.6 - t.quiet * 0.12 });
+    ctx.globalAlpha = b.a;
+    const label = fitText(t.name, `500 11.5px ${MONO}`, w - (repo ? 62 : 36));
+    text(label, -w / 2 + 14, 0.5, `500 11.5px ${MONO}`, INK(0.8 - t.quiet * 0.35), 'left');
+    if (repo) text('.git', w / 2 - 12, 0.5, `500 10.5px ${MONO}`, guard > 0.3 ? rgba(pal.mark, 0.9) : INK(0.42), 'right');
+    ctx.restore();
+  }
+  function drawOutputs(t) {
+    const { tiles, repos, trayA, sizeA, trayB, sizeB } = out;
+    const px = mouse.sx * 8, py = mouse.sy * 5;
+    const hero = out.mode === 'custom';
+    out.own = (out.own || 0) + ((hero ? 1 : 0) - (out.own || 0)) * 0.08;
+    trayWell(trayA.x + px, trayA.y + py, sizeA.x, sizeA.y, 18, trayA.a, out.own);
+    text(out.label, trayA.x + px + 20, trayA.y + py + 24, `${hero ? 600 : 500} ${hero ? 13.5 : 12}px ${MONO}`, hero ? rgba(pal.mark, 0.95) : INK(0.6), 'left', trayA.a * out.labelA);
+    trayWell(trayB.x + px, trayB.y + py, sizeB.x, sizeB.y, 18, trayB.a);
+    text('archive/', trayB.x + px + 20, trayB.y + py + 24, `500 12px ${MONO}`, INK(0.5), 'left', trayB.a);
+    repos.forEach(r => drawTile({ ...r, quiet: 0 }, r.b.x + px, r.b.y + py, { repo: true, guard: r.guard, time: t }));
+    // moving tiles last, so whatever is lifted floats over whatever rests
+    [...tiles].sort((a, b) => (a.b.s + Math.hypot(a.b.vx, a.b.vy) / 4000) - (b.b.s + Math.hypot(b.b.vx, b.b.vy) / 4000))
+      .forEach(tl => drawTile(tl, tl.b.x + px, tl.b.y + py));
   }
 
-  // ---- Scene: identity / ready ----
+  // =========================================================================
+  // Scene 5: make it yours. One breathing blank tile; the ground re-lights to each theme.
+  // =========================================================================
+  const tile = body(0, 0, { s: 0.8, k: 80, z: 0.7 });
+  let tilePlaced = false;
+  function layoutIdentity(sdt) {
+    const A = freeArea();
+    const x = W / 2, y = Math.max(150, (A.y0 + A.y1) / 2 - 10);
+    if (!tilePlaced) { place(tile, x, y + 30); tilePlaced = true; }
+    tile.to(x, y); tile.ts = 1; tile.ta = 1;
+    tokens.forEach(tk => { tk.b.ta = 0; tk.b.ts = 0.5; tk.glow *= 0.9; });
+    focus.tx = x; focus.ty = y; focus.ta = 1.2;
+  }
   function drawIdentity(t) {
-    drawGrid(0.045);
-    const cx = W * 0.5, cy = H * 0.36;
-    const breath = 1 + Math.sin(t * 1.4) * 0.03;
-    drawBlankTile(cx, cy, 118 * breath, 1);
-    ctx.save();
-    ctx.fillStyle = palette.ink;
-    ctx.font = '500 28px "Inter Tight", Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(sceneData.name || 'blank', cx, cy + 92);
+    const breathe = 1 + Math.sin(t * 1.15) * 0.018;
+    const S = 136 * tile.s * breathe, x = tile.x + mouse.sx * 10, y = tile.y + mouse.sy * 6;
+    ctx.save(); ctx.globalAlpha = tile.a;
+    glassRect(x - S / 2, y - S / 2, S, S, S * 0.26, { a: 1, lift: 0.6 + 0.2 * Math.sin(t * 1.15), body: 0.62 });
+    const i = S * 0.4;
+    rr(x - i / 2, y - i / 2, i, i, i * 0.24); ctx.strokeStyle = INK(0.85); ctx.lineWidth = 1.5; ctx.stroke();
     ctx.restore();
+    text(data.name || 'blank', x, tile.y + 68 * breathe + 46, `500 30px "Inter Tight", Inter, sans-serif`, INK(0.9), 'center', tile.a);
   }
 
+  // ---------- the loop ----------
+  let last = performance.now();
   function frame(now) {
-    const t = now / 1000;
-    const dt = (now - sceneStart) / 1000;
-    ctx.save();
-    ctx.scale(DPR, DPR);
-    ctx.clearRect(0, 0, W, H);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const t = now / 1000, sdt = (now - sceneAt) / 1000;
+    // palette cross-fade
+    const k = 1 - Math.exp(-dt * 4);
+    for (const key of Object.keys(pal)) pal[key] = mixc(pal[key], palT[key], k);
+    mouse.sx += (mouse.x - mouse.sx) * 0.04; mouse.sy += (mouse.y - mouse.sy) * 0.04;
 
-    if (scene === 'agents' || scene === 'blank') drawAgents(t, dt);
-    else if (scene === 'memory') drawMemory(t, dt);
-    else if (scene === 'scan') drawScan(t, dt);
-    else if (scene === 'workbench' || scene === 'organize' || scene === 'custom') drawOutputs(t, dt, scene);
-    else if (scene === 'identity' || scene === 'ready') drawIdentity(t, dt);
+    if (scene === 'blank' || scene === 'agents') layoutAgents(sdt);
+    else if (scene === 'memory') layoutMemory();
+    else if (scene === 'scan') layoutScan(sdt);
+    else if (['workbench', 'organize', 'custom'].includes(scene)) layoutOutputs(sdt, t);
+    else layoutIdentity(sdt);
+    if (!(scene === 'identity' || scene === 'ready')) { tile.ta = 0; tile.ts = 0.85; }
+    if (scene !== 'scan') orbs.forEach(o => { o.b.ta = 0; o.b.ts = 0.4; o.b.to(o.b.tx, o.b.ty); });
+    const outputs = ['workbench', 'organize', 'custom'].includes(scene);
+    if (!outputs) { out.mode = ''; [...out.tiles, ...out.repos].forEach(x => { x.b.ta = 0; }); out.trayA.ta = 0; out.trayB.ta = 0; }
 
-    ctx.restore();
+    const fk = 1 - Math.exp(-dt * 4);
+    fade.mem += ((scene === 'memory' ? 1 : 0) - fade.mem) * fk;
+    fade.scan += ((scene === 'scan' ? 1 : 0) - fade.scan) * fk;
+    fade.fil += ((scene === 'agents' ? 1 : 0) - fade.fil) * fk;
+    focus.x += ((focus.tx ?? focus.x) - focus.x) * (1 - Math.exp(-dt * 2.5));
+    focus.y += ((focus.ty ?? focus.y) - focus.y) * (1 - Math.exp(-dt * 2.5));
+    focus.a += ((focus.ta ?? 1) - focus.a) * (1 - Math.exp(-dt * 2));
+
+    const steps = Math.ceil(dt / (1 / 120));
+    for (let s = 0; s < steps; s++) {
+      const h = dt / steps;
+      tokens.forEach(tk => stepBody(tk.b, h));
+      orbs.forEach(o => stepBody(o.b, h));
+      [...out.tiles, ...out.repos].forEach(x => stepBody(x.b, h));
+      [out.trayA, out.trayB, out.sizeA, out.sizeB, tile].forEach(b => stepBody(b, h));
+    }
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawGround(t);
+    if (fade.scan > 0.01 || orbs.some(o => o.b.a > 0.02)) drawScan(t);
+    if (out.trayA.a > 0.01 || out.tiles.some(x => x.b.a > 0.01)) drawOutputs(t);
+    if (fade.mem > 0.01) drawMemory(t, dt);
+    drawFilaments(t);
+    drawTokens(t);
+    if (tile.a > 0.01) drawIdentity(t);
     requestAnimationFrame(frame);
   }
+  addEventListener('resize', resize);
+  resize();
   requestAnimationFrame(frame);
 
   return {
-    setScene(name, data = {}) {
-      scene = name;
-      sceneStart = performance.now();
-      sceneData = { ...sceneData, ...data };
+    setScene(name, patch = {}) {
+      if (name !== scene) { scene = name; sceneAt = performance.now(); }
+      data = { ...data, ...patch };
     },
-    updateData(patch) {
-      sceneData = { ...sceneData, ...patch };
+    updateData(patch) { data = { ...data, ...patch }; },
+    setTheme(th) {
+      if (!th) return;
+      palT = { top: hex(th.top), bottom: hex(th.bottom), ink: hex(th.ink), mark: hex(th.mark) };
+      const root = document.documentElement.style;
+      root.setProperty('--ob-ink', th.ink);
+      root.setProperty('--ob-hover', th.accent);
+      root.setProperty('--accent-mark', th.mark);
     },
-    setTheme(themeObj) {
-      if (!themeObj) return;
-      palette = themeObj;
-      document.documentElement.style.setProperty('--ground', themeObj.ground);
-      document.documentElement.style.setProperty('--ink', themeObj.ink);
-      document.documentElement.style.setProperty('--accent', themeObj.accent);
-      document.documentElement.style.setProperty('--accent-mark', themeObj.mark);
-    },
+    get scene() { return scene; },
   };
 }
 
-const stage = createStage(document.getElementById('stage'));
+const card = document.getElementById('ob-card');
+const stage = createStage(document.getElementById('stage'), card);
 window.blankStage = stage;
 
-// Pure animation kit mode (for agents driving visual walkthroughs directly)
 if (KIT_MODE) {
   document.getElementById('ob-top').style.display = 'none';
-  document.getElementById('bubble-layer').style.display = 'none';
-  stage.setScene(qs.get('scene') || 'workbench', {});
+  card.style.display = 'none';
+  const name = qs.get('scene') || 'workbench';
+  stage.setScene(name === 'blank' ? 'agents' : name, {
+    byHarness: { claude: { newCount: 61, existing: 501 }, codex: { newCount: 11, existing: 37 }, antigravity: { newCount: 14, existing: 33 } },
+    total: 657,
+  });
 } else {
   runOnboarding();
 }
 
 // =============================================================================
-// 2. INTERACTIVE FLOATING-BUBBLE ONBOARDING FLOW
+// 2. THE FLOW: one frosted pane, one question at a time.
 // =============================================================================
 async function runOnboarding() {
-  const card = document.getElementById('ob-card');
+  const inner = document.getElementById('ob-inner');
   const stepsEl = document.getElementById('ob-steps');
   const skipBtn = document.getElementById('ob-skip');
-
   const STEPS = ['agents', 'memory', 'scan', 'outputs', 'identity'];
+  const PLACE = { agents: 'at-agents', memory: 'at-right', scan: 'at-low-left', outputs: 'at-left', identity: 'at-bottom' };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
   const state = {
     step: 0,
     harnesses: [],
     selectedAgents: new Set(),
-    signingIn: null,
     memory: { totalNew: 0, totalExisting: 0, byHarness: {} },
     memoryUnified: false,
     importing: false,
@@ -563,13 +862,11 @@ async function runOnboarding() {
   };
 
   async function fetchState() {
-    const res = await fetch('/onboarding/state', { headers: auth() });
-    if (!res.ok) return;
+    const res = await fetch('/onboarding/state', { headers: auth() }).catch(() => null);
+    if (!res?.ok) return;
     const d = await res.json();
     state.harnesses = d.harnesses || [];
-    for (const h of state.harnesses) {
-      if (h.signedIn) state.selectedAgents.add(h.id);
-    }
+    for (const h of state.harnesses) if (h.signedIn) state.selectedAgents.add(h.id);
     state.memory = d.memory || state.memory;
     state.scan = d.scan || state.scan;
     if (d.identity?.name && d.identity.name !== 'blank') state.name = d.identity.name;
@@ -579,340 +876,277 @@ async function runOnboarding() {
     const list = await fetch('/harnesses', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null);
     if (!list) return;
     state.harnesses = list;
-    for (const h of list) {
-      if (h.signedIn) state.selectedAgents.add(h.id);
-    }
+    for (const h of list) if (h.signedIn) state.selectedAgents.add(h.id);
     if (STEPS[state.step] === 'agents') render();
   }
+
+  // the pane's height follows its content, so it can glide instead of jump
+  const fit = () => { card.style.height = inner.offsetHeight + 2 + 'px'; };
+  new ResizeObserver(fit).observe(inner);
 
   function renderSteps() {
     stepsEl.replaceChildren(...STEPS.map((name, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'ob-dot' + (i === state.step ? ' active' : i < state.step ? ' done' : '');
-      b.title = name;
-      b.onclick = () => { state.step = i; render(); };
+      b.setAttribute('aria-label', `Step ${i + 1}`);
+      b.onclick = () => go(i);
       return b;
     }));
   }
 
-  function setCardPos(posClass) {
-    card.className = `ob-card ${posClass}`;
+  function harnessData() {
+    const list = state.harnesses.length ? state.harnesses : HARN.map(h => ({ id: h.id, installed: true, signedIn: false }));
+    return list.map(h => ({ id: h.id, installed: h.installed !== false, connected: Boolean(h.signedIn && state.selectedAgents.has(h.id)) }));
   }
 
-  function stageHarnessData() {
-    const cols = { claude: '#D97757', codex: '#121212', antigravity: '#1C2FB0' };
-    return (state.harnesses.length ? state.harnesses : [
-      { id: 'claude', installed: true, signedIn: false },
-      { id: 'codex', installed: true, signedIn: false },
-      { id: 'antigravity', installed: true, signedIn: false },
-    ]).map(h => ({
-      id: h.id,
-      label: harnessName(h.id),
-      connected: Boolean(h.signedIn && state.selectedAgents.has(h.id)),
-      color: cols[h.id] || '#1C2FB0',
-    }));
+  function sceneFor(cur) {
+    if (cur === 'agents') return ['agents', { harnesses: harnessData() }];
+    if (cur === 'memory') {
+      const total = state.memory.totalExisting || 0;
+      return ['memory', { byHarness: state.memory.byHarness, unified: state.memoryUnified, importing: state.importing, total }];
+    }
+    if (cur === 'scan') return ['scan', { clusters: state.scan.clusters }];
+    if (cur === 'outputs') {
+      const repoNames = state.scan.clusters.flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name)).filter(n => n.length <= 14);
+      return [state.outputMode, { customDir: state.customDir, repoNames }];
+    }
+    return ['identity', { name: state.name.trim() || 'blank' }];
   }
 
+  let shown = -1, seq = 0;
+  function go(i) { state.step = i; render(); }
   function render() {
     renderSteps();
     const cur = STEPS[state.step];
+    stage.setScene(...sceneFor(cur));
+    if (cur === 'identity') stage.setTheme(THEMES.find(x => x.id === state.theme) || THEMES[0]);
+    const my = ++seq;
+    const build = () => {
+      if (my !== seq) return;
+      card.className = `ob-card ${PLACE[cur]}`;
+      inner.innerHTML = '';
+      VIEWS[cur]();
+      fit();
+      requestAnimationFrame(() => inner.classList.remove('out'));
+    };
+    if (shown !== state.step && shown !== -1) {
+      inner.classList.add('out');
+      setTimeout(build, 260);
+    } else build();
+    shown = state.step;
+  }
 
-    if (cur === 'agents') {
-      setCardPos('pos-center');
-      stage.setScene('agents', { harnesses: stageHarnessData() });
-
-      const signedCount = state.harnesses.filter(h => h.signedIn).length;
-      card.innerHTML = `
-        <div class="ob-kicker"><span class="pip"></span> Welcome to blank</div>
+  const VIEWS = {
+    agents() {
+      const signed = state.harnesses.filter(h => h.signedIn).length;
+      inner.innerHTML = `
         <h1>Connect your agents</h1>
-        <p class="lead">${signedCount
-          ? 'Your existing logins on this computer are ready — no keys or passwords to copy. Pick the agents you want connected.'
-          : 'blank works through the coding agents installed on this computer using your own subscriptions. Sign in to at least one to begin.'}</p>
-        <div class="agent-list" id="agent-list"></div>
+        <p class="lead">${signed ? 'Your own sign-ins, already on this computer.' : 'blank works through your own subscriptions. Sign in to one to begin.'}</p>
+        <div class="rows" id="agent-list"></div>
         <div id="signin-slot"></div>
-        <div class="ob-actions">
-          <span class="ob-note" style="margin:0;">blank never sees a password or token.</span>
-          <button class="ob-btn primary" id="next-btn" ${signedCount ? '' : 'disabled'}>Begin →</button>
-        </div>
-      `;
-
-      const listEl = card.querySelector('#agent-list');
-      const slotEl = card.querySelector('#signin-slot');
-
+        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${signed ? '' : 'disabled'}>Begin</button></div>`;
+      const listEl = inner.querySelector('#agent-list');
+      const slotEl = inner.querySelector('#signin-slot');
       for (const h of state.harnesses) {
         const row = document.createElement('button');
         row.type = 'button';
-        const isConn = h.signedIn && state.selectedAgents.has(h.id);
-        row.className = 'agent-row' + (isConn ? ' connected' : '');
-        const sub = !h.installed ? 'Not installed yet'
-          : h.signedIn ? `${h.plan ? h.plan + ' · ' : ''}Already signed in on this computer`
-          : 'Click to sign in';
-        const pill = !h.installed ? 'Install' : isConn ? 'Connected ✓' : h.signedIn ? 'Connect' : 'Sign in';
-        row.append(mark(h.id));
-        const info = document.createElement('div');
-        info.className = 'info';
-        info.innerHTML = `<div class="name">${harnessName(h.id)}</div><div class="sub">${sub}</div>`;
-        const tag = document.createElement('span');
-        tag.className = 'pill';
-        tag.textContent = pill;
-        row.append(info, tag);
-
-        row.onclick = async () => {
-          if (!h.installed) {
-            slotEl.innerHTML = `<div class="signin-box">Install <b>${harnessName(h.id)}</b> first, or connect another agent you already have.</div>`;
-            return;
-          }
-          if (h.signedIn) {
-            if (state.selectedAgents.has(h.id) && state.selectedAgents.size > 1) state.selectedAgents.delete(h.id);
-            else state.selectedAgents.add(h.id);
-            render();
-            return;
-          }
-          // Kick off blank's built-in sign-in flow right here
-          slotEl.innerHTML = `<div class="signin-box">Starting ${harnessName(h.id)} sign-in…</div>`;
-          const r = await fetch('/signin', {
-            method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-            body: JSON.stringify({ harness: h.id }),
-          }).then(x => x.json()).catch(() => ({ error: 'Could not reach server.' }));
-          if (r.error) {
-            slotEl.innerHTML = `<div class="signin-box">${r.error}</div>`;
-            return;
-          }
-          await pollHarnesses();
-          const updated = state.harnesses.find(x => x.id === h.id);
-          if (updated?.signin?.url) {
-            slotEl.innerHTML = `<div class="signin-box">
-              Open <a href="${updated.signin.url}" target="_blank" rel="noopener">sign-in page</a>${updated.signin.code ? ` and enter <code>${updated.signin.code}</code>` : ''}.
-              ${updated.signin.paste ? `<input class="ob-input" id="paste-code" placeholder="Paste the code here and press Enter">` : ''}
-            </div>`;
-            const inp = slotEl.querySelector('#paste-code');
-            if (inp) inp.onkeydown = async e => {
-              if (e.key !== 'Enter' || !inp.value.trim()) return;
-              await fetch('/signin', {
-                method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-                body: JSON.stringify({ harness: h.id, code: inp.value.trim() }),
-              });
-              setTimeout(pollHarnesses, 900);
-            };
-            const poll = setInterval(async () => {
-              await pollHarnesses();
-              if (state.harnesses.find(x => x.id === h.id)?.signedIn) clearInterval(poll);
-            }, 2500);
-          }
-        };
+        row.dataset.id = h.id;
+        const on = h.signedIn && state.selectedAgents.has(h.id);
+        row.className = 'agent-row' + (on ? ' connected' : '');
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = harnessName(h.id);
+        const st = document.createElement('span');
+        st.className = 'state';
+        st.textContent = !h.installed ? 'Not installed' : on ? (h.plan || 'Connected') : h.signedIn ? 'Connect' : 'Sign in';
+        row.append(mark(h.id), name, st);
+        row.onclick = () => connect(h, slotEl);
         listEl.append(row);
       }
+      inner.querySelector('#next-btn').onclick = () => go(1);
+    },
 
-      card.querySelector('#next-btn').onclick = () => { state.step = 1; render(); };
-      return;
-    }
-
-    if (cur === 'memory') {
-      setCardPos('pos-right');
-      stage.setScene('memory', { byHarness: state.memory.byHarness, unified: state.memoryUnified });
-
-      const foundNew = state.memory.totalNew || 0;
-      const existing = state.memory.totalExisting || 0;
-      const summaryLine = state.memoryUnified
-        ? 'Your conversation history is now unified in ~/.blank/record/ — plain local JSONL owned by you.'
-        : foundNew > 0
-          ? `Found <b>${foundNew}</b> past sessions across your agents${existing ? ` (${existing} already unified)` : ''}. Bring them into one private local memory so any agent can search them — without touching the originals.`
-          : existing > 0
-            ? `<b>${existing}</b> past sessions are already unified in your local memory. Everything new stays here too.`
-            : 'Every conversation you have in blank is saved as plain local JSONL in ~/.blank/ — switch labs anytime without losing context.';
-
-      card.innerHTML = `
-        <div class="ob-kicker"><span class="pip"></span> Step 1 · Own your memory</div>
-        <h1>One memory across every lab</h1>
-        <p class="lead">${summaryLine}</p>
-        ${foundNew > 0 && !state.memoryUnified ? `
-          <div class="choice-list">
-            <button type="button" class="choice-card selected" id="unify-now">
-              <div class="c-head"><span class="c-title">Unify ${foundNew} past sessions now</span><span class="c-tag">Non-destructive</span></div>
-              <div class="c-desc">Copies verbatim prompts and replies into ~/.blank/record/. Original agent stores stay untouched.</div>
-            </button>
-          </div>
-        ` : ''}
-        ${state.importing ? '<div class="ob-status">Unifying sessions into ~/.blank/record/…</div>' : ''}
-        <label class="ob-check">
-          <input type="checkbox" id="other-tools" ${state.otherTools ? 'checked' : ''}>
-          <span>I also want to import history from ChatGPT, Claude.ai, Cursor, or another tool afterwards</span>
-        </label>
+    memory() {
+      const found = state.memory.totalNew || 0;
+      const have = state.memory.totalExisting || 0;
+      const offer = found > 0 && !state.memoryUnified;
+      const lead = state.memoryUnified ? `<b>${have}</b> sessions in one local record. Every new conversation lands here too.`
+        : found > 0 ? `<b>${found}</b> past sessions found across your agents. Copy them into one record every agent can search. Originals stay put.`
+        : have > 0 ? `<b>${have}</b> sessions already in one local record, searchable by every agent.`
+        : 'Every conversation is kept as plain files on this computer, searchable by every agent.';
+      inner.innerHTML = `
+        <h1>One memory for every agent</h1>
+        <p class="lead">${lead}</p>
+        <label class="ob-check"><input type="checkbox" id="other-tools" ${state.otherTools ? 'checked' : ''}><span>Also bring in ChatGPT or Cursor history later</span></label>
         <div class="ob-actions">
-          <button class="ob-btn subtle" id="back-btn">← Back</button>
-          <button class="ob-btn primary" id="next-btn">${foundNew > 0 && !state.memoryUnified ? 'Skip for now →' : 'Continue →'}</button>
-        </div>
-      `;
+          ${offer ? `<button class="ob-btn ghost" id="next-btn" ${state.importing ? 'disabled' : ''}>Skip</button>
+                     <button class="ob-btn primary wide" id="unify-now" ${state.importing ? 'disabled' : ''}>${state.importing ? '<span class="spin"></span>Unifying' : `Unify ${found} sessions`}</button>`
+                  : '<button class="ob-btn primary wide" id="next-btn">Continue</button>'}
+        </div>`;
+      const unify = inner.querySelector('#unify-now');
+      if (unify) unify.onclick = async () => {
+        state.importing = true;
+        render();
+        const started = performance.now();
+        const res = await fetch('/onboarding/import', { method: 'POST', headers: auth() }).then(r => r.json()).catch(() => null);
+        // let the streams run long enough to be seen before they settle
+        await new Promise(r => setTimeout(r, Math.max(0, 1400 - (performance.now() - started))));
+        state.importing = false;
+        state.memoryUnified = true;
+        if (res) state.memory.totalExisting = (state.memory.totalExisting || 0) + (res.imported || 0);
+        state.memory.totalNew = 0;
+        render();
+      };
+      inner.querySelector('#other-tools').onchange = e => { state.otherTools = e.target.checked; };
+      inner.querySelector('#next-btn').onclick = () => go(2);
+    },
 
-      const unifyBtn = card.querySelector('#unify-now');
-      if (unifyBtn) {
-        unifyBtn.onclick = async () => {
-          state.importing = true;
-          render();
-          const res = await fetch('/onboarding/import', { method: 'POST', headers: auth() }).then(r => r.json()).catch(() => null);
-          state.importing = false;
-          state.memoryUnified = true;
-          if (res) state.memory.totalExisting = (state.memory.totalExisting || 0) + (res.imported || 0);
-          state.memory.totalNew = 0;
-          render();
-        };
-      }
-      card.querySelector('#other-tools').onchange = e => { state.otherTools = e.target.checked; };
-      card.querySelector('#back-btn').onclick = () => { state.step = 0; render(); };
-      card.querySelector('#next-btn').onclick = () => { state.step = 2; render(); };
-      return;
-    }
+    scan() {
+      const n = state.scan.clusters.length, repos = state.scan.totalRepos;
+      inner.innerHTML = `
+        <h1>What’s already here</h1>
+        <p class="lead">${n ? `<b>${n}</b> places${repos ? ` and <b>${repos}</b> git repos` : ''}, read without touching a thing.` : 'A clean home folder. One simple rule will keep it that way.'}</p>
+        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn">Continue</button></div>`;
+      inner.querySelector('#next-btn').onclick = () => go(3);
+    },
 
-    if (cur === 'scan') {
-      setCardPos('pos-bottom-left');
-      stage.setScene('scan', { clusters: state.scan.clusters });
-
-      const nClusters = state.scan.clusters.length;
-      const nRepos = state.scan.totalRepos;
-      card.innerHTML = `
-        <div class="ob-kicker"><span class="pip"></span> Step 2 · Your computer</div>
-        <h1>Here’s what’s already here</h1>
-        <p class="lead">${nClusters
-          ? `We scanned your home folder read-only and spotted <b>${nClusters}</b> active areas${nRepos ? ` including <b>${nRepos}</b> git repositories` : ''}. Nothing has been moved or touched.`
-          : 'Your home folder looks clean and ready. Let’s set up one simple rule so every project, script, game, and animation stays organized.'}</p>
-        <div class="ob-actions">
-          <button class="ob-btn subtle" id="back-btn">← Back</button>
-          <button class="ob-btn primary" id="next-btn">Choose how outputs live →</button>
-        </div>
-      `;
-      card.querySelector('#back-btn').onclick = () => { state.step = 1; render(); };
-      card.querySelector('#next-btn').onclick = () => { state.step = 3; render(); };
-      return;
-    }
-
-    if (cur === 'outputs') {
-      setCardPos('pos-left');
-      stage.setScene(state.outputMode, { customDir: state.customDir });
-
+    outputs() {
       const modes = [
-        {
-          id: 'workbench',
-          title: 'Workbench + Auto-Archive',
-          tag: 'Recommended',
-          desc: 'Leave existing messy folders safely mapped in place. Every new creation gets one flat folder in ~/workbench/<name>/, and quiet ones drift calmly to ~/archive/.',
-        },
-        {
-          id: 'organize',
-          title: 'Organize my existing chaos',
-          tag: 'Agent-guided',
-          desc: 'Start with ~/workbench/ AND open a guided agent right after setup to review your messy folders, keep live git repos safe, and propose a clean move plan before touching anything.',
-        },
-        {
-          id: 'custom',
-          title: 'Keep my own folder system',
-          tag: 'Custom',
-          desc: 'Tell blank’s agents exactly where you want new code, media, and projects saved.',
-        },
+        { id: 'workbench', title: 'Workbench', desc: 'One folder per thing in ~/workbench. Quiet ones drift to ~/archive.' },
+        { id: 'organize', title: 'Organize what’s here', desc: 'After setup, an agent proposes a tidy plan. Repos stay put.' },
+        { id: 'custom', title: 'My own folders', desc: 'Tell agents where new work goes.' },
       ];
-
-      card.innerHTML = `
-        <div class="ob-kicker"><span class="pip"></span> Step 3 · Outputs & creations</div>
-        <h1>Organize everything you make</h1>
-        <p class="lead">Hover or click an option to watch how your computer stays calm as you create.</p>
-        <div class="choice-list" id="mode-list"></div>
+      inner.innerHTML = `
+        <h1>Where new work goes</h1>
+        <p class="lead">Hover each to see it.</p>
+        <div class="rows" id="mode-list"></div>
         <div id="mode-extra"></div>
-        <div class="ob-actions">
-          <button class="ob-btn subtle" id="back-btn">← Back</button>
-          <button class="ob-btn primary" id="next-btn">Continue →</button>
-        </div>
-      `;
-
-      const listEl = card.querySelector('#mode-list');
-      const extraEl = card.querySelector('#mode-extra');
-
-      for (const m of modes) {
+        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn">Continue</button></div>`;
+      const listEl = inner.querySelector('#mode-list');
+      const extraEl = inner.querySelector('#mode-extra');
+      const extra = () => {
+        if (state.outputMode === 'custom') {
+          extraEl.innerHTML = `<input class="ob-input" id="custom-dir" value="${esc(state.customDir)}" placeholder="~/projects" spellcheck="false">`;
+          extraEl.querySelector('#custom-dir').oninput = e => { state.customDir = e.target.value; stage.updateData({ customDir: state.customDir }); };
+        } else {
+          extraEl.innerHTML = `<label class="ob-check"><input type="checkbox" id="auto-tidy" ${state.autoTidy ? 'checked' : ''}><span>Archive folders quiet for 14 days</span></label>`;
+          extraEl.querySelector('#auto-tidy').onchange = e => { state.autoTidy = e.target.checked; };
+        }
+      };
+      const buttons = modes.map(m => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'choice-card' + (state.outputMode === m.id ? ' selected' : '');
-        b.innerHTML = `<div class="c-head"><span class="c-title">${m.title}</span><span class="c-tag">${m.tag}</span></div><div class="c-desc">${m.desc}</div>`;
+        b.innerHTML = `<span class="c-title">${m.title}</span><span class="c-desc">${esc(m.desc)}</span>`;
         b.onmouseenter = () => stage.setScene(m.id, { customDir: state.customDir });
         b.onmouseleave = () => stage.setScene(state.outputMode, { customDir: state.customDir });
-        b.onclick = () => { state.outputMode = m.id; render(); };
-        listEl.append(b);
-      }
-
-      if (state.outputMode === 'custom') {
-        extraEl.innerHTML = `<input class="ob-input" id="custom-dir" value="${state.customDir.replace(/"/g, '&quot;')}" placeholder="~/projects">`;
-        extraEl.querySelector('#custom-dir').oninput = e => {
-          state.customDir = e.target.value;
-          stage.updateData({ customDir: state.customDir });
+        b.onclick = () => {
+          state.outputMode = m.id;
+          buttons.forEach((x, i) => x.classList.toggle('selected', modes[i].id === m.id));
+          stage.setScene(m.id, { customDir: state.customDir });
+          extra();
         };
-      } else {
-        extraEl.innerHTML = `
-          <label class="ob-check">
-            <input type="checkbox" id="auto-tidy" ${state.autoTidy ? 'checked' : ''}>
-            <span>Automatically drift folders quiet for 14+ days into ~/archive/ (never delete)</span>
-          </label>`;
-        extraEl.querySelector('#auto-tidy').onchange = e => { state.autoTidy = e.target.checked; };
-      }
+        return b;
+      });
+      listEl.append(...buttons);
+      extra();
+      inner.querySelector('#next-btn').onclick = () => go(4);
+    },
 
-      card.querySelector('#back-btn').onclick = () => { state.step = 2; render(); };
-      card.querySelector('#next-btn').onclick = () => { state.step = 4; render(); };
-      return;
-    }
-
-    if (cur === 'identity') {
-      setCardPos('pos-bottom');
-      const curTheme = THEMES.find(x => x.id === state.theme) || THEMES[0];
-      stage.setTheme(curTheme);
-      stage.setScene('identity', { name: state.name || 'blank' });
-
-      card.innerHTML = `
-        <div class="ob-kicker"><span class="pip"></span> Step 4 · Make it yours</div>
-        <h1>Ready when you are</h1>
-        <p class="lead">Give your system a name or colour if you like — you can reshape anything later just by asking.</p>
-        <input class="ob-input" id="sys-name" value="${state.name.replace(/"/g, '&quot;')}" placeholder="Name (default: blank)">
-        <div class="swatches" id="swatches"></div>
-        <div class="ob-actions">
-          <button class="ob-btn subtle" id="back-btn">← Back</button>
-          <button class="ob-btn primary" id="finish-btn" ${state.saving ? 'disabled' : ''}>${state.saving ? 'Setting up…' : 'Open blank →'}</button>
-        </div>
-      `;
-
-      const swEl = card.querySelector('#swatches');
-      for (const th of THEMES) {
+    identity() {
+      inner.innerHTML = `
+        <h1>Make it yours</h1>
+        <p class="lead">A name and a light. Change anything later just by asking.</p>
+        <input class="ob-input" id="sys-name" value="${esc(state.name)}" placeholder="blank" spellcheck="false" aria-label="Name">
+        <div class="swatches" id="swatches" role="radiogroup" aria-label="Theme"></div>
+        <div class="ob-actions"><button class="ob-btn primary wide" id="finish-btn" ${state.saving ? 'disabled' : ''}>${state.saving ? '<span class="spin"></span>Setting up' : 'Open blank'}</button></div>`;
+      const swEl = inner.querySelector('#swatches');
+      const sws = THEMES.map(th => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'swatch' + (state.theme === th.id ? ' selected' : '');
-        b.innerHTML = `<span class="sw-dot" style="background:${th.ground};box-shadow:inset 0 0 0 3px ${th.accent}"></span>${th.label}`;
-        b.onclick = () => { state.theme = th.id; render(); };
-        swEl.append(b);
-      }
-      card.querySelector('#sys-name').oninput = e => {
+        b.style.background = `linear-gradient(160deg, ${th.top}, ${th.bottom})`;
+        b.title = th.label;
+        b.setAttribute('aria-label', th.label);
+        b.onclick = () => {
+          state.theme = th.id;
+          sws.forEach(x => x.classList.toggle('selected', x === b));
+          stage.setTheme(th);
+        };
+        return b;
+      });
+      swEl.append(...sws);
+      inner.querySelector('#sys-name').oninput = e => {
         state.name = e.target.value;
         stage.updateData({ name: state.name.trim() || 'blank' });
       };
-      card.querySelector('#back-btn').onclick = () => { state.step = 3; render(); };
-      card.querySelector('#finish-btn').onclick = async () => {
-        state.saving = true;
-        render();
-        const res = await fetch('/onboarding/apply', {
-          method: 'POST',
-          headers: { ...auth(), 'content-type': 'application/json' },
-          body: JSON.stringify({
-            mode: state.outputMode,
-            autoTidy: state.autoTidy,
-            customDir: state.customDir,
-            otherTools: state.otherTools,
-            name: state.name,
-            theme: state.theme,
-          }),
-        }).then(r => r.json()).catch(() => ({ ok: true }));
+      inner.querySelector('#finish-btn').onclick = finish;
+    },
+  };
 
-        if (res?.starterPrompt) {
-          sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);
-          const firstAgent = [...state.selectedAgents][0] || state.harnesses.find(h => h.signedIn)?.id || '';
-          if (firstAgent) sessionStorage.setItem('blank.starterHarness', firstAgent);
-        }
-        location.href = '/';
-      };
+  async function connect(h, slotEl) {
+    if (!h.installed) {
+      slotEl.innerHTML = `<div class="signin-box">Install <b>${harnessName(h.id)}</b> first, or connect one you already have.</div>`;
+      return;
     }
+    if (h.signedIn) {
+      if (state.selectedAgents.has(h.id) && state.selectedAgents.size > 1) state.selectedAgents.delete(h.id);
+      else state.selectedAgents.add(h.id);
+      render();
+      return;
+    }
+    slotEl.innerHTML = `<div class="signin-box">Starting ${harnessName(h.id)} sign-in…</div>`;
+    const r = await fetch('/signin', {
+      method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ harness: h.id }),
+    }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
+    if (r.error) { slotEl.innerHTML = `<div class="signin-box">${esc(r.error)}</div>`; return; }
+    await pollHarnesses();
+    const slot = inner.querySelector('#signin-slot') || slotEl;
+    const updated = state.harnesses.find(x => x.id === h.id);
+    if (updated?.signin?.url) {
+      slot.innerHTML = `<div class="signin-box">
+        Open the <a href="${esc(updated.signin.url)}" target="_blank" rel="noopener">sign-in page</a>${updated.signin.code ? ` and enter <code>${esc(updated.signin.code)}</code>` : ''}.
+        ${updated.signin.paste ? '<input class="ob-input" id="paste-code" placeholder="Paste the code, then Enter">' : ''}
+      </div>`;
+      const inp = slot.querySelector('#paste-code');
+      if (inp) inp.onkeydown = async e => {
+        if (e.key !== 'Enter' || !inp.value.trim()) return;
+        await fetch('/signin', {
+          method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
+          body: JSON.stringify({ harness: h.id, code: inp.value.trim() }),
+        });
+        setTimeout(pollHarnesses, 900);
+      };
+      const poll = setInterval(async () => {
+        await pollHarnesses();
+        if (state.harnesses.find(x => x.id === h.id)?.signedIn) clearInterval(poll);
+      }, 2500);
+    }
+  }
+
+  async function finish() {
+    state.saving = true;
+    render();
+    const res = await fetch('/onboarding/apply', {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        mode: state.outputMode,
+        autoTidy: state.autoTidy,
+        customDir: state.customDir,
+        otherTools: state.otherTools,
+        name: state.name,
+        theme: state.theme,
+      }),
+    }).then(r => r.json()).catch(() => ({ ok: true }));
+    if (res?.starterPrompt) {
+      sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);
+      const firstAgent = [...state.selectedAgents][0] || state.harnesses.find(h => h.signedIn)?.id || '';
+      if (firstAgent) sessionStorage.setItem('blank.starterHarness', firstAgent);
+    }
+    location.href = '/';
   }
 
   skipBtn.onclick = async () => {
@@ -920,8 +1154,10 @@ async function runOnboarding() {
     location.href = '/';
   };
 
-  // Start literally blank for a calm half-second breath, then glide in!
+  // Open on nothing but the lit ground for a breath, then let the agents wake.
   stage.setScene('blank', {});
+  const opened = performance.now();
   await fetchState();
-  setTimeout(() => render(), 240);
+  await new Promise(r => setTimeout(r, Math.max(0, 900 - (performance.now() - opened))));
+  render();
 }

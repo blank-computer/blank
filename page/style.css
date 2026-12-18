@@ -422,10 +422,14 @@ button.live-chip:hover { filter: brightness(1.03); }
 .ask .from span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
-   word, 4 Dec): the words scroll on under it and show around and below it; only its parts take a touch. Both are
-   capsules; the working line's dot and its stop sit the same distance from either end. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(32px, env(safe-area-inset-bottom)); pointer-events: none; }
-@media (min-width: 760px) { #foot { padding: 4px 12px max(22px, env(safe-area-inset-bottom)); } }
+   word, 4 Dec). At rest on phones: slightly narrower with even 28px padding left, right and underneath; in type focus
+   (keyboard up), smoothly widens to 16px sides with matching 16px bottom padding. */
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 28px max(28px, env(safe-area-inset-bottom)); pointer-events: none; transition: padding 0.34s var(--ease-fluid); }
+#foot.typing, #foot:has(#text:focus) { padding: 4px 16px 16px; }
+@media (min-width: 760px) {
+  #foot { padding: 4px 24px max(24px, env(safe-area-inset-bottom)); }
+  #foot.typing, #foot:has(#text:focus) { padding: 4px 16px 16px; }
+}
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }
@@ -465,18 +469,22 @@ button.live-chip:hover { filter: brightness(1.03); }
 .tray-item .chip { display: block; margin: 0; max-width: 180px; height: 64px; line-height: 56px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tray-item .close { position: absolute; top: -12px; right: -12px; width: 32px; height: 32px; background: var(--ground); box-shadow: var(--frost-shadow); }
 .tray-item .close::before { width: 16px; height: 16px; }
-/* The input bar: plus, words, mic and send vertically centred cleanly across single and multi-line text.
-   Empty: mic carries the blue; ready to send: send takes the blue and mic steps back to neutral fill. */
-#composer, #recorder { display: flex; align-items: center; gap: 4px; padding: var(--inset); border-radius: var(--r-surface); }
-#composer { align-items: center; }
-#text { flex: 1; min-width: 0; min-height: var(--control); max-height: 40vh; padding: 11px 6px; border: 0; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 22px; }
+/* The input bar: full-width text area on the left, with the 3 action buttons (+, mic, send) stacked vertically
+   on the right and centred cleanly. Empty: mic carries the blue; ready to send: send takes the blue. */
+#recorder { display: flex; align-items: center; gap: 4px; padding: var(--inset); border-radius: var(--r-surface); }
+#composer { display: flex; align-items: stretch; gap: 8px; padding: 11px 11px 11px 20px; border-radius: var(--c-surface); }
+.composer-acts { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: none; }
+#composer .icon, #composer .mic { width: 34px; height: 34px; }
+#composer .icon::before, #composer .mic::before { width: 18px; height: 18px; }
+#text { flex: 1; min-width: 0; min-height: 110px; max-height: 40vh; padding: 8px 2px; border: 0; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 22px; }
 #text::placeholder { color: var(--muted); }
-#attach::before { width: 24px; height: 24px; }
+#attach { color: var(--muted); }
+#attach:hover { color: var(--ink); background: var(--fill); }
+#attach::before { width: 19px; height: 19px; }
 .send { background: var(--fill); }
 .send:disabled { opacity: 0.4; }
 #composer.ready .mic { background: var(--fill-2); color: var(--ink); box-shadow: none; }
 #composer.ready .mic:active { background: var(--sep-strong); color: var(--ink); }
-.mic::before { width: 20px; height: 20px; }
 .answer-line .mic-icon { background: var(--fill-2); }
 /* A short word that something failed: floats above the island, so the bar keeps its height. */
 #foot > #flash { position: absolute; bottom: 100%; left: 50%; width: max-content; max-width: min(calc(100% - 24px), var(--col)); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: var(--r-pill); font-size: 13.5px; color: var(--record); text-align: center; pointer-events: none; }
@@ -500,8 +508,12 @@ button.live-chip:hover { filter: brightness(1.03); }
 #panel-nav { display: flex; margin-left: -8px; }
 #panel-nav .icon { color: var(--muted); }
 /* In-app Chromium: clean Mobile Chrome-style single frosted omnibox pill below the status bar, full web canvas underneath. */
-#panel.is-browser { background: var(--ground); }
-#panel.is-browser > header { height: 46px; margin: 8px 12px 10px; padding: 0 6px; gap: 2px; border-bottom: 0; border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); }
+#panel.is-browser { background: var(--ground); animation: none; }
+#panel.is-browser > header { width: calc(100% - 24px); max-width: 100%; height: 46px; margin: 14px auto 10px; padding: 0 6px; gap: 2px; border-bottom: 0; border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); overflow: hidden; }
+#panel.is-browser > header > * { transition: opacity 0.24s ease-out; }
+#panel.is-browser.pill-entering > header > * { opacity: 0; }
+#panel.is-browser #panel-body { transition: opacity 0.28s ease-out; }
+#panel.is-browser.pill-entering #panel-body { opacity: 0; }
 #panel.is-browser #panel-nav { display: contents; }
 #panel.is-browser #web-back { order: 1; }
 #panel.is-browser #web-fwd { order: 2; }

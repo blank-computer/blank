@@ -767,6 +767,8 @@ function fit() {
   $('mic').hidden = !canRecord;
 }
 $('text').addEventListener('input', () => { fit(); saveDraft(); });
+$('text').addEventListener('focus', () => $('foot').classList.add('typing'));
+$('text').addEventListener('blur', () => $('foot').classList.remove('typing'));
 // The input bar floats over the thread: the thread keeps the island's height free at its end, and stays at its end
 // when the island grows (a longer message, the working line, attachments).
 new ResizeObserver(() => { document.documentElement.style.setProperty('--foot-h', `${$('foot').offsetHeight}px`); settle(); }).observe($('foot'));
@@ -863,10 +865,38 @@ function frame(src) {
   f.src = src;
   return f;
 }
+let pillMorphTimer = null;
+function morphPill(fromRect, targetEl, { panelEl = null } = {}) {
+  if (!fromRect?.width || !targetEl || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  clearTimeout(pillMorphTimer);
+  targetEl.classList.add('measuring');
+  targetEl.style.transition = 'none';
+  targetEl.style.width = '';
+  targetEl.style.transform = '';
+  const to = targetEl.getBoundingClientRect();
+  if (!to.width) { targetEl.classList.remove('measuring'); return; }
+  const dx = (fromRect.left + fromRect.width / 2) - (to.left + to.width / 2);
+  const dy = fromRect.top - to.top;
+  if (panelEl) panelEl.classList.add('pill-entering');
+  targetEl.style.width = `${Math.ceil(fromRect.width)}px`;
+  targetEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  void targetEl.offsetHeight;
+  targetEl.classList.remove('measuring');
+  targetEl.style.transition = 'width 0.44s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1)';
+  targetEl.style.width = `${Math.ceil(to.width)}px`;
+  targetEl.style.transform = 'translate(0, 0)';
+  if (panelEl) requestAnimationFrame(() => panelEl.classList.remove('pill-entering'));
+  pillMorphTimer = setTimeout(() => {
+    pillMorphTimer = null;
+    targetEl.style.transition = '';
+    targetEl.style.width = '';
+    targetEl.style.transform = '';
+    if (panelEl) panelEl.classList.remove('pill-entering');
+  }, 460);
+}
 function fill(body, { name = '', tab, down, browser = false, app = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
-  const fromEl = home() && wasHidden && browser ? $('dash-bar') : null;
-  const fromRect = fromEl ? fromEl.getBoundingClientRect() : null;
+  const fromThreads = home() && wasHidden && browser ? $('threads-stack')?.getBoundingClientRect() : null;
   if (home()) closeDock(true);
   web.bg = false; syncBg();
   $('app').classList.remove('app-full');
@@ -890,7 +920,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
   unmini();
   $('app').classList.add('with-panel');
-  if (fromRect?.width && shell?.kind !== 'android') morphBar(fromRect, $('panel'));
+  if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header'), { panelEl: $('panel') }));
   place();
 }
 async function openItem(e) {
@@ -919,6 +949,9 @@ async function openItem(e) {
 }
 function closePanel(popped) {
   if (!popped && !web.bg && history.state?.panel) return history.back();
+  const fromUrl = home() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser')
+    ? $('panel').querySelector('header')?.getBoundingClientRect()
+    : null;
   web.fromShown = false;
   web.bg = false; syncBg();
   unmini();
@@ -926,13 +959,14 @@ function closePanel(popped) {
   if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
   web.el?._ro?.disconnect();
   $('panel').hidden = true;
-  $('panel').classList.remove('is-browser');
+  $('panel').classList.remove('is-browser', 'pill-entering');
   $('settings').classList.remove('on');
   $('app').classList.remove('app-full');
   $('panel-body').replaceChildren();
   $('browser').classList.remove('in');
   $('app').classList.remove('with-panel');
   place();
+  if (fromUrl?.width) morphPill(fromUrl, $('threads-stack'));
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
@@ -1123,6 +1157,7 @@ function openBrowser(src) {
     return;
   }
   if (web.bg && $('browser').classList.contains('in')) {
+    const fromThreads = home() ? $('threads-stack')?.getBoundingClientRect() : null;
     web.bg = false; syncBg();
     if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
@@ -1131,6 +1166,7 @@ function openBrowser(src) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
+    if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header'), { panelEl: $('panel') }));
     place();
     if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');

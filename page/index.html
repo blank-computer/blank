@@ -101,10 +101,12 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
         <button class="fill" id="rec-send">Send</button>
       </div>
       <form id="composer">
-        <button type="button" class="icon plus" id="attach" aria-label="Attach files"></button>
         <textarea id="text" rows="1" placeholder="Message" enterkeyhint="send"></textarea>
-        <button type="button" class="mic" id="mic" aria-label="Speak"></button>
-        <button class="icon send" id="send" aria-label="Send" disabled></button>
+        <div class="composer-acts">
+          <button type="button" class="icon plus" id="attach" aria-label="Attach files"></button>
+          <button type="button" class="mic" id="mic" aria-label="Speak"></button>
+          <button class="icon send" id="send" aria-label="Send" disabled></button>
+        </div>
       </form>
       <p id="flash" hidden></p>
     </footer>

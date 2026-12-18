@@ -16,8 +16,8 @@
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; color: var(--ob-ink); }
   html { background: linear-gradient(#CECCCD, #D8D6D7 30%, #E2E1E1 62%, #E6E5E5) #E6E5E5; }
   body { font: 400 15px/1.45 var(--ui); -webkit-font-smoothing: antialiased; }
-  body::after { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .86; mix-blend-mode: overlay; z-index: 40;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  body::after { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .22; mix-blend-mode: multiply; z-index: 40;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.6' intercept='-0.15'/%3E%3CfeFuncG type='linear' slope='1.6' intercept='-0.15'/%3E%3CfeFuncB type='linear' slope='1.6' intercept='-0.15'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
   #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
   /* progress and the way out: nothing more */

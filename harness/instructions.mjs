@@ -7,10 +7,13 @@ import { dirname, join, resolve } from 'node:path';
 import { code, root } from '../home.mjs';
 
 export function openingPrompt() {
-  let own = '';
+  let own = '', appName = 'blank';
   try { own = readFileSync(join(root, 'prompt.md'), 'utf8').trim(); } catch {}
+  try { appName = readFileSync(join(root, 'name'), 'utf8').trim() || 'blank'; } catch {}
+  const appLabel = appName.toLowerCase() === 'blank' ? 'blank' : `${appName} (built on blank)`;
   const text = readFileSync(join(code, 'prompt.md'), 'utf8').trim() + (own ? `\n\n${own}` : '');
   return text
+    .replaceAll('{app}', appLabel)
     .replaceAll('{memory}', root)
     .replaceAll('{search}', join(code, 'search.mjs'))
     .replaceAll('{plugins}', join(code, 'PLUGINS.md'))

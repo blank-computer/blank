@@ -210,6 +210,7 @@ function blocks(lines, ctx) {
 }
 
 export function renderMarkdown(text, ctx = {}) {
-  const lines = String(text).replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
+  const clean = String(text).replace(/^<!--\s*stage:[\s\S]*?-->\s*$/gm, '').replace(/^\n+/, '');
+  const lines = clean.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
   return blocks(lines, ctx);
 }

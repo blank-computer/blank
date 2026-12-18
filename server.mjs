@@ -600,7 +600,8 @@ const http = createServer(async (req, res) => {
         const title = typeof a.title === 'string' ? a.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
         const model = typeof a.model === 'string' ? a.model.trim() : '';
         const effort = typeof a.effort === 'string' ? a.effort.trim() : '';
-        const cwd = typeof a.cwd === 'string' && a.cwd.trim() ? a.cwd.trim() : (senderMeta.cwd || homedir());
+        const cwd = typeof a.cwd === 'string' && a.cwd.trim() ? a.cwd.trim().replace(/^~(?=\/|$)/, homedir()) : (senderMeta.cwd || homedir());
+        try { mkdirSync(cwd, { recursive: true }); } catch {}
         writeMeta(to, { harness, cwd, mode: senderMeta.mode || 'auto', created: Date.now(), parent: a.from, ...(title ? { title } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
         const fromTitle = senderMeta.title || 'untitled';
         const words = `Message from parent thread ${a.from} ("${fromTitle}"), started with thread_message. `
@@ -708,6 +709,7 @@ const http = createServer(async (req, res) => {
           mkdirSync(threadDir(tid), { recursive: true });
           const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
           const cwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim().replace(/^~(?=\/|$)/, homedir()) : homedir();
+          try { mkdirSync(cwd, { recursive: true }); } catch {}
           writeMeta(tid, { harness: pick, cwd, mode: 'auto', created: Date.now(), ...(title ? { title } : {}) });
           await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: prompt }] });
           changed(tid);

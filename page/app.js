@@ -491,21 +491,25 @@ addEventListener('popstate', e => {
 });
 $('back').onclick = () => goHome();
 if ($('comp-back')) $('comp-back').onclick = () => goHome();
-// The plus: straight into a new thread, or first a small menu when more than one harness is here.
+// The plus: straight into a new thread if one harness, else expands the Threads widget inline into the harness picker.
 $('new').onclick = () => {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
   const last = store.get('harness', 'claude'), list = [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last));
   if (list.length === 1) return openFresh(list[0]);
-  const menu = $('menu');
-  menu.replaceChildren(...list.map(id => { const b = h('button'); b.append(mark(id), h('span', null, harnessName(id))); b.onclick = () => { closeMenu(); openFresh(id); }; return b; }));
-  // Opens cleanly right below the plus button inside the top Threads card.
-  const at = $('new').getBoundingClientRect(), box = $('main').getBoundingClientRect();
-  const top = Math.round(at.bottom - box.top + 8);
-  menu.className = '';
-  Object.assign(menu.style, { top: `${top}px`, bottom: 'auto', right: 'auto', maxHeight: `${Math.max(120, Math.round(box.height - top - 16))}px` });
-  menu.hidden = false;
-  menu.style.left = `${Math.round(Math.max(12, Math.min(box.width - menu.offsetWidth - 12, at.right - box.left - menu.offsetWidth)))}px`;
-  scrim();
+  if (state.drawerMode === 'new') return setDrawer(false);
+  const box = $('threads-new');
+  if (!box) return;
+  box.replaceChildren(
+    h('p', 'threads-new-label', 'New thread'),
+    ...list.map(id => {
+      const b = h('button', null);
+      b.type = 'button';
+      b.append(mark(id), h('span', null, harnessName(id)));
+      b.onclick = () => { setDrawer(false); openFresh(id); };
+      return b;
+    }),
+  );
+  setDrawer('new');
 };
 const closeMenu = () => { $('menu').hidden = true; scrim(); };
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
@@ -2148,57 +2152,72 @@ $('dash-panel-close')?.addEventListener('click', () => closeDock());
 
 let drawerAnim = null;
 const setDrawer = open => {
-  const next = Boolean(open);
-  if (state.drawerOpen === next && !drawerAnim) return;
+  const nextMode = open === 'new' ? 'new' : open ? 'list' : null;
+  const next = Boolean(nextMode);
+  if (state.drawerMode === nextMode && !drawerAnim) return;
   if (next && dockMode) closeDock();
-  const stack = $('threads-stack'), d = $('threads-drawer'), p = $('threads-pill'), tog = $('threads-toggle'), dash = $('dash');
+  const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), p = $('threads-pill'), tog = $('threads-toggle'), dash = $('dash');
   if (!stack || !d) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const before = stack.getBoundingClientRect();
+  const prevMode = state.drawerMode || null;
 
+  state.drawerMode = nextMode;
   state.drawerOpen = next;
-  if (p) p.setAttribute('aria-expanded', String(next));
-  if (tog) { tog.setAttribute('aria-expanded', String(next)); tog.setAttribute('aria-label', next ? 'Collapse threads' : 'Expand threads'); }
+  if (p) p.setAttribute('aria-expanded', String(nextMode === 'list'));
+  if (tog) { tog.setAttribute('aria-expanded', String(nextMode === 'list')); tog.setAttribute('aria-label', nextMode === 'list' ? 'Collapse threads' : 'Expand threads'); }
   if (dash) dash.classList.toggle('drawer-open', next);
+
+  const applyClasses = mode => {
+    stack.classList.toggle('open', Boolean(mode));
+    stack.classList.toggle('mode-list', mode === 'list');
+    stack.classList.toggle('mode-new', mode === 'new');
+  };
 
   if (reduced || !before.width) {
     stack.style.width = stack.style.height = '';
-    stack.classList.toggle('open', next);
-    d.hidden = !next;
+    applyClasses(nextMode);
+    d.hidden = nextMode !== 'list';
+    if (n) n.hidden = nextMode !== 'new';
     return;
   }
 
-  // Fluid onboarding-style card morph (suppress child transitions during measurement so icons' true final width is included)
+  // Fluid card morph (suppress child transitions during measurement so icons' true final width is included)
   clearTimeout(drawerAnim);
   stack.classList.add('measuring');
   stack.style.width = ''; stack.style.height = '';
-  stack.classList.toggle('open', next);
-  d.hidden = !next;
+  applyClasses(nextMode);
+  d.hidden = nextMode !== 'list';
+  if (n) n.hidden = nextMode !== 'new';
   const maxH = Math.max(180, ($('dash')?.clientHeight || innerHeight) - 120);
   const after = stack.getBoundingClientRect();
   const targetW = Math.ceil(after.width);
   const targetH = Math.ceil(Math.min(after.height, maxH));
 
-  stack.classList.toggle('open', !next);
+  applyClasses(prevMode);
   stack.style.width = `${Math.ceil(before.width)}px`;
   stack.style.height = `${Math.ceil(before.height)}px`;
-  if (!next) d.hidden = false;
+  if (!nextMode) {
+    if (prevMode === 'list') d.hidden = false;
+    if (prevMode === 'new' && n) n.hidden = false;
+  }
   void stack.offsetHeight;
 
   stack.classList.remove('measuring');
-  stack.classList.toggle('open', next);
+  applyClasses(nextMode);
   stack.style.width = `${targetW}px`;
   stack.style.height = `${targetH}px`;
 
   drawerAnim = setTimeout(() => {
     drawerAnim = null;
-    if (!state.drawerOpen) d.hidden = true;
+    if (state.drawerMode !== 'list') d.hidden = true;
+    if (state.drawerMode !== 'new' && n) n.hidden = true;
     stack.style.width = '';
     stack.style.height = '';
   }, 500);
 };
-$('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
-$('threads-toggle')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
+$('threads-pill')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
+$('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('dash')?.addEventListener('click', e => {
   if (e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) {
     if (state.drawerOpen) setDrawer(false);

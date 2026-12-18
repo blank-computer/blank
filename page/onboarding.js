@@ -72,17 +72,17 @@ function createStage(canvas, card) {
   let palT = { ...pal };
   let mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   let focus = { x: innerWidth / 2, y: innerHeight * 0.42, a: 0.6 };
-  const fade = { mem: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
+  const fade = { mem: 0, mcp: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
   addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
 
   const PATHS = Object.fromEntries(HARN.map(h => [h.id, new Path2D(mark(h.id).querySelector('path').getAttribute('d'))]));
   const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
-  const PANE = { agents: 392, blank: 392, memory: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
+  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
   // Where the pane sits follows the scene, unless the page says otherwise (setPane), e.g. while
   // a hovered choice previews another scene and the pane stays put.
-  const PLACE_OF = s => s === 'memory' ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const PLACE_OF = s => (s === 'memory' || s === 'mcp') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'ready', 'done'].includes(s) ? 'bottom' : 'center';
   let paneAt = null;
   function paneRect() {
@@ -453,6 +453,164 @@ function createStage(canvas, card) {
   }
 
   // =========================================================================
+  // Scene 2b: one MCP layer. Before: each harness wired separately (with duplicates).
+  // After (unified): one frosted ~/.blank/mcp.json hub in the middle shared by all harnesses.
+  // =========================================================================
+  const mcpState = { nodes: [], key: '', hub: body(0, 0, { k: 85, z: 0.78 }), blend: 0, ticks: [0.1, 0.45, 0.78, 0.25, 0.62] };
+  const mcpSourceIdx = src => /claude/i.test(src) ? 0 : /codex/i.test(src) ? 1 : /anti|gemini/i.test(src) ? 2 : 0;
+  function mcpGeometry() {
+    const A = freeArea(), cx = (A.x0 + A.x1) / 2;
+    const topY = A.y0 + (A.y1 - A.y0) * 0.16;
+    const hubY = A.y0 + (A.y1 - A.y0) * 0.50;
+    const botY = A.y0 + (A.y1 - A.y0) * 0.80;
+    const hubW = clamp((A.x1 - A.x0) * 0.46, 220, 300), hubH = 54;
+    return { A, cx, topY, hubY, botY, hubW, hubH };
+  }
+  function ensureMcpNodes(G) {
+    const disc = Array.isArray(data.discovered) ? data.discovered : [];
+    const ex = Array.isArray(data.existing) ? data.existing : [];
+    const custom = Array.isArray(data.mcpNames) ? data.mcpNames : [];
+    const byName = new Map();
+    for (const d of disc) {
+      if (!d?.name) continue;
+      const arr = byName.get(d.name) || [];
+      const hi = mcpSourceIdx(d.source || '');
+      if (!arr.includes(hi)) arr.push(hi);
+      byName.set(d.name, arr);
+    }
+    for (const name of [...ex, ...custom]) if (name && !byName.has(name)) byName.set(name, []);
+    if (!byName.size) { byName.set('linear', [0, 1]); byName.set('github', [1]); byName.set('filesystem', [0]); }
+    const entries = [...byName.entries()].slice(0, 5);
+    const key = entries.map(([n, s]) => `${n}:${s.join('')}`).join('|');
+    if (key === mcpState.key) return;
+    mcpState.key = key;
+    mcpState.nodes = entries.map(([name, sources]) => ({
+      name,
+      sources: sources.length ? sources : [0, 1, 2],
+      dup: sources.length > 1,
+      b: body(G.cx, G.botY + 24, { k: 95, z: 0.74 }),
+    }));
+    place(mcpState.hub, G.cx, G.hubY + 14);
+  }
+  function layoutMcp(sdt) {
+    const G = mcpGeometry(), gap = Math.min(136, (G.A.x1 - G.A.x0) * 0.24);
+    ensureMcpNodes(G);
+    tokens.forEach((tk, i) => {
+      const h = harnessState(tk.id);
+      tk.b.to(G.cx + (i - 1) * gap, G.topY + (i === 1 ? -6 : 0));
+      tk.b.ts = 1.02; tk.b.ta = h.installed === false ? 0.45 : 1;
+      tk.glow += ((data.mcpUnified ? 0.35 : 0.15) - tk.glow) * 0.05;
+      tk.ink += (1 - tk.ink) * 0.08;
+    });
+    const n = mcpState.nodes.length, nw = 122, ng = Math.min(16, Math.max(8, (G.A.x1 - G.A.x0 - n * nw) / Math.max(1, n + 1)));
+    const totalW = n * nw + (n - 1) * ng;
+    mcpState.nodes.forEach((nd, i) => {
+      const on = sdt > 0.12 + i * 0.08;
+      nd.b.to(G.cx - totalW / 2 + nw / 2 + i * (nw + ng), G.botY);
+      nd.b.ts = on ? 1 : 0.85; nd.b.ta = on ? 1 : 0;
+    });
+    mcpState.hub.to(G.cx, G.hubY);
+    mcpState.hub.ta = data.mcpUnified ? 1 : 0;
+    mcpState.hub.ts = data.mcpUnified ? 1 : 0.92;
+    focus.tx = G.cx; focus.ty = G.hubY; focus.ta = 1;
+  }
+  function drawMcp(t, dt) {
+    const G = mcpGeometry(), r = tokenR(), M = fade.mcp;
+    const targetB = data.mcpUnified ? 1 : 0;
+    mcpState.blend += (targetB - mcpState.blend) * (1 - Math.exp(-dt * 4.5));
+    const uB = mcpState.blend, tB = 1 - uB;
+    const px = mouse.sx * 8, py = mouse.sy * 5;
+    const nw = 122, nh = 38;
+    mcpState.ticks = mcpState.ticks.map((v, idx) => (v + dt * (0.28 + idx * 0.03)) % 1);
+
+    const drawCurve = (x0, y0, x1, y1, color, alpha, tickPhase, isAccent = false) => {
+      if (alpha < 0.01) return;
+      const dy = y1 - y0;
+      ctx.save();
+      ctx.globalAlpha = alpha * M;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.bezierCurveTo(x0, y0 + dy * 0.48, x1, y1 - dy * 0.48, x1, y1);
+      ctx.strokeStyle = isAccent ? rgba(color, 0.34) : INK(0.16);
+      ctx.lineWidth = isAccent ? 1.35 : 1.1;
+      ctx.stroke();
+      ctx.fillStyle = INK(0.22);
+      ctx.beginPath(); ctx.arc(x0, y0, 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x1, y1, 1.7, 0, Math.PI * 2); ctx.fill();
+      const u = tickPhase, uA = Math.max(0, u - 0.05), uB2 = Math.min(1, u + 0.015);
+      const pt = k => {
+        const v = 1 - k;
+        return [
+          v * v * v * x0 + 3 * v * v * k * x0 + 3 * v * k * k * x1 + k * k * k * x1,
+          v * v * v * y0 + 3 * v * v * k * (y0 + dy * 0.48) + 3 * v * k * k * (y1 - dy * 0.48) + k * k * k * y1,
+        ];
+      };
+      const [ax, ay] = pt(uA), [bx, by] = pt(uB2);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+      ctx.strokeStyle = rgba(color, Math.pow(Math.sin(u * Math.PI), 0.55) * 0.78);
+      ctx.lineWidth = 2.1; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.restore();
+    };
+
+    // 1. Before unification: direct tangled per-harness wires to each MCP
+    if (tB > 0.01) {
+      mcpState.nodes.forEach((nd, ni) => {
+        if (nd.b.a < 0.05) return;
+        const nx = nd.b.x + px, ny = nd.b.y + py - nh / 2 - 4;
+        nd.sources.forEach((hi, si) => {
+          const tk = tokens[hi];
+          if (!tk || tk.b.a < 0.05) return;
+          const x0 = tk.b.x + mouse.sx * 10 + (ni - (mcpState.nodes.length - 1) / 2) * 5;
+          const y0 = tk.b.y + r * tk.b.s + 10;
+          const tint = hex(tk.color === '#121212' ? '#121212' : tk.color);
+          drawCurve(x0, y0, nx + (si - (nd.sources.length - 1) / 2) * 10, ny, tint, tB * nd.b.a, (mcpState.ticks[(ni + si) % 5] + hi * 0.2) % 1, nd.dup);
+        });
+      });
+    }
+
+    // 2. Unified: 3 harnesses -> ~/.blank/mcp.json -> each unique MCP once
+    if (uB > 0.01) {
+      const hx = mcpState.hub.x + px, hy = mcpState.hub.y + py;
+      const hw = G.hubW * mcpState.hub.s, hh = G.hubH * mcpState.hub.s;
+      tokens.forEach((tk, i) => {
+        if (tk.b.a < 0.05) return;
+        const tint = hex(tk.color === '#121212' ? '#121212' : tk.color);
+        drawCurve(tk.b.x + mouse.sx * 10, tk.b.y + r * tk.b.s + 10, hx + (i - 1) * hw * 0.26, hy - hh / 2 - 4, tint, uB * tk.b.a, mcpState.ticks[i]);
+      });
+      mcpState.nodes.forEach((nd, ni) => {
+        if (nd.b.a < 0.05) return;
+        const n = mcpState.nodes.length;
+        const sx = hx + (n > 1 ? ((ni / (n - 1)) - 0.5) * hw * 0.62 : 0);
+        drawCurve(sx, hy + hh / 2 + 4, nd.b.x + px, nd.b.y + py - nh / 2 - 4, pal.mark, uB * nd.b.a, (mcpState.ticks[ni % 5] + 0.35) % 1);
+      });
+      // The frosted ~/.blank/mcp.json hub
+      ctx.save();
+      ctx.globalAlpha = uB * M;
+      glassRect(hx - hw / 2, hy - hh / 2, hw, hh, 15, { a: 1, lift: 0.45, body: 0.64 });
+      text('~/.blank/mcp.json', hx - 6, hy + 0.5, `500 13px ${MONO}`, INK(0.86), 'center');
+      ctx.fillStyle = rgba(pal.mark, 0.85);
+      ctx.beginPath(); ctx.arc(hx + hw / 2 - 20, hy, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Bottom MCP server pills
+    mcpState.nodes.forEach(nd => {
+      if (nd.b.a < 0.01) return;
+      const x = nd.b.x + px, y = nd.b.y + py;
+      const w = nw * nd.b.s, h = nh * nd.b.s;
+      ctx.save();
+      ctx.globalAlpha = nd.b.a * M;
+      glassRect(x - w / 2, y - h / 2, w, h, 10, { a: 1, lift: 0.25, body: 0.6 });
+      const label = fitText(nd.name, `500 12px ${MONO}`, w - 22);
+      text(label, x, y + 0.5, `500 12px ${MONO}`, INK(0.84), 'center');
+      if (nd.dup && tB > 0.08) {
+        text(`${nd.sources.length}×`, x, y + h / 2 + 15, `500 11px ${MONO}`, INK(0.48 * tB), 'center');
+      }
+      ctx.restore();
+    });
+  }
+
+  // =========================================================================
   // Scene 3: your computer. A calm constellation of the folders that are really there:
   // glass orbs sized by what they hold, satellites for their contents, repos lit.
   // =========================================================================
@@ -793,16 +951,19 @@ function createStage(canvas, card) {
 
     if (scene === 'blank' || scene === 'agents') layoutAgents(sdt);
     else if (scene === 'memory') layoutMemory();
+    else if (scene === 'mcp') layoutMcp(sdt);
     else if (scene === 'scan') layoutScan(sdt);
     else if (['workbench', 'organize', 'custom'].includes(scene)) layoutOutputs(sdt, t);
     else layoutIdentity(sdt);
     if (!['identity', 'ready', 'done'].includes(scene)) { tile.ta = 0; tile.ts = 0.85; }
     if (scene !== 'scan') orbs.forEach(o => { o.b.ta = 0; o.b.ts = 0.4; o.b.to(o.b.tx, o.b.ty); });
+    if (scene !== 'mcp') { mcpState.nodes.forEach(nd => { nd.b.ta = 0; }); mcpState.hub.ta = 0; }
     const outputs = ['workbench', 'organize', 'custom'].includes(scene);
     if (!outputs) { out.mode = ''; [...out.tiles, ...out.repos].forEach(x => { x.b.ta = 0; }); out.trayA.ta = 0; out.trayB.ta = 0; }
 
     const fk = 1 - Math.exp(-dt * 4);
     fade.mem += ((scene === 'memory' ? 1 : 0) - fade.mem) * fk;
+    fade.mcp += ((scene === 'mcp' ? 1 : 0) - fade.mcp) * fk;
     fade.scan += ((scene === 'scan' ? 1 : 0) - fade.scan) * fk;
     fade.fil += ((scene === 'agents' ? 1 : 0) - fade.fil) * fk;
     focus.x += ((focus.tx ?? focus.x) - focus.x) * (1 - Math.exp(-dt * 2.5));
@@ -814,6 +975,8 @@ function createStage(canvas, card) {
       const h = dt / steps;
       tokens.forEach(tk => stepBody(tk.b, h));
       orbs.forEach(o => stepBody(o.b, h));
+      mcpState.nodes.forEach(nd => stepBody(nd.b, h));
+      stepBody(mcpState.hub, h);
       [...out.tiles, ...out.repos].forEach(x => stepBody(x.b, h));
       [out.trayA, out.trayB, out.sizeA, out.sizeB, tile].forEach(b => stepBody(b, h));
     }
@@ -823,6 +986,7 @@ function createStage(canvas, card) {
     if (fade.scan > 0.01 || orbs.some(o => o.b.a > 0.02)) drawScan(t);
     if (out.trayA.a > 0.01 || out.tiles.some(x => x.b.a > 0.01)) drawOutputs(t);
     if (fade.mem > 0.01) drawMemory(t, dt);
+    if (fade.mcp > 0.01 || mcpState.nodes.some(nd => nd.b.a > 0.02)) drawMcp(t, dt);
     drawFilaments(t);
     drawTokens(t);
     if (tile.a > 0.01) drawIdentity(t);
@@ -872,6 +1036,13 @@ if (KIT_MODE) {
   stage.setScene(name === 'blank' ? 'agents' : name, {
     byHarness: { claude: { newCount: 61, existing: 501 }, codex: { newCount: 11, existing: 37 }, antigravity: { newCount: 14, existing: 33 } },
     total: 657,
+    discovered: [
+      { name: 'linear', source: 'Claude Code' },
+      { name: 'filesystem', source: 'Claude Code' },
+      { name: 'linear', source: 'Codex' },
+      { name: 'github', source: 'Codex' },
+    ],
+    mcpUnified: qs.get('unified') === '1',
   });
 } else {
   runOnboarding();
@@ -886,15 +1057,15 @@ async function runOnboarding() {
   const inner = $('ob-inner'), stepsEl = $('ob-steps');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const rid = () => Math.random().toString(36).slice(2, 10);
-  const TOPICS = ['agents', 'memory', 'scan', 'outputs', 'identity'];
+  const TOPICS = ['agents', 'memory', 'mcp', 'scan', 'outputs', 'identity'];
   const PLACE = { center: 'at-agents', right: 'at-right', 'low-left': 'at-low-left', left: 'at-left', bottom: 'at-bottom' };
-  const placeOf = s => s === 'memory' ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const placeOf = s => (s === 'memory' || s === 'mcp') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'done'].includes(s) ? 'bottom' : 'center';
   const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] },
-    scene: 'agents', mode: null, customDir: '', toDir: '', archiveDir: '', customItems: null, customRepos: null, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    scene: 'agents', mode: null, customDir: '', toDir: '', archiveDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
@@ -1184,6 +1355,8 @@ How it looks to me: your replies appear in a small frosted card over a calm anim
 Your **animation kit** — put one hidden directive line at the start of any reply to shift or update the live picture BEFORE asking me about it, using MY real folder/project names whenever possible:
 <!-- stage: memory -->                                          my past sessions flowing into ~/.blank/record/
 <!-- stage: memory unified -->                                  after the import finishes
+<!-- stage: mcp -->                                             scattered/duplicate MCPs wired per-harness
+<!-- stage: mcp unified -->                                     all harnesses sharing one clean ~/.blank/mcp.json layer
 <!-- stage: scan -->                                            constellation of the folders actually on my computer
 <!-- stage: workbench items="a,b,c,d" repos="r1,r2" -->         active work in ~/workbench (or add to="~/path" archive="archive/"), quiet ones drifting to archive
 <!-- stage: organize items="a,b,c,d" repos="r1,r2" -->          loose folders/files lifting into calm rows while git repos glow protected
@@ -1193,7 +1366,7 @@ Your **animation kit** — put one hidden directive line at the start of any rep
 
 Core principles to guide a natural, personal setup (adapt the flow to what is actually on my machine):
 - **Welcome, one home machine & unified memory (\`memory\`):** Open by greeting me warmly in one sentence mentioning what blank is (**one unified interface and one shared memory across all my AI harnesses**), then ask whether I run agents only on this computer or across other machines too (blank keeps one home machine for \`~/.blank/\` so memory never splits; other devices connect over Tailscale). Once confirmed, offer to copy my past sessions into \`~/.blank/record/\` (originals untouched) by running \`node ~/blank/import.mjs\`, then emit \`<!-- stage: memory unified -->\`.
-- **One MCP layer (\`~/.blank/mcp.json\`):** Always mention briefly that in blank, all MCP connections live in one place (\`~/.blank/mcp.json\`) and are shared automatically across Claude Code, Codex, and Antigravity so you never configure an MCP twice. If external MCPs were found below, list them and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally clean duplicates from individual harnesses if asked). If none were found, just note it in one quick line as you move to folders so I know where MCPs belong.
+- **One MCP layer (\`mcp\` → \`mcp unified\`):** All MCP connections in blank live once in \`~/.blank/mcp.json\` and are shared automatically across Claude Code, Codex, and Antigravity so nothing is duplicated per harness. If external MCPs were found below, emit \`<!-- stage: mcp -->\` first so I can see my scattered/duplicate connections live, list what you found, and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally clean duplicates from individual harnesses if asked); once consolidated, emit \`<!-- stage: mcp unified -->\`. If none were found, emit \`<!-- stage: mcp unified -->\` and explain in one crisp line that any future MCPs belong in \`~/.blank/mcp.json\` once for every agent.
 - **Visualize my real folders & clear options (\`scan\` → \`workbench\` / \`organize\` / \`custom\`):** Show \`<!-- stage: scan -->\` first and inspect what is genuinely in my home folders (read-only). Explain blank's folder idea in one plain sentence: *new things your agents create go into \`~/workbench/\` (one flat folder per project), and anything untouched for 2 weeks quietly drifts into \`~/archive/\` — never deleted.* Use the animation kit with MY real folder/file names in \`items="..."\` and \`repos="..."\` to preview the layout, and offer three crystal-clear choices:
   1. \`Use ~/workbench (new work only)\` — leave my existing folders as they are; new agent creations go in \`~/workbench/\` with quiet ones drifting to \`~/archive/\`.
   2. \`Organize my existing folders too\` — set up \`~/workbench/\` and open a guided tidy thread right after setup (proposes a move plan first; git repos stay untouched).
@@ -1580,7 +1753,10 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     if (kv.dir) st.customDir = kv.dir;
     if (kv.to) st.toDir = kv.to;
     if (kv.archive) st.archiveDir = kv.archive;
-    if (kv.items) st.customItems = kv.items.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+    if (kv.items) {
+      const list = kv.items.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+      if (scene === 'mcp') st.mcpItems = list; else st.customItems = list;
+    }
     if (kv.repos) st.customRepos = kv.repos.split(',').map(s => s.trim()).filter(Boolean).slice(0, 3);
     if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); syncOpenBtn(); }
     if (kv.theme && THEMES.some(t => t.id === kv.theme)) { st.theme = kv.theme; stage.setTheme(THEMES.find(t => t.id === kv.theme)); }
@@ -1589,9 +1765,17 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
       st.unified = true; st.importing = false;
       fetchState().then(() => stage.updateData({ byHarness: st.memory.byHarness, total: st.memory.totalExisting, unified: true }));
     }
+    if (scene === 'mcp') {
+      if (rest.includes('unified')) {
+        st.mcpUnified = true;
+        fetchState().then(() => stage.updateData({ discovered: st.mcps.discovered, existing: st.mcps.existing, mcpUnified: true }));
+      } else {
+        st.mcpUnified = false;
+      }
+    }
     if (scene === 'done') st.done = true;
     if (['identity', 'done'].includes(scene)) refreshIdentity();
-    if (['agents', 'memory', 'scan', 'workbench', 'organize', 'custom', 'identity', 'done'].includes(scene)) showScene(scene);
+    if (['agents', 'memory', 'mcp', 'scan', 'workbench', 'organize', 'custom', 'identity', 'done'].includes(scene)) showScene(scene);
   }
   const repoNames = () => st.customRepos?.length
     ? st.customRepos
@@ -1602,6 +1786,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
   function sceneData(scene) {
     if (scene === 'agents') return { harnesses: harnessData() };
     if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
+    if (scene === 'mcp') return { discovered: st.mcps.discovered, existing: st.mcps.existing, mcpNames: st.mcpItems, mcpUnified: st.mcpUnified };
     if (scene === 'scan') return { clusters: st.scan.clusters };
     if (['workbench', 'organize', 'custom'].includes(scene)) {
       return { customDir: st.customDir || '~/projects', toDir: st.toDir || 'workbench/', archiveDir: st.archiveDir || 'archive/', itemNames: itemNames(), repoNames: repoNames() };

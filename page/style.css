@@ -419,9 +419,9 @@ button.live-chip:hover { filter: brightness(1.03); }
 .ask .from span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
-   word, 4 Dec). At rest on phones: slightly narrower with even 28px padding left, right and underneath; in type focus
+   word, 4 Dec). At rest on phones: narrower with even 24px padding left, right and underneath; in type focus
    (keyboard up), smoothly widens to 16px sides with matching 16px bottom padding. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 28px max(28px, env(safe-area-inset-bottom)); pointer-events: none; transition: padding 0.34s var(--ease-fluid); }
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 24px max(24px, env(safe-area-inset-bottom)); pointer-events: none; transition: padding 0.34s var(--ease-fluid); }
 #foot.typing, #foot:has(#text:focus) { padding: 4px 16px 16px; }
 @media (min-width: 760px) {
   #foot { padding: 4px 24px max(24px, env(safe-area-inset-bottom)); }
@@ -466,25 +466,28 @@ button.live-chip:hover { filter: brightness(1.03); }
 .tray-item .chip { display: block; margin: 0; max-width: 180px; height: 64px; line-height: 56px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tray-item .close { position: absolute; top: -12px; right: -12px; width: 32px; height: 32px; background: var(--ground); box-shadow: var(--frost-shadow); }
 .tray-item .close::before { width: 16px; height: 16px; }
-/* The input bar: full-width text area on the left, with the 3 action buttons (+, mic, send) stacked vertically
-   on the right and centred cleanly. Empty: mic carries the blue; ready to send: send takes the blue. */
-#recorder { display: flex; align-items: center; gap: 4px; padding: var(--inset); border-radius: var(--r-surface); }
-#composer { display: flex; align-items: stretch; gap: 8px; padding: 11px 11px 11px 20px; border-radius: var(--c-surface); }
-.composer-acts { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: none; }
-#composer .icon, #composer .mic { width: 34px; height: 34px; }
-#composer .icon::before, #composer .mic::before { width: 18px; height: 18px; }
-#text { flex: 1; min-width: 0; min-height: 110px; max-height: 40vh; padding: 8px 2px; border: 0; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 22px; }
+/* The input bar: symmetric 2 buttons left (back, plus), text in the middle, 2 buttons right (mic, send),
+   all vertically centred cleanly inside a sleek 56px capsule. Empty: mic carries the blue; ready: send takes the blue. */
+#composer, #recorder { display: flex; align-items: center; gap: 2px; padding: var(--inset); border-radius: var(--r-surface); }
+#composer .icon, #composer .mic { width: 40px; height: 40px; }
+#composer .icon::before, #composer .mic::before { width: 20px; height: 20px; }
+#comp-back { color: var(--muted); }
+#comp-back:hover { color: var(--ink); background: var(--fill); }
+@media (max-width: 759px) { #bar #back { display: none; } }
+@media (min-width: 760px) { #comp-back { display: none; } }
+#text { flex: 1; min-width: 0; min-height: 40px; max-height: 40vh; padding: 9px 6px; border: 0; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 22px; }
 #text::placeholder { color: var(--muted); }
 #attach { color: var(--muted); }
 #attach:hover { color: var(--ink); background: var(--fill); }
-#attach::before { width: 19px; height: 19px; }
+#attach::before { width: 21px; height: 21px; }
 .send { background: var(--fill); }
 .send:disabled { opacity: 0.4; }
 #composer.ready .mic { background: var(--fill-2); color: var(--ink); box-shadow: none; }
 #composer.ready .mic:active { background: var(--sep-strong); color: var(--ink); }
 .answer-line .mic-icon { background: var(--fill-2); }
-/* A short word that something failed: floats above the island, so the bar keeps its height. */
-#foot > #flash { position: absolute; bottom: 100%; left: 50%; width: max-content; max-width: min(calc(100% - 24px), var(--col)); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: var(--r-pill); font-size: 13.5px; color: var(--record); text-align: center; pointer-events: none; }
+/* A short word that something failed: floats above the island (and safely above the home dock on dashboard). */
+#foot > #flash { position: absolute; bottom: 100%; left: 50%; z-index: 35; width: max-content; max-width: min(calc(100% - 24px), var(--col)); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: var(--r-pill); font-size: 13.5px; color: var(--record); text-align: center; pointer-events: none; }
+.home #foot > #flash { bottom: calc(var(--dock-gap) + var(--dock-h) + 14px); }
 /* The mic while the microphone is readied: its mark turns into a small ring that turns, in the button; nothing else moves. */
 :is(.mic, .mic-icon).opening::before { width: 16px; height: 16px; background: none; -webkit-mask: none; mask: none; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--r-round); animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }

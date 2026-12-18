@@ -247,7 +247,11 @@ export async function saveLiveConfig(root, opts = {}, { fetchImpl = fetch } = {}
 export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL, harnesses = [], threads = [] } = {}) {
   const name = appName && appName.toLowerCase() !== 'blank' ? `${appName} (built on blank)` : 'blank';
   const hList = harnesses.length ? harnesses.join(', ') : 'claude, codex, antigravity';
-  const active = threads.filter(t => !t.archived).slice(0, 12);
+  const now = Date.now();
+  const isTucked = t => Boolean(t.parent && threads.some(p => p.id === t.parent && !p.archived));
+  const active = threads.filter(t => !t.archived && !isTucked(t) && (
+    t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
+  )).slice(0, 12);
   const snap = active.length
     ? active.map(t => {
         const st = t.busy ? `working (${t.doing?.text || 'busy'})` : t.asked?.length ? `waiting on person (${t.asked.length} question)` : 'idle';

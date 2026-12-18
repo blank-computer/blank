@@ -668,12 +668,17 @@ const http = createServer(async (req, res) => {
       try {
         if (name === 'list_threads') {
           const all = await threads();
-          const list = all.filter(t => args.include_archived || !t.archived).slice(0, 25).map(t => ({
+          const now = Date.now();
+          const isTucked = t => Boolean(t.parent && all.some(p => p.id === t.parent && !p.archived));
+          const isDashboardActive = t => !t.archived && !isTucked(t) && (
+            t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
+          );
+          const list = all.filter(t => args.include_archived ? true : isDashboardActive(t)).slice(0, 25).map(t => ({
             id: t.id, title: t.title || 'Untitled', harness: t.harness,
             state: t.busy ? `working: ${t.doing?.text ?? 'busy'}` : t.asked?.length ? 'waiting' : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle',
             archived: t.archived,
             asked: (t.asked || []).map(q => ({ id: q.id, question: q.questions?.[0]?.question || q.title || '', options: (q.questions?.[0]?.options || q.options || []).map(o => typeof o === 'string' ? o : o.label) })),
-            shown: (t.shown || []).slice(-6).reverse().map((s, idx) => ({ index: idx, seq: s.seq, title: s.title || s.name || s.path || s.url || '', mime: s.mime || '', url: s.url || null, hasFile: Boolean(s.path) })),
+            shown: (t.shown || []).slice(-6).reverse().map((s, idx) => ({ index: idx, seq: s.seq, kind: s.kind || '', title: s.title || s.name || s.path || s.url || '', url: s.url || null, hasFile: Boolean(s.path) })),
             last: t.last?.text ? t.last.text.slice(0, 280) : null,
           }));
           return json(res, 200, cleanMask({ ok: true, threads: list }));
@@ -759,29 +764,45 @@ const http = createServer(async (req, res) => {
           const tid = String(args.thread_id || '').trim();
           if (tid && known(tid)) {
             const meta = readMetaCached(tid);
-            const shownList = Array.isArray(meta.shown) ? [...meta.shown].reverse() : [];
+            let shownList = Array.isArray(meta.shown) && meta.shown.length ? [...meta.shown].reverse() : [];
+            if (!shownList.length) {
+              const slice = readLogSlice(tid, null, null, true);
+              shownList = slice.events.filter(e => e.type === 'shown' && (e.path || e.url)).reverse();
+            }
             const idx = Math.max(0, Number(args.index) || 0);
             const item = shownList[idx];
             if (item) {
-              const src = item.url || `/shown/${tid}/${item.seq}/${encodeURIComponent(item.name || 'file')}`;
-              return json(res, 200, cleanMask({
-                ok: true,
-                stage: {
-                  kind: 'media',
-                  threadId: tid,
-                  threadTitle: meta.title || 'Thread',
-                  title: args.title || item.title || item.name || meta.title || 'Shown',
-                  src,
-                  mime: item.mime || (item.url ? 'text/html' : ''),
-                  isUrl: Boolean(item.url),
-                },
-              }));
+              const kind = item.kind || (item.url ? 'page' : /\.(png|jpe?g|gif|webp|svg)$/i.test(item.path || '') ? 'image' : /\.(mp4|webm|mov)$/i.test(item.path || '') ? 'video' : /\.(mp3|wav|ogg|m4a)$/i.test(item.path || '') ? 'audio' : /\.html?$/i.test(item.path || '') ? 'page' : 'file');
+              let src = item.url || '';
+              if (!src && item.seq) {
+                if (kind === 'page' && item.path) {
+                  src = `/shown/${tid}/${item.seq}.${mac(tid, item.seq)}/${encodeURIComponent(basename(item.path))}`;
+                } else {
+                  src = `/file?thread=${encodeURIComponent(tid)}&seq=${item.seq}${kind === 'video' || kind === 'audio' ? '&stream=1' : ''}`;
+                }
+              }
+              const mime = item.mime || ({ image: 'image/png', video: 'video/mp4', audio: 'audio/mpeg', page: 'text/html' })[kind] || '';
+              if (src) {
+                return json(res, 200, cleanMask({
+                  ok: true,
+                  stage: {
+                    kind: 'media',
+                    mediaKind: kind,
+                    threadId: tid,
+                    threadTitle: meta.title || 'Thread',
+                    title: args.title || item.title || (item.path ? basename(item.path) : '') || meta.title || 'Shown',
+                    src,
+                    mime,
+                    isUrl: Boolean(item.url),
+                  },
+                }));
+              }
             }
           }
           if (typeof args.url === 'string' && /^https?:\/\//i.test(args.url.trim())) {
             return json(res, 200, cleanMask({
               ok: true,
-              stage: { kind: 'media', title: args.title || args.url.trim(), src: args.url.trim(), mime: 'text/html', isUrl: true },
+              stage: { kind: 'media', mediaKind: 'page', title: args.title || args.url.trim(), src: args.url.trim(), mime: 'text/html', isUrl: true },
             }));
           }
           return json(res, 200, { ok: false, error: 'No shown item found for that thread (or pass a valid https URL).' });

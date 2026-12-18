@@ -12,6 +12,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
   let pc = null, dc = null, micStream = null, audioEl = null, ac = null;
   let localAnalyser = null, remoteAnalyser = null;
   let active = false, connecting = false, muted = false, speaking = false;
+  let responseInFlight = false, pendingTools = 0, needResponse = false;
   let transcriptOpen = false, setupOpen = false;
   let stageItem = null; // { kind: 'media'|'question', ... }
   let chips = []; // [{ label, threadId }]
@@ -203,15 +204,16 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
 
     if (stageItem.kind === 'media') {
       const mime = String(stageItem.mime || '').toLowerCase();
-      if (mime.startsWith('image/')) {
+      const mk = stageItem.mediaKind || '';
+      if (mk === 'image' || mime.startsWith('image/')) {
         const img = document.createElement('img');
         img.src = stageItem.src; img.alt = stageItem.title || '';
         body.append(img);
-      } else if (mime.startsWith('video/')) {
+      } else if (mk === 'video' || mime.startsWith('video/')) {
         const v = document.createElement('video');
         v.src = stageItem.src; v.controls = true; v.autoplay = true; v.playsInline = true;
         body.append(v);
-      } else if (mime.startsWith('audio/')) {
+      } else if (mk === 'audio' || mime.startsWith('audio/')) {
         const a = document.createElement('audio');
         a.src = stageItem.src; a.controls = true; a.autoplay = true;
         body.append(a);
@@ -327,9 +329,21 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     renderStageCard();
   }
 
+  function requestResponse() {
+    if (dc?.readyState !== 'open') return;
+    if (responseInFlight || pendingTools > 0) {
+      needResponse = true;
+      return;
+    }
+    needResponse = false;
+    responseInFlight = true;
+    dc.send(JSON.stringify({ type: 'response.create' }));
+  }
+
   async function runTool(callId, name, rawArgs) {
     let args = {};
     try { args = rawArgs ? JSON.parse(rawArgs) : {}; } catch {}
+    pendingTools++;
     const labelMap = {
       list_threads: 'Checking threads…',
       read_thread: 'Reading thread…',
@@ -345,47 +359,55 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       clear_view: 'Clearing view…',
     };
     setStatusText(labelMap[name] || 'Working…');
-    const res = await fetch('/live/tool', {
-      method: 'POST', headers: auth(), body: JSON.stringify({ name, args }),
-    }).then(r => r.json()).catch(e => ({ ok: false, error: String(e) }));
+    try {
+      const res = await fetch('/live/tool', {
+        method: 'POST', headers: auth(), body: JSON.stringify({ name, args }),
+      }).then(r => r.json()).catch(e => ({ ok: false, error: String(e) }));
 
-    if (res?.ok) {
-      if (name === 'start_thread') addChip(`Started "${res.title}" · ${res.harness}`, res.id);
-      else if (name === 'send_to_thread') addChip(`Relayed to "${res.title}"`, res.id);
-      else if (name === 'close_thread') addChip(`Closed "${res.title}"`, null);
-      else if (name === 'stop_thread') addChip('Stopped thread', res.id);
-      else if (name === 'answer_question') {
-        addChip('Answered question', res.id);
-        if (stageItem?.kind === 'question' && stageItem.question?.id === args.question_id) {
-          stageItem = null; renderStageCard();
-        }
-      } else if (res.stage) {
-        if (res.stage.kind === 'clear') {
-          stageItem = null; renderStageCard();
-        } else if (res.stage.kind === 'browser') {
-          onOpenBrowser?.(res.stage.url);
-        } else if (res.stage.kind === 'media' || res.stage.kind === 'question') {
-          stageItem = res.stage;
-          onStage?.();
-          renderStageCard();
+      if (res?.ok) {
+        if (name === 'start_thread') addChip(`Started "${res.title}" · ${res.harness}`, res.id);
+        else if (name === 'send_to_thread') addChip(`Relayed to "${res.title}"`, res.id);
+        else if (name === 'close_thread') addChip(`Closed "${res.title}"`, null);
+        else if (name === 'stop_thread') addChip('Stopped thread', res.id);
+        else if (name === 'answer_question') {
+          addChip('Answered question', res.id);
+          if (stageItem?.kind === 'question' && stageItem.question?.id === args.question_id) {
+            stageItem = null; renderStageCard();
+          }
+        } else if (res.stage) {
+          if (res.stage.kind === 'clear') {
+            stageItem = null; renderStageCard();
+          } else if (res.stage.kind === 'browser') {
+            onOpenBrowser?.(res.stage.url);
+          } else if (res.stage.kind === 'media' || res.stage.kind === 'question') {
+            stageItem = res.stage;
+            onStage?.();
+            renderStageCard();
+          }
         }
       }
-    }
 
-    if (dc?.readyState === 'open') {
-      dc.send(JSON.stringify({
-        type: 'conversation.item.create',
-        item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(res) },
-      }));
-      dc.send(JSON.stringify({ type: 'response.create' }));
+      if (dc?.readyState === 'open') {
+        dc.send(JSON.stringify({
+          type: 'conversation.item.create',
+          item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(res) },
+        }));
+      }
+    } finally {
+      pendingTools = Math.max(0, pendingTools - 1);
+      requestResponse();
+      setStatusText(muted ? 'Muted' : 'Listening');
     }
-    setStatusText(muted ? 'Muted' : 'Listening');
   }
 
   function handleEvent(ev) {
     if (!ev?.type) return;
     if (ev.type === 'session.created' || ev.type === 'session.updated') {
       setStatusText(muted ? 'Muted' : 'Listening');
+      return;
+    }
+    if (ev.type === 'response.created') {
+      responseInFlight = true;
       return;
     }
     if (ev.type === 'input_audio_buffer.speech_started') {
@@ -404,7 +426,9 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     }
     if (ev.type === 'output_audio_buffer.stopped' || ev.type === 'response.done') {
       speaking = false;
+      if (ev.type === 'response.done') responseInFlight = false;
       setStatusText(muted ? 'Muted' : 'Listening');
+      if (ev.type === 'response.done' && needResponse && pendingTools === 0) requestResponse();
       return;
     }
     if ((ev.type === 'response.audio_transcript.done' || ev.type === 'response.output_audio_transcript.done') && ev.transcript) {
@@ -422,7 +446,13 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       return;
     }
     if (ev.type === 'error') {
+      const code = ev.error?.code || '';
       const msg = ev.error?.message || 'Live voice hit an error.';
+      if (code === 'conversation_already_has_active_response' || /already has an active response/i.test(msg)) {
+        responseInFlight = true;
+        needResponse = true;
+        return;
+      }
       setStatusText(msg);
       flash?.(msg);
     }
@@ -508,6 +538,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
 
   function stop() {
     connecting = false; active = false; speaking = false;
+    responseInFlight = false; pendingTools = 0; needResponse = false;
     try { dc?.close(); } catch {}
     try { pc?.close(); } catch {}
     try { micStream?.getTracks().forEach(t => t.stop()); } catch {}
@@ -531,7 +562,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       type: 'conversation.item.create',
       item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: note }] },
     }));
-    if (!speaking) dc.send(JSON.stringify({ type: 'response.create' }));
+    if (!speaking) requestResponse();
   }
 
   // The orb comes in with the dashboard, breathing, before Live is ever started.

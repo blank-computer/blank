@@ -366,9 +366,9 @@ function drawWaiting() {
   const offers = asked.filter(q => q.offer), waiting = asked.filter(q => !q.offer);
   $('waiting').hidden = !waiting.length;
   $('offered').hidden = !offers.length;
-  // The count of what waits on him rides on a thread's back button, the way to the dashboard.
-  for (const b of ['waiting-count', 'badge']) $(b).textContent = waiting.length;
-  $('badge').hidden = !waiting.length;
+  // The count of what waits on him rides on a thread's back button (top on desk, bottom-left in input bar on phone).
+  for (const b of ['waiting-count', 'badge', 'comp-badge']) if ($(b)) $(b).textContent = waiting.length;
+  for (const b of ['badge', 'comp-badge']) if ($(b)) $(b).hidden = !waiting.length;
   for (const id of waitingCards.keys()) if (!asked.some(q => q.id === id)) waitingCards.delete(id);
   const cardOf = q => {
     if (!waitingCards.has(q.id)) {
@@ -490,6 +490,7 @@ addEventListener('popstate', e => {
   if (s.thread) openThread(s.thread, null, true); else if (!s.fresh || !state.view?.fresh) goHome(true);
 });
 $('back').onclick = () => goHome();
+if ($('comp-back')) $('comp-back').onclick = () => goHome();
 // The plus: straight into a new thread, or first a small menu when more than one harness is here.
 $('new').onclick = () => {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);

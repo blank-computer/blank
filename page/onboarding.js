@@ -14,12 +14,12 @@ const auth = () => ({ authorization: `Bearer ${localStorage.secret ?? ''}` });
 const qs = new URLSearchParams(location.search);
 const KIT_MODE = qs.get('kit') === '1';
 
-// The ground of each theme as a lit gradient (top, bottom), like blank.computer's warm grey.
+// The ground of each theme as a lit gradient (top, bottom), matching blank's real cobalt/theme accent.
 const THEMES = [
-  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: 'rgba(18,18,18,.82)', mark: '#3D3B3B', dot: '#E6E5E5' },
-  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: 'rgba(27,25,23,.82)', mark: '#57524B', dot: '#E9E4D8' },
-  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: 'rgba(17,22,29,.82)', mark: '#394657', dot: '#C6CCD4' },
-  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: 'rgba(22,27,22,.82)', mark: '#2D6B4F', dot: '#C9D1C8' },
+  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#5A78FF', accentDeep: '#3D5BFF', mark: '#1C2FB0', dot: '#E6E5E5' },
+  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', accentDeep: '#2B48BF', mark: '#233D9E', dot: '#E9E4D8' },
+  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', accentDeep: '#1E54D9', mark: '#1942AD', dot: '#C6CCD4' },
+  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', accentDeep: '#216144', mark: '#1A5238', dot: '#C9D1C8' },
 ];
 
 const HARN = [
@@ -870,7 +870,8 @@ function createStage(canvas, card) {
       palT = { top: hex(th.top), bottom: hex(th.bottom), ink: hex(th.ink), mark: hex(th.mark) };
       const root = document.documentElement.style;
       root.setProperty('--ob-ink', th.ink);
-      root.setProperty('--ob-hover', th.accent);
+      root.setProperty('--accent', th.accent);
+      root.setProperty('--accent-deep', th.accentDeep || th.accent);
       root.setProperty('--accent-mark', th.mark);
     },
     setPane(p) { paneAt = p; },
@@ -921,7 +922,7 @@ async function runOnboarding() {
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] },
     scene: 'agents', mode: null, customDir: '', toDir: '', archiveDir: '', customItems: null, customRepos: null, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
-    ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false,
+    ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
   function syncIcon(ver) {
@@ -1218,11 +1219,14 @@ Your **animation kit** — put one hidden directive line at the start of any rep
 <!-- stage: done -->                                            ready to enter
 
 Core principles to guide a natural, personal setup (adapt the flow to what is actually on my machine):
-- **One home machine & unified memory (\`memory\`):** Check whether I only run agents here or also on other machines/servers/cloud (explain in one line that blank keeps one home machine for \`~/.blank/\` so memory never splits; other devices connect over Tailscale). If this is the home machine and I have past sessions, offer to copy them into \`~/.blank/record/\` (originals untouched) by running \`node ~/blank/import.mjs\`, then emit \`<!-- stage: memory unified -->\`.
-- **One MCP layer (\`~/.blank/mcp.json\`):** All MCP connections should live once in \`~/.blank/mcp.json\` so every harness (Claude Code, Codex, Antigravity) shares them instead of duplicating connections per harness. If you see MCPs in my other harnesses (or want to check quickly), tell me what you found and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally remove duplicates from individual harnesses if I ask). Skip this if there are none and I don't use MCPs.
-- **Visualize my real folders & suggest an improvement (\`scan\` → \`workbench\` / \`organize\` / \`custom\`):** Show \`<!-- stage: scan -->\` first and inspect what is genuinely in my home folders (read-only). Then use the animation kit with MY real folder/file names in \`items="..."\` and \`repos="..."\` to visualize a tailored improvement for *my* setup based on blank's ideas (one flat named folder per creation in \`~/workbench/\`, quiet ones drifting to \`~/archive/\`, live git repos left untouched — or keeping/adapting my own folder structure if that fits me better). Always let me choose or tweak it rather than forcing a canned preset.
-- **Make it mine (\`identity\`):** Preview light (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`) with \`theme=...\`, ask if I want my own name (default "blank"), and if I ask for a custom icon, write clean vector SVG code directly to \`~/.blank/icon.svg\` (transparent background or full-bleed vector — never a PNG sticker on a box; it appears live on the tile).
-- **Finish (\`done\`):** Confirm what we set up, emit \`<!-- stage: done -->\`, and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
+- **Welcome, one home machine & unified memory (\`memory\`):** Open by greeting me warmly in one sentence mentioning what blank is (**one unified interface and one shared memory across all my AI harnesses**), then ask whether I run agents only on this computer or across other machines too (blank keeps one home machine for \`~/.blank/\` so memory never splits; other devices connect over Tailscale). Once confirmed, offer to copy my past sessions into \`~/.blank/record/\` (originals untouched) by running \`node ~/blank/import.mjs\`, then emit \`<!-- stage: memory unified -->\`.
+- **One MCP layer (\`~/.blank/mcp.json\`):** Always mention briefly that in blank, all MCP connections live in one place (\`~/.blank/mcp.json\`) and are shared automatically across Claude Code, Codex, and Antigravity so you never configure an MCP twice. If external MCPs were found below, list them and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally clean duplicates from individual harnesses if asked). If none were found, just note it in one quick line as you move to folders so I know where MCPs belong.
+- **Visualize my real folders & clear options (\`scan\` → \`workbench\` / \`organize\` / \`custom\`):** Show \`<!-- stage: scan -->\` first and inspect what is genuinely in my home folders (read-only). Explain blank's folder idea in one plain sentence: *new things your agents create go into \`~/workbench/\` (one flat folder per project), and anything untouched for 2 weeks quietly drifts into \`~/archive/\` — never deleted.* Use the animation kit with MY real folder/file names in \`items="..."\` and \`repos="..."\` to preview the layout, and offer three crystal-clear choices:
+  1. \`Use ~/workbench (new work only)\` — leave my existing folders as they are; new agent creations go in \`~/workbench/\` with quiet ones drifting to \`~/archive/\`.
+  2. \`Organize my existing folders too\` — set up \`~/workbench/\` and open a guided tidy thread right after setup (proposes a move plan first; git repos stay untouched).
+  3. \`Keep my current folder setup\` — I already have a folder system; tell blank where new work goes and don't move anything automatically.
+- **Make it mine (\`identity\`):** Preview light (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`) with \`theme=...\`, then ask if I want to give blank my own name or custom icon. **Fast icon rule:** if I ask for a custom icon, write ONE clean minimal \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">\` directly to \`~/.blank/icon.svg\` in a single file write — DO NOT inspect blank's source files or render PNG previews with rsvg/magick; keep it under ~30 lines of crisp bold vector shapes on a transparent background so it appears live on the tile within seconds.
+- **Finish (\`done\`):** Confirm what we set up (if I chose \`Organize my existing folders too\`, mention that pressing Open will start a fresh thread ready to plan the tidy), emit \`<!-- stage: done -->\`, and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
 Do not write \`~/.blank/prompt.md\`, \`name\`, \`theme.css\`, or \`onboarded\` yourself unless I ask for custom folder notes, a custom icon, or \`~/.blank/mcp.json\`: pressing Open saves my workspace, theme, and name from your directives and archives this setup thread cleanly.
 
 What is on this computer right now (read-only snapshot):
@@ -1235,7 +1239,7 @@ Existing MCP servers in ~/.blank/mcp.json: ${existingMcp}
 MCP servers found in other harnesses:
 ${mcpLines}
 
-Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and ask whether I run agents only on this computer or across other machines too (with \`ask\`).`;
+Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence mentioning blank's unified interface and shared memory across all my harnesses, and ask whether I run agents only on this computer or across other machines too (with \`ask\`).`;
   }
 
   // ---------- phase 2: the conversation ----------
@@ -1349,18 +1353,23 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
         <div class="ob-working" id="ob-working" hidden><span class="ob-breath"><i></i><i></i><i></i></span><span class="ob-doing"></span><button class="ob-link" id="ob-stop" type="button">Stop</button></div></div>
       <form class="ob-composer" id="ob-composer">
         <textarea id="ob-say" rows="1" placeholder="Message ${esc(name)}…" aria-label="Message ${esc(name)}"></textarea>
-        <button class="ob-icon ob-mic" id="ob-mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg></button>
+        <button class="ob-icon ob-mic" id="ob-mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 20 20"><path d="M3 8.5v3M6.5 6v8M10 3v14M13.5 6v8M17 8.5v3"/></svg></button>
         <button class="ob-icon ob-send" id="ob-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
       </form>`;
     log = inner.querySelector('#ob-log'); asksEl = inner.querySelector('#ob-asks'); live = inner.querySelector('#ob-live');
     working = inner.querySelector('#ob-working'); say = inner.querySelector('#ob-say');
+    const comp = inner.querySelector('#ob-composer');
     renderChatHead();
     inner.querySelector('#ob-back').onclick = backToAgents;
     inner.querySelector('#open-btn').onclick = finish;
     inner.querySelector('#ob-stop').onclick = () => send({ op: 'interrupt', thread: st.thread });
-    inner.querySelector('#ob-composer').onsubmit = e => { e.preventDefault(); submit(); };
+    comp.onsubmit = e => { e.preventDefault(); submit(); };
     say.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
-    say.oninput = () => { say.style.height = 'auto'; say.style.height = Math.min(say.scrollHeight, 110) + 'px'; };
+    say.oninput = () => {
+      say.style.height = 'auto';
+      say.style.height = Math.min(say.scrollHeight, 110) + 'px';
+      comp.classList.toggle('ready', Boolean(say.value.trim()));
+    };
     const mic = inner.querySelector('#ob-mic');
     mic.hidden = !st.voice;
     mic.onclick = () => voice(mic);
@@ -1383,10 +1392,14 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
   function note(text, level = '') { if (!log) return; const p = document.createElement('p'); p.className = `ob-sys ${level}`; p.textContent = text; add(p); }
   const strip = text => String(text).replace(DIRECTIVE, '').replace(/<!--\s*stage:[^>]*$/, '').trim();
 
+  let iconPoll = null;
   function showWorking() {
     if (!working) return;
     working.hidden = !st.busy;
     working.querySelector('.ob-doing').textContent = st.doing || 'Thinking';
+    if (st.busy && ['identity', 'done'].includes(st.scene)) {
+      if (!iconPoll) iconPoll = setInterval(refreshIdentity, 2000);
+    } else if (iconPoll) { clearInterval(iconPoll); iconPoll = null; }
     if (st.busy && near()) toEnd();
   }
 
@@ -1397,10 +1410,13 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     st.mine.add(ref);
     if (!send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text }], from: 'page', ref })) return note('Offline. Try again in a moment.', 'warn');
     for (const id of [...asks.keys()]) settleAsk(id, null);   // words answer whatever was open
+    if (st.scene === 'memory' && !st.unified && /\b(yes|copy|import|sure|do it|go ahead)\b/i.test(text)) {
+      st.importing = true; stage.updateData({ importing: true });
+    }
     stuck = true;
     bubble(text);
     say.value = ''; say.oninput();
-    st.busy = true; st.doing = ''; showWorking();
+    st.busy = true; st.doing = ''; st.turnMsg = false; st.pendingAsks = []; showWorking();
   }
 
   // ---------- events from the thread ----------
@@ -1437,11 +1453,16 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     }
     return false;
   }
+  function flushPendingAsks() {
+    if (!st.pendingAsks.length) return;
+    const items = st.pendingAsks.splice(0);
+    for (const it of items) ask(it.id, it.q, it.permission);
+  }
   function onEvent(e) {
     if (e.seq) { if (e.seq <= st.last) return; st.last = e.seq; }
     if (e.parent) return;
     if (e.type === 'prompt') {
-      st.busy = true; st.doing = '';
+      st.busy = true; st.doing = ''; st.turnMsg = false; st.pendingAsks = [];
       if (e.ref === st.kickRef || st.mine.has(e.ref) || e.from === 'answer' || e.from === 'welcome') return showWorking();
       const text = (e.blocks || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
       if (text && e.from !== 'agent') bubble(text);
@@ -1457,14 +1478,16 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       st.doing = ''; showWorking();
       directives(e.text);
       const body = strip(e.text);
-      if (body && !isDupAgent(body)) { st.hadReply = true; const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+      if (body && !isDupAgent(body)) { st.hadReply = true; st.turnMsg = true; const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+      flushPendingAsks();
       return;
     }
     if (e.type === 'question.asked' || e.type === 'permission.asked') {
       const q = e.type === 'permission.asked' ? { question: e.title, options: (e.options || []).map(label => ({ label })) } : e.questions?.[0] ?? { question: '', options: [] };
+      if (e.type === 'question.asked' && st.busy && !st.turnMsg) { st.pendingAsks.push({ id: e.id, q, permission: false }); return; }
       return ask(e.id, q, e.type === 'permission.asked');
     }
-    if (e.type === 'answered') { settleAsk(e.id, e.answer); return; }
+    if (e.type === 'answered') { st.pendingAsks = st.pendingAsks.filter(x => x.id !== e.id); settleAsk(e.id, e.answer); return; }
     if (e.type === 'tool.started') {
       st.doing = String(e.title || e.name || 'Working').replace(/\s+/g, ' ').slice(0, 60);
       if (/import\.mjs/.test(st.doing) && st.scene === 'memory') { st.importing = true; stage.updateData({ importing: true }); }
@@ -1476,9 +1499,10 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       if (['identity', 'done'].includes(st.scene)) refreshIdentity();
       if (st.live) {
         const body = strip(st.live);
-        if (body && !isDupAgent(body)) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+        if (body && !isDupAgent(body)) { st.hadReply = true; st.turnMsg = true; const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
         st.live = ''; live.hidden = true;
       }
+      flushPendingAsks();
       if (e.reason === 'error') { note(e.error || 'The agent stopped with an error.', 'warn'); offerSwitch(); }
       return showWorking();
     }
@@ -1503,8 +1527,12 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
   // ---------- choices the agent offers, as frosted pills ----------
   function previewOf(label) {
     const l = label.toLowerCase();
-    const theme = THEMES.find(t => new RegExp(`\\b(${t.id}|${t.label.toLowerCase()}${t.id === 'stock' ? '|gray|stock' : ''})\\b`).test(l));
-    const scene = /organi[sz]/.test(l) ? 'organize' : /own folder|custom|my own|elsewhere/.test(l) ? 'custom' : /workbench/.test(l) ? 'workbench' : null;
+    const inIdentity = ['identity', 'done'].includes(st.scene);
+    const inFolders = ['scan', 'workbench', 'organize', 'custom'].includes(st.scene);
+    const theme = inIdentity ? THEMES.find(t => new RegExp(`\\b(${t.id}|${t.label.toLowerCase()}${t.id === 'stock' ? '|gray|stock' : ''})\\b`).test(l)) : null;
+    const scene = inFolders
+      ? (/organi[sz]|tidy/.test(l) ? 'organize' : /own folder|current folder|keep my current|custom folder|elsewhere/.test(l) ? 'custom' : /workbench/.test(l) ? 'workbench' : null)
+      : null;
     return { theme, scene };
   }
   function ask(id, q, permission) {
@@ -1538,10 +1566,13 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
         if (!send({ op: 'respond', thread: st.thread, id, answer: label })) return note('Offline. Try again in a moment.', 'warn');
         if (pv.theme) { st.theme = pv.theme.id; stage.setTheme(pv.theme); }
         if (pv.scene) { st.mode = pv.scene; showScene(pv.scene); }
+        if (st.scene === 'memory' && !st.unified && /\b(yes|copy|import)\b/i.test(label)) {
+          st.importing = true; stage.updateData({ importing: true });
+        }
         settleAsk(id, label);
         stuck = true;
         bubble(b.textContent);
-        st.busy = true; st.doing = ''; showWorking();
+        st.busy = true; st.doing = ''; st.turnMsg = false; st.pendingAsks = []; showWorking();
       };
       pills.append(b);
     }

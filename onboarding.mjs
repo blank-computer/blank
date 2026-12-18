@@ -270,9 +270,7 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
   const tasks = [];
   if (mode === 'organize') {
     tasks.push(
-      'I just finished onboarding and want your help organizing the existing folders on my computer into ~/workbench/ (with older quiet stuff in ~/archive/). ' +
-      'First inspect my existing folders (especially loose generated outputs and Desktop/Downloads/Projects clutter), keep active git repos and running services safe, ' +
-      'and propose a clear move plan using `ask` before moving anything. Never delete files.'
+      'Help me organize my existing home folders into ~/workbench/ (with quiet stuff in ~/archive/). Inspect first, keep git repos safe, and propose a move plan before moving anything.'
     );
   }
   if (opts.otherTools) {

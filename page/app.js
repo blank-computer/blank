@@ -1397,7 +1397,8 @@ async function welcome(asked) {
     sessionStorage.removeItem('blank.starterHarness');
     openFresh(chosen);
     $('text').value = starter;
-    updateSend();
+    fit();
+    saveDraft();
     return;
   }
   if (!asked) {

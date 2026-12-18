@@ -62,6 +62,77 @@ export function scanComputer(home = homedir()) {
   return { home, clusters, totalRepos, totalItems };
 }
 
+/** Fast, read-only scan of MCP servers configured across individual harnesses and tools. */
+export function scanMcps(home = homedir(), root = null) {
+  const existing = [];
+  if (root) {
+    try {
+      const raw = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8'));
+      const map = raw?.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
+      if (map && typeof map === 'object') {
+        for (const [k, v] of Object.entries(map)) if (k !== 'blank' && v && !v.disabled) existing.push(k);
+      }
+    } catch {}
+  }
+
+  const discovered = [];
+  const skip = new Set(['blank', 'imperfect']);
+  const add = (name, source, path, cfg) => {
+    if (!name || skip.has(name.toLowerCase()) || !cfg || typeof cfg !== 'object' || cfg.disabled) return;
+    const kind = cfg.url ? 'url' : cfg.command ? 'stdio' : null;
+    if (!kind) return;
+    discovered.push({ name, source, path, kind, target: String(cfg.url || cfg.command).slice(0, 120) });
+  };
+
+  const jsonSources = [
+    ['Claude Code', join(home, '.claude.json')],
+    ['Claude Code', join(home, '.claude', 'settings.json')],
+    ['Antigravity', join(home, '.gemini', 'antigravity', 'mcp_config.json')],
+    ['Gemini', join(home, '.gemini', 'settings.json')],
+    ['Cursor', join(home, '.cursor', 'mcp.json')],
+    ['Claude Desktop', join(home, '.config', 'Claude', 'claude_desktop_config.json')],
+    ['Claude Desktop', join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')],
+  ];
+  for (const [source, path] of jsonSources) {
+    if (!existsSync(path)) continue;
+    try {
+      const raw = JSON.parse(readFileSync(path, 'utf8'));
+      if (raw?.mcpServers && typeof raw.mcpServers === 'object') {
+        for (const [name, cfg] of Object.entries(raw.mcpServers)) add(name, source, path.replace(home, '~'), cfg);
+      }
+      if (raw?.projects && typeof raw.projects === 'object') {
+        for (const proj of Object.values(raw.projects)) {
+          if (proj?.mcpServers && typeof proj.mcpServers === 'object') {
+            for (const [name, cfg] of Object.entries(proj.mcpServers)) add(name, `${source} (project)`, path.replace(home, '~'), cfg);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const codexToml = join(home, '.codex', 'config.toml');
+  if (existsSync(codexToml)) {
+    try {
+      const text = readFileSync(codexToml, 'utf8');
+      const re = /^\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\]\s*$/gm;
+      const matches = [...text.matchAll(re)];
+      for (let i = 0; i < matches.length; i++) {
+        const m = matches[i];
+        const name = m[1] || m[2] || m[3];
+        if (!name || name.includes('.')) continue;
+        const start = m.index + m[0].length;
+        const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+        const chunk = text.slice(start, end).split(/\n\[/)[0];
+        const url = /^\s*url\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
+        const command = /^\s*command\s*=\s*["']([^"']+)["']/m.exec(chunk)?.[1];
+        add(name, 'Codex', '~/.codex/config.toml', { url, command });
+      }
+    } catch {}
+  }
+
+  return { existing, discovered };
+}
+
 export function isOnboarded(root) {
   return existsSync(join(root, 'onboarded'));
 }
@@ -176,6 +247,23 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
 
   const record = { at: Date.now(), mode, autoTidy, customDir: mode === 'custom' ? customDir : '' };
   writeFileSync(join(root, 'onboarded'), JSON.stringify(record, null, 2) + '\n');
+
+  // Auto-archive the onboarding thread so the user enters a calm, fresh workspace.
+  const tid = String(opts.thread ?? '').trim();
+  if (tid && /^[a-z0-9-]+$/i.test(tid)) {
+    const metaFile = join(root, 'threads', tid, 'meta.json');
+    if (existsSync(metaFile)) {
+      try {
+        const meta = JSON.parse(readFileSync(metaFile, 'utf8'));
+        if (!meta.archived) {
+          meta.archived = true;
+          const tmp = `${metaFile}.tmp`;
+          writeFileSync(tmp, JSON.stringify(meta, null, 2) + '\n');
+          renameSync(tmp, metaFile);
+        }
+      } catch {}
+    }
+  }
 
   // If the user asked for guided organization of existing chaos or importing external tool history,
   // return a crisp opening prompt so blank drops them right into a helpful agent thread.

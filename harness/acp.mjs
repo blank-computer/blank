@@ -107,7 +107,14 @@ export function acpEvents(u, ctx, { started = startedPlain, more = () => [] } = 
 }
 
 const toAcp = b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, data: b.data } : { type: 'text', text: String(b.text ?? '') };
-export const mcpServers = mcp => mcp ? [{ name: 'blank', command: mcp.command, args: mcp.args ?? [], env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }] : [];
+export const mcpServers = (mcp, mcps = null) => [
+  ...Object.entries(mcps || {}).filter(([k, v]) => k !== 'blank' && v && !v.disabled).map(([name, v]) =>
+    v.url
+      ? { name, type: v.type || 'http', url: v.url, headers: Object.entries(v.headers ?? {}).map(([h, val]) => ({ name: h, value: String(val) })) }
+      : { name, command: v.command, args: v.args ?? [], env: Object.entries(v.env ?? {}).map(([k, val]) => ({ name: k, value: String(val) })) }
+  ),
+  ...(mcp ? [{ name: 'blank', command: mcp.command, args: mcp.args ?? [], env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }] : []),
+];
 
 // One thread's session in the harness, behind blank's adapter contract. `h` is what the harness has of its own:
 //   id, name, server            its id, the name it is called in notices, its ACP server (acpServer(...))
@@ -118,7 +125,7 @@ export const mcpServers = mcp => mcp ? [{ name: 'blank', command: mcp.command, a
 //   asks                        its own requests to the client: method -> (params, reply) -> event | undefined
 //   settle(current, sessionId, want, set, emit) model, effort and mode, where they changed
 //   autoAllow                   permission requests are answered "allow" by blank itself in mode auto
-export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emit, server: makeServer = h.server }) {
+export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, mcps, emit, server: makeServer = h.server }) {
   const ctx = {}, shape = { started: h.started, more: h.more };
   const USAGE_POLL_MS = Number(process.env.BLANK_USAGE_POLL_MS) || 10 * 60_000;
   let server = null, sessionId = resume ?? null, opened = null, chain = Promise.resolve(), sending = 0, models = [], set = {};
@@ -145,7 +152,7 @@ export function openAcp(h, { resume, cwd, model, effort, mode = 'auto', mcp, emi
       const current = connect();
       const hello = await current.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'blank', title: 'blank', version: '2' } });
       await h.authenticate?.(current, hello);
-      const params = h.session({ cwd, mode, mcp });
+      const params = h.session({ cwd, mode, mcp, mcps });
       const r = sessionId ? await current.request('session/resume', { sessionId, ...params }) : await current.request('session/new', params);
       sessionId = r.sessionId ?? sessionId;
       models = r.models?.availableModels ?? [];

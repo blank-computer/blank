@@ -24,7 +24,8 @@ Keeping their creations in order is your job, not theirs. Unless `{memory}/promp
 
 This system belongs to them, and what they change lives in `{memory}`, never in the code folder, so updates never break it:
 its name in `name`, its icon in `icon.png` (or `.svg`) (Settings → Look changes both), its theme in `theme.css` (loaded after
-the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`), their apps in `apps.json` and `apps/`,
+the core's style; override `:root` variables such as `--ground`, `--ink`, `--accent`), their shared MCP servers in `mcp.json`
+(loaded into every harness so MCPs are configured once instead of per-harness), their apps in `apps.json` and `apps/`,
 their additions to this prompt in `prompt.md`, and the interface itself in `page/`: a file at `{memory}/page/<path>` is served
 instead of the core's `page/<path>` (copy the core file there and edit the copy), and a file only they have is served too.
 Prefer the smallest: the theme, or a small file of their own, before a copy of a whole core file. Their `page/` is served

@@ -229,7 +229,7 @@ const toClaude = b => b.type === 'image'
   ? { type: 'image', source: { type: 'base64', media_type: b.mimeType, data: b.data } }
   : { type: 'text', text: String(b.text ?? '') };
 
-export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, emit, loaded = () => {}, query = sdkQuery }) {
+export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', mcp, mcps, emit, loaded = () => {}, query = sdkQuery }) {
   const record = process.env.BLANK_RECORD ? f => appendFileSync(process.env.BLANK_RECORD, JSON.stringify(f) + '\n') : () => {};
   const ctx = { resumed: Boolean(resume), effort: effort || null };
   let sessionId = resume ?? null;
@@ -322,8 +322,17 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         settingSources: [], skills: [], disallowedTools: NOISE,
         // No claude.ai connectors; no memory of Claude Code's own: the record is the memory.
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
-        // The kernel tools: always in view, and a call may take a day (Claude Code gives up after 60 s by default).
-        ...(mcp ? { mcpServers: { blank: { type: 'stdio', ...mcp, alwaysLoad: true, timeout: 24 * 3600_000 } } } : {}),
+        // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json.
+        ...(() => {
+          const all = {};
+          for (const [k, v] of Object.entries(mcps || {})) {
+            if (k === 'blank' || !v || v.disabled) continue;
+            if (v.url) all[k] = { type: v.type || 'http', url: v.url, ...(v.headers ? { headers: v.headers } : {}) };
+            else if (v.command) all[k] = { type: 'stdio', command: v.command, args: v.args ?? [], ...(v.env ? { env: v.env } : {}) };
+          }
+          if (mcp) all.blank = { type: 'stdio', ...mcp, alwaysLoad: true, timeout: 24 * 3600_000 };
+          return Object.keys(all).length ? { mcpServers: all } : {};
+        })(),
         permissionMode: permission(mode), allowDangerouslySkipPermissions: true,
         // Fast mode: on unless the thread says off. The SDK needs the opt-in per session.
         extraArgs: { 'fast-mode': fast === false ? 'off' : 'on' },

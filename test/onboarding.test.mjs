@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { applyOnboarding, isOnboarded, markOnboarded, scanComputer } from '../onboarding.mjs';
+import { applyOnboarding, isOnboarded, markOnboarded, scanComputer, scanMcps } from '../onboarding.mjs';
 import { tidy } from '../tools/tidy.mjs';
 
 test('tidy moves only untouched folders from workbench to archive and never deletes', () => {
@@ -73,6 +73,43 @@ test('onboarding scans home read-only and applies workspace rules non-destructiv
 
     markOnboarded(root, { skipped: true });
     assert.equal(isOnboarded(root), true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('onboarding discovers external MCPs, archives setup thread, and syncs custom desktop icon', () => {
+  const home = mkdtempSync(join(tmpdir(), 'blank-mcp-'));
+  const root = join(home, '.blank');
+  mkdirSync(join(root, 'threads', 'abc12345'), { recursive: true });
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  mkdirSync(join(home, '.local', 'share', 'applications'), { recursive: true });
+  try {
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({
+      mcpServers: {
+        linear: { url: 'https://mcp.linear.app/sse' },
+        blank: { command: 'node', args: ['mcp.mjs'] },
+      },
+    }));
+    writeFileSync(join(home, '.codex', 'config.toml'), '[mcp_servers.postgres]\ncommand = "npx"\nargs = ["-y", "pg-mcp"]\n');
+    writeFileSync(join(root, 'mcp.json'), JSON.stringify({ mcpServers: { github: { url: 'https://api.github.com/mcp' } } }));
+    writeFileSync(join(root, 'threads', 'abc12345', 'meta.json'), JSON.stringify({ title: 'Welcome', archived: false }));
+    writeFileSync(join(root, 'icon.svg'), '<svg/>');
+    const desk = join(home, '.local', 'share', 'applications', 'blank-desk.desktop');
+    writeFileSync(desk, '[Desktop Entry]\nName=Blank\nIcon=/old/icon.png\n');
+
+    const mcps = scanMcps(home, root);
+    assert.deepEqual(mcps.existing, ['github']);
+    assert.ok(mcps.discovered.some(m => m.name === 'linear' && m.source === 'Claude Code'));
+    assert.ok(mcps.discovered.some(m => m.name === 'postgres' && m.source === 'Codex'));
+    assert.ok(!mcps.discovered.some(m => m.name === 'blank'));
+
+    applyOnboarding(root, home, { mode: 'workbench', name: 'ground', thread: 'abc12345' });
+    const meta = JSON.parse(readFileSync(join(root, 'threads', 'abc12345', 'meta.json'), 'utf8'));
+    assert.equal(meta.archived, true);
+    const deskText = readFileSync(desk, 'utf8');
+    assert.ok(deskText.includes('Name=ground'));
+    assert.ok(deskText.includes(`Icon=${join(root, 'icon.svg')}`));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

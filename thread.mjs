@@ -249,6 +249,13 @@ function openSession() {
       emit(event);
     },
     mcp: { command: process.execPath, args: [join(code, 'tools', 'mcp.mjs'), id], env: { BLANK_HOME: root, BLANK_PORT: process.env.BLANK_PORT || '5070' } },
+    mcps: (() => {
+      try {
+        const raw = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8'));
+        const map = raw?.mcpServers && typeof raw.mcpServers === 'object' ? raw.mcpServers : raw;
+        return map && typeof map === 'object' ? map : null;
+      } catch { return null; }
+    })(),
     // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;

@@ -16,10 +16,10 @@ const KIT_MODE = qs.get('kit') === '1';
 
 // The ground of each theme as a lit gradient (top, bottom), like blank.computer's warm grey.
 const THEMES = [
-  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#2E4BFF', mark: '#1C2FB0', dot: '#E6E5E5' },
-  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', mark: '#233D9E', dot: '#E9E4D8' },
-  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', mark: '#1942AD', dot: '#C6CCD4' },
-  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', mark: '#1A5238', dot: '#C9D1C8' },
+  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: 'rgba(18,18,18,.82)', mark: '#3D3B3B', dot: '#E6E5E5' },
+  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: 'rgba(27,25,23,.82)', mark: '#57524B', dot: '#E9E4D8' },
+  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: 'rgba(17,22,29,.82)', mark: '#394657', dot: '#C6CCD4' },
+  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: 'rgba(22,27,22,.82)', mark: '#2D6B4F', dot: '#C9D1C8' },
 ];
 
 const HARN = [
@@ -578,24 +578,50 @@ function createStage(canvas, card) {
   }
 
   // =========================================================================
-  // Scene 4: where new work goes. One set of glass tiles that morphs between three ways:
-  //   workbench: calm rows in workbench/, a quiet one now and then drifting to archive/
-  //   organize:  loose tiles lift and snap into rows; repos glow, protected, untouched
-  //   custom:    one tray named by you; nothing moves on its own
+  // Scene 4: where new work goes. Glass tiles driven by the person's actual folders
+  // (or whatever items/repos/trays the agent sends in its directive), morphing smoothly:
+  //   workbench: calm rows in workbench/ (or agent's `to`), quiet ones drifting to archive/
+  //   organize:  loose tiles lift and snap into rows; git repos glow, protected, untouched
+  //   custom:    one tray named by the person; nothing moves on its own
   // =========================================================================
   const TW = 140, TH = 42, TG = 12;
-  const WORK = ['launch-reel', 'voice-notes', 'splat-game', 'portfolio', 'scripts', 'pitch-deck', 'sketches', 'mixtape'];
+  const FALLBACK_WORK = ['notes', 'drafts', 'scripts', 'ideas', 'exports', 'sketches'];
   const out = {
-    tiles: WORK.map(name => ({ name, b: body(0, 0, { k: 150, z: 0.62 }), quiet: 0, hideUntil: 0, moveAt: 0 })),
-    repos: ['my-app', 'client-site'].map(name => ({ name, b: body(0, 0, { k: 120, z: 0.8 }), guard: 0 })),
+    tiles: FALLBACK_WORK.map(name => ({ name, b: body(0, 0, { k: 150, z: 0.62 }), quiet: 0, hideUntil: 0, moveAt: 0 })),
+    repos: [],
     trayA: body(0, 0, { k: 90, z: 0.85 }), sizeA: body(460, 158, { k: 90, z: 0.85 }),
     trayB: body(0, 0, { k: 90, z: 0.85 }), sizeB: body(172, 158, { k: 90, z: 0.85 }),
-    label: '', labelA: 0, mode: '', wb: [], ar: [], cycle: -1, placed: false, scattered: false,
+    label: '', archiveLabel: 'archive/', labelA: 0, mode: '', wb: [], ar: [], cycle: -1, placed: false, scattered: false, itemsKey: '', reposKey: '',
   };
   const SCATTER = [[-330, 190, -9], [-170, 268, 7], [-12, 200, -4], [160, 286, 11], [322, 196, -13], [108, -176, 8], [292, -118, -6], [-300, 318, 5]];
   function outGeometry() {
     const A = freeArea();
     return { cx: (A.x0 + A.x1) / 2, cy: (A.y0 + A.y1) / 2 };
+  }
+  function syncOutputItems(G) {
+    const rawItems = (data.itemNames && data.itemNames.length ? data.itemNames : FALLBACK_WORK).slice(0, 8);
+    const iKey = rawItems.join('|');
+    if (iKey !== out.itemsKey) {
+      out.itemsKey = iKey;
+      out.tiles = rawItems.map((name, i) => {
+        const prev = out.tiles[i];
+        return { name, b: prev ? prev.b : body(G.cx, G.cy, { k: 150, z: 0.62 }), quiet: 0, hideUntil: 0, moveAt: 0 };
+      });
+      const n = out.tiles.length;
+      const arCount = n >= 4 ? Math.min(2, Math.floor(n / 3)) : 0;
+      out.wb = out.tiles.map((_, i) => i).slice(0, n - arCount);
+      out.ar = out.tiles.map((_, i) => i).slice(n - arCount);
+      out.cycle = -1;
+    }
+    const rawRepos = (data.repoNames || []).slice(0, 3);
+    const rKey = rawRepos.join('|');
+    if (rKey !== out.reposKey) {
+      out.reposKey = rKey;
+      out.repos = rawRepos.map((name, i) => {
+        const prev = out.repos[i];
+        return { name, b: prev ? prev.b : body(G.cx, G.cy - 90, { k: 120, z: 0.8 }), guard: prev ? prev.guard : 0 };
+      });
+    }
   }
   function slotIn(tray, size, i, cols) {
     const col = i % cols, row = Math.floor(i / cols);
@@ -603,36 +629,55 @@ function createStage(canvas, card) {
   }
   function layoutOutputs(sdt, now) {
     const mode = scene, G = outGeometry();
+    syncOutputItems(G);
     const { tiles, repos, trayA, sizeA, trayB, sizeB } = out;
-    if (data.repoNames?.length) data.repoNames.filter(n => n.length <= 11).slice(0, 2).forEach((n, i) => { repos[i].name = n; });
     if (mode !== out.mode) {
       out.mode = mode; out.scattered = false;
       tiles.forEach(t => { t.hideUntil = 0; t.moveAt = 0; t.quiet = 0; });
       out.cycle = -1;
-      if (mode === 'workbench') { out.wb = [0, 1, 2, 3, 4, 5]; out.ar = [6, 7]; }
+      if (mode === 'workbench') {
+        const n = tiles.length;
+        const arCount = n >= 4 ? Math.min(2, Math.floor(n / 3)) : 0;
+        out.wb = tiles.map((_, i) => i).slice(0, n - arCount);
+        out.ar = tiles.map((_, i) => i).slice(n - arCount);
+      }
     }
     // trays
-    const wide = 4 * TW + 3 * TG + 40, wbW = 3 * TW + 2 * TG + 40, arW = TW + 40, th = 46 + 2 * TH + TG + 20;
+    const wbCols = Math.min(3, Math.max(2, Math.ceil(out.wb.length / 2) || 2));
+    const orgCols = Math.min(4, Math.max(2, Math.ceil(tiles.length / 2) || 2));
+    const wide = orgCols * TW + (orgCols - 1) * TG + 40;
+    const wbW = wbCols * TW + (wbCols - 1) * TG + 40;
+    const arW = TW + 40;
+    const rowsA = Math.max(2, Math.ceil(Math.max(out.wb.length, 1) / wbCols));
+    const th = 46 + rowsA * TH + (rowsA - 1) * TG + 20;
     if (mode === 'workbench') {
       const total = wbW + 56 + arW;
       trayA.to(G.cx - total / 2, G.cy - 50); sizeA.to(wbW, th);
       trayB.to(G.cx - total / 2 + wbW + 56, G.cy - 50); sizeB.to(arW, th); trayB.ta = 1;
     } else if (mode === 'organize') {
-      trayA.to(G.cx - wide / 2, G.cy - 40); sizeA.to(wide, th);
-      trayB.to(G.cx + wide / 2 + 40, G.cy - 40); sizeB.to(arW, th); trayB.ta = 0;
+      const orgRows = Math.max(1, Math.ceil(tiles.length / orgCols));
+      const orgH = 46 + orgRows * TH + Math.max(0, orgRows - 1) * TG + 20;
+      trayA.to(G.cx - wide / 2, G.cy - 40); sizeA.to(wide, orgH);
+      trayB.to(G.cx + wide / 2 + 40, G.cy - 40); sizeB.to(arW, orgH); trayB.ta = 0;
     } else {
-      const th3 = 46 + 3 * TH + 2 * TG + 20;
-      trayA.to(G.cx - wbW / 2, G.cy - th3 / 2 + 20); sizeA.to(wbW, th3);
-      trayB.to(G.cx + wbW / 2 + 40, G.cy - 40); sizeB.to(arW, th); trayB.ta = 0;
+      const cCols = Math.min(3, Math.max(2, Math.ceil(tiles.length / 2) || 2));
+      const cRows = Math.max(2, Math.ceil(tiles.length / cCols));
+      const cW = cCols * TW + (cCols - 1) * TG + 40;
+      const th3 = 46 + cRows * TH + (cRows - 1) * TG + 20;
+      trayA.to(G.cx - cW / 2, G.cy - th3 / 2 + 20); sizeA.to(cW, th3);
+      trayB.to(G.cx + cW / 2 + 40, G.cy - 40); sizeB.to(arW, th3); trayB.ta = 0;
     }
     trayA.ta = 1;
     if (!out.placed) {
       [trayA, trayB, sizeA, sizeB].forEach(b => place(b, b.tx, b.ty));
-      tiles.forEach((t, i) => place(t.b, G.cx, G.cy));
+      tiles.forEach(t => place(t.b, G.cx, G.cy));
       out.placed = true;
     }
-    const label = mode === 'custom' ? (data.customDir || '~/projects').trim() || '~/projects' : 'workbench/';
+    const label = mode === 'custom'
+      ? (data.customDir || '~/projects').trim() || '~/projects'
+      : (data.toDir || 'workbench/').trim() || 'workbench/';
     if (label !== out.label) { out.label = label; out.labelA = 0; }
+    out.archiveLabel = (data.archiveDir || 'archive/').trim() || 'archive/';
     out.labelA += (1 - out.labelA) * 0.08;
 
     // repos: above the main tray, left where they are
@@ -643,10 +688,10 @@ function createStage(canvas, card) {
 
     if (mode === 'workbench') {
       const P = 3.6, c = Math.floor((sdt - 1.4) / P);
-      if (c > out.cycle && c >= 0) {
+      if (out.wb.length > 0 && out.ar.length > 0 && c > out.cycle && c >= 0) {
         out.cycle = c;
-        const s = c % 6, q = out.wb[s], leaving = out.ar[1];
-        out.ar = [q, out.ar[0]];
+        const s = c % out.wb.length, q = out.wb[s], leaving = out.ar[out.ar.length - 1];
+        out.ar = [q, ...out.ar.slice(0, -1)];
         out.wb[s] = leaving;
         tiles[q].moveAt = now + 0.9;
         tiles[leaving].hideUntil = now + 1.6;
@@ -654,16 +699,16 @@ function createStage(canvas, card) {
       tiles.forEach((t, j) => {
         const s = out.wb.indexOf(j), inWb = s >= 0;
         if (t.hideUntil && now < t.hideUntil) { t.b.ta = 0; t.b.ts = 0.94; return; }
-        if (t.hideUntil) { const [x, y] = slotIn(trayA, sizeA, s, 3); place(t.b, x, y + 8); t.b.y = y + 8; t.hideUntil = 0; t.quiet = 0; }
+        if (t.hideUntil) { const [x, y] = slotIn(trayA, sizeA, s, wbCols); place(t.b, x, y + 8); t.b.y = y + 8; t.hideUntil = 0; t.quiet = 0; }
         if (inWb) {
-          const [x, y] = slotIn(trayA, sizeA, s, 3);
+          const [x, y] = slotIn(trayA, sizeA, s, wbCols);
           t.b.to(x, y); t.b.ta = 1; t.b.ts = 1; t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.05;
         } else {
           const k = out.ar.indexOf(j);
           t.quiet += (1 - t.quiet) * 0.05;
           if (t.moveAt && now < t.moveAt) return;
           t.moveAt = 0;
-          const [x, y] = slotIn(trayB, sizeB, k, 1);
+          const [x, y] = slotIn(trayB, sizeB, Math.max(0, k), 1);
           t.b.to(x, y); t.b.ta = 0.72; t.b.ts = 1; t.b.tr = 0;
         }
       });
@@ -671,20 +716,21 @@ function createStage(canvas, card) {
       if (sdt < 0.32) tiles.forEach(t => { t.b.ta = 0; });
       else if (!out.scattered) {
         out.scattered = true;
-        tiles.forEach((t, i) => { const [dx, dy, rot] = SCATTER[i]; place(t.b, G.cx + dx, G.cy + dy); t.b.r = t.b.tr = rot * Math.PI / 180; t.b.ta = 1; t.b.s = t.b.ts = 1; t.quiet = 0.6; });
+        tiles.forEach((t, i) => { const [dx, dy, rot] = SCATTER[i % SCATTER.length]; place(t.b, G.cx + dx, G.cy + dy); t.b.r = t.b.tr = rot * Math.PI / 180; t.b.ta = 1; t.b.s = t.b.ts = 1; t.quiet = 0.6; });
       } else {
         tiles.forEach((t, i) => {
           if (sdt < 1.0 + i * 0.27) return;
-          const [x, y] = slotIn(trayA, sizeA, i, 4);
+          const [x, y] = slotIn(trayA, sizeA, i, orgCols);
           t.b.to(x, y); t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.08;
           t.b.ts = Math.hypot(t.b.x - x, t.b.y - y) > 10 ? 1.07 : 1;
         });
       }
     } else {
+      const cCols = Math.min(3, Math.max(2, Math.ceil(tiles.length / 2) || 2));
       const P = 2.8, c = Math.floor((sdt - 1.6) / P);
-      if (c > out.cycle && c >= 0) { out.cycle = c; tiles[(c * 3) % 8].hideUntil = now + 0.35; }
+      if (tiles.length > 0 && c > out.cycle && c >= 0) { out.cycle = c; tiles[(c * 3) % tiles.length].hideUntil = now + 0.35; }
       tiles.forEach((t, i) => {
-        const [x, y] = slotIn(trayA, sizeA, i, 3);
+        const [x, y] = slotIn(trayA, sizeA, i, cCols);
         if (t.hideUntil && now < t.hideUntil) { t.b.ta = 0; t.b.ts = 0.96; return; }
         if (t.hideUntil) { place(t.b, x, y - 70); t.b.s = 1.08; t.hideUntil = 0; }
         t.b.to(x, y); t.b.ta = 1; t.b.ts = 1; t.b.tr = 0; t.quiet += (0 - t.quiet) * 0.06;
@@ -724,7 +770,7 @@ function createStage(canvas, card) {
     trayWell(trayA.x + px, trayA.y + py, sizeA.x, sizeA.y, 18, trayA.a, out.own);
     text(out.label, trayA.x + px + 20, trayA.y + py + 24, `${hero ? 600 : 500} ${hero ? 13.5 : 12}px ${MONO}`, hero ? rgba(pal.mark, 0.95) : INK(0.6), 'left', trayA.a * out.labelA);
     trayWell(trayB.x + px, trayB.y + py, sizeB.x, sizeB.y, 18, trayB.a);
-    text('archive/', trayB.x + px + 20, trayB.y + py + 24, `500 12px ${MONO}`, INK(0.5), 'left', trayB.a);
+    text(out.archiveLabel || 'archive/', trayB.x + px + 20, trayB.y + py + 24, `500 12px ${MONO}`, INK(0.5), 'left', trayB.a);
     repos.forEach(r => drawTile({ ...r, quiet: 0 }, r.b.x + px, r.b.y + py, { repo: true, guard: r.guard, time: t }));
     // moving tiles last, so whatever is lifted floats over whatever rests
     [...tiles].sort((a, b) => (a.b.s + Math.hypot(a.b.vx, a.b.vy) / 4000) - (b.b.s + Math.hypot(b.b.vx, b.b.vy) / 4000))
@@ -750,15 +796,13 @@ function createStage(canvas, card) {
     ctx.save(); ctx.globalAlpha = tile.a;
     glassRect(x - S / 2, y - S / 2, S, S, S * 0.26, { a: 1, lift: 0.6 + 0.2 * Math.sin(t * 1.15), body: 0.62 });
     if (data.iconImg && data.iconImg.complete && data.iconImg.naturalWidth > 0) {
-      const sz = S * 0.72;
       ctx.save();
-      rr(x - sz / 2, y - sz / 2, sz, sz, sz * 0.22);
+      rr(x - S / 2, y - S / 2, S, S, S * 0.26);
       ctx.clip();
-      ctx.drawImage(data.iconImg, x - sz / 2, y - sz / 2, sz, sz);
+      ctx.drawImage(data.iconImg, x - S / 2, y - S / 2, S, S);
       ctx.restore();
-    } else {
-      const i = S * 0.4;
-      rr(x - i / 2, y - i / 2, i, i, i * 0.24); ctx.strokeStyle = INK(0.85); ctx.lineWidth = 1.5; ctx.stroke();
+      rr(x - S / 2 + 0.5, y - S / 2 + 0.5, S - 1, S - 1, S * 0.26 - 0.5);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1; ctx.stroke();
     }
     ctx.restore();
     text(data.name || 'blank', x, tile.y + 68 * breathe + 46, `500 30px "Inter Tight", Inter, sans-serif`, INK(0.9), 'center', tile.a);
@@ -866,8 +910,8 @@ async function runOnboarding() {
   const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
   const st = {
-    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 },
-    scene: 'agents', mode: null, customDir: '', theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] },
+    scene: 'agents', mode: null, customDir: '', toDir: '', archiveDir: '', customItems: null, customRepos: null, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false,
   };
 
@@ -908,6 +952,7 @@ async function runOnboarding() {
     st.harnesses = d.harnesses || [];
     st.memory = d.memory || st.memory;
     st.scan = d.scan || st.scan;
+    st.mcps = d.mcps || st.mcps;
     if (d.identity?.name && d.identity.name !== 'blank') st.name = d.identity.name;
     if (d.identity?.icon) syncIcon(d.identity.icon);
     st.chosen ??= st.harnesses.find(h => h.signedIn)?.id ?? null;
@@ -966,7 +1011,13 @@ async function runOnboarding() {
       const s = document.createElement('span'); s.className = 'state';
       s.textContent = !h.installed ? 'Not installed' : h.signedIn ? (h.plan || 'Signed in') : 'Sign in';
       row.append(mark(h.id), n, s);
-      row.onclick = () => h.signedIn ? (st.chosen = h.id, pickView()) : signin(h);
+      row.onclick = () => {
+        if (h.signedIn) {
+          st.chosen = h.id;
+          if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; }
+          pickView();
+        } else signin(h);
+      };
       list.append(row);
     }
     inner.querySelector('#next-btn').onclick = begin;
@@ -996,7 +1047,8 @@ async function runOnboarding() {
     if (inp) inp.onkeydown = async e => {
       if (e.key !== 'Enter' || !inp.value.trim()) return;
       const code = inp.value.trim();
-      inp.disabled = true;
+      st.signingIn = { id: active.id, submitting: true, msg: `Finishing ${esc(harnessName(active.id))} sign-in…` };
+      renderSigninSlot(inner.querySelector('#signin-slot'));
       const res = await fetch('/signin', {
         method: 'POST',
         headers: { ...auth(), 'content-type': 'application/json' },
@@ -1021,7 +1073,7 @@ async function runOnboarding() {
     if (h?.signedIn) {
       clearInterval(signinPoll); signinPoll = null;
       st.signingIn = null;
-      st.chosen = id;
+      if (!st.chosen) st.chosen = id;
       pickView();
       return;
     }
@@ -1085,6 +1137,7 @@ async function runOnboarding() {
   const send = msg => { if (st.ws?.readyState !== 1) return false; st.ws.send(JSON.stringify(msg)); return true; };
 
   async function begin() {
+    clearInterval(signinPoll); signinPoll = null; st.signingIn = null;
     const btn = inner.querySelector('#next-btn');
     btn.disabled = true;
     btn.innerHTML = `<span class="spin"></span>Waking ${esc(harnessName(st.chosen))}`;
@@ -1113,39 +1166,43 @@ async function runOnboarding() {
     const by = st.memory.byHarness || {};
     const mem = Object.entries(by).map(([k, v]) => `- ${harnessName(k)}: ${v.newCount} past sessions not yet in blank, ${v.existing} already in`).join('\n') || '- none found';
     const places = (st.scan.clusters || []).slice(0, 10).map(c => {
-      const repos = (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name).slice(0, 4);
-      return `- ${c.rel}: ${c.items} items (${c.dirs} folders, ${c.files} files${c.repos ? `, ${c.repos} git repos` : ''})${repos.length ? `, e.g. ${repos.join(', ')}` : ''}`;
-    }).join('\n') || '- nothing notable';
+      const names = (c.sample || []).map(s => s.kind === 'repo' ? `${s.name} (.git)` : s.name).slice(0, 6);
+      return `- ${c.rel}: ${c.items} items (${c.dirs} folders, ${c.files} files${c.repos ? `, ${c.repos} git repos` : ''})${names.length ? ` — e.g. ${names.join(', ')}` : ''}`;
+    }).join('\n') || '- nothing notable yet';
+    const mcpLines = (st.mcps.discovered || []).map(m => `- ${m.name} (${m.kind}: ${m.target}) in ${m.source} (${m.path})`).join('\n') || '- none detected in default paths';
+    const existingMcp = (st.mcps.existing || []).join(', ') || 'none yet';
     const agents = st.harnesses.map(h => `${harnessName(h.id)} (${!h.installed ? 'not installed' : h.signedIn ? `signed in${h.plan ? `, ${h.plan}` : ''}` : 'not signed in'})`).join(', ');
     return `You are welcoming me to blank, live, inside its first-run setup screen. I just picked you as my guide.
 
-How it looks to me: your replies appear in a small frosted card over a calm animated picture. Keep each reply to one to two short, warm, plain sentences — **strictly one question per turn**, and make sure your \`ask\` options match that exact question (never ask one question in text and a different question in \`ask\`). Never repeat your text before and after calling \`ask\` — say it once. I can tap an \`ask\` option or type/speak my own answer.
+How it looks to me: your replies appear in a small frosted card over a calm animated stage that YOU direct. Make this feel deeply personal to MY computer — not a rigid checklist. Keep each reply to one to two short, warm, plain sentences, **one clear question per turn**, and make sure \`ask\` options match that exact question. Never repeat your text before and after calling \`ask\` — say it once. I can tap an \`ask\` option or type/speak freely.
 
-The picture follows you — **always emit the stage directive BEFORE asking the choice for that stage** so I can see the animation live while deciding. Put exactly one hidden line on its own at the start of any reply that shifts topic:
-<!-- stage: memory -->            my past sessions flowing into one record
-<!-- stage: memory unified -->    after the import has really finished
-<!-- stage: scan -->              the folders already on my computer
-<!-- stage: workbench -->         new work in ~/workbench, quiet folders drift to ~/archive
-<!-- stage: organize -->          an agent tidies what is already here, repos stay put
-<!-- stage: custom dir=~/path --> my own folder for new work
-<!-- stage: identity theme=paper name=Studio -->   the name and the light (theme: stock, paper, slate or sage; both optional)
-<!-- stage: done -->              when we are finished
-Put any choice I make into the directive (for example \`<!-- stage: identity theme=sage -->\`).
+Your **animation kit** — put one hidden directive line at the start of any reply to shift or update the live picture BEFORE asking me about it, using MY real folder/project names whenever possible:
+<!-- stage: memory -->                                          my past sessions flowing into ~/.blank/record/
+<!-- stage: memory unified -->                                  after the import finishes
+<!-- stage: scan -->                                            constellation of the folders actually on my computer
+<!-- stage: workbench items="a,b,c,d" repos="r1,r2" -->         active work in ~/workbench (or add to="~/path" archive="archive/"), quiet ones drifting to archive
+<!-- stage: organize items="a,b,c,d" repos="r1,r2" -->          loose folders/files lifting into calm rows while git repos glow protected
+<!-- stage: custom dir="~/path" items="a,b,c" repos="r1" -->    a custom folder of my own; nothing moves automatically
+<!-- stage: identity theme=paper name=Studio -->                my app tile, name and light (theme: stock, paper, slate or sage; both optional)
+<!-- stage: done -->                                            ready to enter
 
-Walk me through, one crisp turn at a time:
-1. **Home machine & memory (\`<!-- stage: memory -->\`):** First ask if I only run agents on this computer or also on another computer / server / cloud — explain in one line that blank keeps one home machine for \`~/.blank/\` so memory never splits (other devices connect over Tailscale). Once we know this is the home machine, offer to copy my past sessions into \`~/.blank/record/\` (originals untouched). If I agree, run \`node ~/blank/import.mjs\`, tell me how many came in, and emit \`<!-- stage: memory unified -->\`.
-2. **My computer (\`<!-- stage: scan -->\`):** Briefly describe what is already here (read-only, nothing moved), then move straight to choosing where new work goes.
-3. **Where new work goes (\`<!-- stage: workbench -->\` BEFORE asking!):** Ask with \`ask\` options: \`Workbench + archive\`, \`Organize what's here\`, \`My own folders\` (hovering each option previews its animation live). Confirm my choice with its matching stage directive.
-4. **Light & identity (\`<!-- stage: identity -->\` BEFORE asking!):** Ask which light I prefer (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`), apply it with \`theme=...\`, then ask if I want to give my blank its own name (default "blank"). If I also ask for a custom icon, save it to \`~/.blank/icon.svg\` or \`~/.blank/icon.png\` and it will appear live on the tile.
-5. **Finish:** Confirm the name & light, then emit \`<!-- stage: done -->\` on its own line and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
-Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself (unless I asked for custom folder notes beyond the three presets, or a custom icon): the setup screen saves my choices from your directives when I press Open.
+Core principles to guide a natural, personal setup (adapt the flow to what is actually on my machine):
+- **One home machine & unified memory (\`memory\`):** Check whether I only run agents here or also on other machines/servers/cloud (explain in one line that blank keeps one home machine for \`~/.blank/\` so memory never splits; other devices connect over Tailscale). If this is the home machine and I have past sessions, offer to copy them into \`~/.blank/record/\` (originals untouched) by running \`node ~/blank/import.mjs\`, then emit \`<!-- stage: memory unified -->\`.
+- **One MCP layer (\`~/.blank/mcp.json\`):** All MCP connections should live once in \`~/.blank/mcp.json\` so every harness (Claude Code, Codex, Antigravity) shares them instead of duplicating connections per harness. If you see MCPs in my other harnesses (or want to check quickly), tell me what you found and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally remove duplicates from individual harnesses if I ask). Skip this if there are none and I don't use MCPs.
+- **Visualize my real folders & suggest an improvement (\`scan\` → \`workbench\` / \`organize\` / \`custom\`):** Show \`<!-- stage: scan -->\` first and inspect what is genuinely in my home folders (read-only). Then use the animation kit with MY real folder/file names in \`items="..."\` and \`repos="..."\` to visualize a tailored improvement for *my* setup based on blank's ideas (one flat named folder per creation in \`~/workbench/\`, quiet ones drifting to \`~/archive/\`, live git repos left untouched — or keeping/adapting my own folder structure if that fits me better). Always let me choose or tweak it rather than forcing a canned preset.
+- **Make it mine (\`identity\`):** Preview light (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`) with \`theme=...\`, ask if I want my own name (default "blank"), and if I ask for a custom icon, write clean vector SVG code directly to \`~/.blank/icon.svg\` (transparent background or full-bleed vector — never a PNG sticker on a box; it appears live on the tile).
+- **Finish (\`done\`):** Confirm what we set up, emit \`<!-- stage: done -->\`, and tell me to press **Open <name>** (using the name we chose, or **Open blank**).
+Do not write \`~/.blank/prompt.md\`, \`name\`, \`theme.css\`, or \`onboarded\` yourself unless I ask for custom folder notes, a custom icon, or \`~/.blank/mcp.json\`: pressing Open saves my workspace, theme, and name from your directives and archives this setup thread cleanly.
 
-What is on this computer (read just now):
+What is on this computer right now (read-only snapshot):
 Agents: ${agents}
 Past sessions:
 ${mem}
 Folders in my home:
 ${places}
+Existing MCP servers in ~/.blank/mcp.json: ${existingMcp}
+MCP servers found in other harnesses:
+${mcpLines}
 
 Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and ask whether I run agents only on this computer or across other machines too (with \`ask\`).`;
   }
@@ -1338,7 +1395,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       const pv = previewOf(label);
       b.onmouseenter = b.onfocus = () => {
         if (box.classList.contains('settled')) return;
-        if (pv.scene) { stage.setScene(pv.scene, { customDir: st.customDir || '~/projects', repoNames: repoNames() }); stage.setPane({ place: placeOf(st.scene), w: 404 }); }
+        if (pv.scene) { stage.setScene(pv.scene, sceneData(pv.scene)); stage.setPane({ place: placeOf(st.scene), w: 404 }); }
         if (pv.theme) stage.setTheme(pv.theme);
       };
       b.onmouseleave = b.onblur = () => {
@@ -1386,6 +1443,10 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     const rest = spec.replace(/(\w+)=("([^"]*)"|'([^']*)'|\S+)/g, (_, k, v, a, b) => { kv[k] = a ?? b ?? v; return ''; }).split(/\s+/).filter(Boolean);
     const scene = rest[0] || st.scene;
     if (kv.dir) st.customDir = kv.dir;
+    if (kv.to) st.toDir = kv.to;
+    if (kv.archive) st.archiveDir = kv.archive;
+    if (kv.items) st.customItems = kv.items.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+    if (kv.repos) st.customRepos = kv.repos.split(',').map(s => s.trim()).filter(Boolean).slice(0, 3);
     if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); syncOpenBtn(); }
     if (kv.theme && THEMES.some(t => t.id === kv.theme)) { st.theme = kv.theme; stage.setTheme(THEMES.find(t => t.id === kv.theme)); }
     if (['workbench', 'organize', 'custom'].includes(scene)) st.mode = scene;
@@ -1397,12 +1458,19 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
     if (['identity', 'done'].includes(scene)) refreshIdentity();
     if (['agents', 'memory', 'scan', 'workbench', 'organize', 'custom', 'identity', 'done'].includes(scene)) showScene(scene);
   }
-  const repoNames = () => (st.scan.clusters || []).flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name));
+  const repoNames = () => st.customRepos?.length
+    ? st.customRepos
+    : (st.scan.clusters || []).flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name)).slice(0, 3);
+  const itemNames = () => st.customItems?.length
+    ? st.customItems
+    : (st.scan.clusters || []).flatMap(c => (c.sample || []).filter(s => s.kind !== 'repo').map(s => s.name)).slice(0, 8);
   function sceneData(scene) {
     if (scene === 'agents') return { harnesses: harnessData() };
     if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
     if (scene === 'scan') return { clusters: st.scan.clusters };
-    if (['workbench', 'organize', 'custom'].includes(scene)) return { customDir: st.customDir || '~/projects', repoNames: repoNames() };
+    if (['workbench', 'organize', 'custom'].includes(scene)) {
+      return { customDir: st.customDir || '~/projects', toDir: st.toDir || 'workbench/', archiveDir: st.archiveDir || 'archive/', itemNames: itemNames(), repoNames: repoNames() };
+    }
     return { name: st.name.trim() || 'blank', iconImg: st.iconImg };
   }
   function showScene(scene, commit = true) {
@@ -1444,11 +1512,12 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
   async function finish() {
     const open = inner.querySelector('#open-btn');
     if (open) { open.disabled = true; open.innerHTML = '<span class="spin"></span>Opening'; }
+    if (st.thread) send({ op: 'set', thread: st.thread, archived: true });
     const chose = st.done || st.mode || st.theme !== 'stock' || st.name;
     if (chose) {
       const res = await fetch('/onboarding/apply', {
         method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-        body: JSON.stringify({ mode: st.mode || 'workbench', autoTidy: true, customDir: st.customDir, otherTools: false, name: st.name, theme: st.theme }),
+        body: JSON.stringify({ mode: st.mode || 'workbench', autoTidy: true, customDir: st.customDir, otherTools: false, name: st.name, theme: st.theme, thread: st.thread }),
       }).then(r => r.json()).catch(() => null);
       if (res?.starterPrompt) {
         sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);

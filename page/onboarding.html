@@ -11,7 +11,7 @@
 <style>
   /* The same surface as blank.computer: a warm grey ground, film grain over everything,
      and one luminous frosted pane that glides to wherever the picture leaves room. */
-  :root { --ob-ink: #121212; --ob-muted: #3D3B3B; --ob-hover: #2E4BFF; --ob-ease: cubic-bezier(.22, 1, .36, 1); }
+  :root { --ob-ink: #121212; --ob-muted: #3D3B3B; --ob-hover: rgba(18,18,18,.82); --ob-focus: rgba(18,18,18,.28); --ob-ease: cubic-bezier(.22, 1, .36, 1); }
   *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; color: var(--ob-ink); }
   html { background: linear-gradient(#CECCCD, #D8D6D7 30%, #E2E1E1 62%, #E6E5E5) #E6E5E5; }
@@ -59,7 +59,7 @@
     border-radius: 11px; background: rgba(255,255,255,.42); border: 1px solid rgba(18,18,18,.13); cursor: pointer;
     transition: background-color .2s, border-color .2s, box-shadow .2s; }
   .agent-row:hover, .choice-card:hover { background: rgba(255,255,255,.62); border-color: rgba(18,18,18,.3); }
-  .agent-row:focus-visible, .choice-card:focus-visible, .ob-btn:focus-visible, .swatch:focus-visible { outline: 2px solid var(--ob-hover); outline-offset: 2px; }
+  .agent-row:focus-visible, .choice-card:focus-visible, .ob-btn:focus-visible, .swatch:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 2px; }
   .agent-row.connected { background: rgba(255,255,255,.6); }
   .choice-card.selected { background: rgba(255,255,255,.66); border-color: rgba(18,18,18,.62); }
   .agent-row .mark { width: 22px; height: 22px; flex: none; display: grid; place-items: center; }
@@ -75,7 +75,7 @@
 
   .ob-input { width: 100%; height: 44px; margin: 0 0 14px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(18,18,18,.13);
     background: rgba(255,255,255,.42); color: var(--ob-ink); font: 400 15px var(--ui); outline: none; transition: background-color .2s, border-color .2s; }
-  .ob-input:focus { background: rgba(255,255,255,.62); border-color: var(--ob-hover); }
+  .ob-input:focus { background: rgba(255,255,255,.68); border-color: rgba(18,18,18,.38); }
   .ob-check { display: flex; align-items: center; gap: 9px; margin: -6px 0 18px; font-size: 13px; color: var(--ob-muted); cursor: pointer; user-select: none; }
   .ob-check input { appearance: none; width: 16px; height: 16px; margin: 0; flex: none; border-radius: 5px; border: 1.25px solid rgba(18,18,18,.32); background: rgba(255,255,255,.42); display: grid; place-items: center; cursor: pointer; }
   .ob-check input:checked { background: var(--ob-ink); border-color: var(--ob-ink); }
@@ -101,7 +101,7 @@
   @keyframes turn { to { transform: rotate(1turn); } }
 
   .signin-box { margin: -8px 0 18px; padding: 11px 13px; border-radius: 10px; background: rgba(18,18,18,.05); font-size: 13px; line-height: 1.45; }
-  .signin-box a { color: var(--ob-hover); }
+  .signin-box a { color: var(--ob-ink); font-weight: 500; text-decoration: underline; text-underline-offset: .18em; }
   .signin-box code { padding: 1px 5px; border-radius: 5px; background: rgba(18,18,18,.07); }
   .signin-box .ob-input { margin: 8px 0 0; }
 
@@ -137,7 +137,7 @@
           background: rgba(255,255,255,.5); border: 1px solid rgba(18,18,18,.13); box-shadow: 0 1px 3px rgba(30,26,27,.06), inset 0 1px 0 rgba(255,255,255,.7);
           transition: background-color .2s, border-color .2s, transform .25s var(--ob-ease), opacity .3s; }
   .ob-pill:hover { background: rgba(255,255,255,.78); border-color: rgba(18,18,18,.3); transform: translateY(-1px); }
-  .ob-pill:focus-visible { outline: 2px solid var(--ob-hover); outline-offset: 2px; }
+  .ob-pill:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 2px; }
   .ob-ask.settled .ob-pill, .ob-ask.settled .ob-pill:disabled { cursor: default; transform: none; opacity: 1; }
   .ob-ask.settled .ob-pill:not(.chosen) { opacity: .4; }
   .ob-ask.settled .ob-pill.chosen { background: var(--ob-ink); border-color: var(--ob-ink); color: #fff; }
@@ -163,7 +163,7 @@
   .ob-composer .ob-mic.rec { color: #fff; background: #D23A2A; animation: breathe 1.4s ease-in-out infinite; }
   .ob-composer .ob-send { background: var(--ob-ink); color: #fff; }
   @media (hover: hover) { .ob-composer .ob-send:hover { background: var(--ob-hover); } }
-  .ob-composer .ob-icon:focus-visible { outline: 2px solid var(--ob-hover); outline-offset: 2px; }
+  .ob-composer .ob-icon:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 2px; }
 
   @media (prefers-reduced-motion: reduce) { .ob-card, .ob-inner { transition-duration: .01s; } }
 </style>

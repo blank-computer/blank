@@ -239,7 +239,7 @@ export async function usage({ server = appServer } = {}) {
 
 const toCodex = b => b.type === 'image' ? { type: 'image', url: `data:${b.mimeType};base64,${b.data}` } : { type: 'text', text: String(b.text ?? ''), text_elements: [] };
 
-export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loaded = () => {}, server: makeServer = appServer }) {
+export function open({ resume, cwd, model, effort, mode = 'auto', mcp, mcps, emit, loaded = () => {}, server: makeServer = appServer }) {
   const ctx = {};
   let server = null, threadId = resume ?? null, opened = null, turnId = null, ended = null, chain = Promise.resolve(), sending = 0;
   const waiting = new Map(); // question or permission id -> answer(answer)
@@ -268,8 +268,15 @@ export function open({ resume, cwd, model, effort, mode = 'auto', mcp, emit, loa
         ...globalInstructions({ alreadyRead: [join(homedir(), '.codex', 'AGENTS.override.md'), join(homedir(), '.codex', 'AGENTS.md')] }),
         ...instructionFiles(aboveGitRoot(cwd), ['AGENTS.override.md', 'AGENTS.md']),
       ])].filter(Boolean).join('\n\n');
-      // The kernel tools; a call may take a day.
-      const tools = mcp ? { mcp_servers: { blank: { ...mcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 } } } : {};
+      // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json; a call may take a day.
+      const allMcp = {};
+      for (const [k, v] of Object.entries(mcps || {})) {
+        if (k === 'blank' || !v || v.disabled) continue;
+        if (v.url) allMcp[k] = { url: v.url, ...(v.headers ? { http_headers: v.headers } : {}) };
+        else if (v.command) allMcp[k] = { command: v.command, args: v.args ?? [], ...(v.env ? { env: v.env } : {}) };
+      }
+      if (mcp) allMcp.blank = { ...mcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 };
+      const tools = Object.keys(allMcp).length ? { mcp_servers: allMcp } : {};
       const params = { cwd, ...policy(), config: { features: FEATURES, skills: { bundled: { enabled: false } }, suppress_unstable_features_warning: true, ...tools }, developerInstructions, ...(model ? { model } : {}) };
       const r = threadId
         ? await current.request('thread/resume', { threadId, ...params, excludeTurns: true })

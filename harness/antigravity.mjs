@@ -121,7 +121,7 @@ function makeHarness(fetchUsage) {
     id, name: 'Antigravity', server: acpServer('Antigravity', 'agy', ['acp', '--disable-telemetry']), autoAllow: true,
     // The folder, the kernel tools, and blank's prompt (with the person's instruction files above the project, which
     // Antigravity does not read itself) appended to its own system prompt.
-    session: ({ cwd, mcp }) => ({ cwd, mcpServers: mcpServers(mcp), _meta: { antigravity: { systemPrompt: {
+    session: ({ cwd, mcp, mcps }) => ({ cwd, mcpServers: mcpServers(mcp, mcps), _meta: { antigravity: { systemPrompt: {
       append: [openingPrompt(), RECONCILE, personInstructions([
         ...globalInstructions({ alreadyRead: [join(homedir(), '.gemini', 'config', 'AGENTS.md'), join(homedir(), '.gemini', 'GEMINI.md')] }),
         ...instructionFiles(aboveGitRoot(cwd), ['AGENTS.md', 'GEMINI.md']),

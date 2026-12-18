@@ -17,7 +17,7 @@ import { rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
-import { applyOnboarding, isOnboarded, markOnboarded, previewMemory, runMemoryImport, scanComputer } from './onboarding.mjs';
+import { applyOnboarding, isOnboarded, markOnboarded, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
@@ -614,6 +614,7 @@ const http = createServer(async (req, res) => {
         harnesses,
         memory: previewMemory(root),
         scan: scanComputer(),
+        mcps: scanMcps(homedir(), root),
         identity: identity(),
       });
     }

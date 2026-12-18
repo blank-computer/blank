@@ -16,7 +16,7 @@ const KIT_MODE = qs.get('kit') === '1';
 
 // The ground of each theme as a lit gradient (top, bottom), like blank.computer's warm grey.
 const THEMES = [
-  { id: 'stock', label: 'Grey',  top: '#898586', bottom: '#A39E9F', ground: '#BFBDBD', ink: '#121212', accent: '#2E4BFF', mark: '#1C2FB0', dot: '#B3AEAF' },
+  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#2E4BFF', mark: '#1C2FB0', dot: '#E6E5E5' },
   { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#3B5BDB', mark: '#233D9E', dot: '#E9E4D8' },
   { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#2F6BFF', mark: '#1942AD', dot: '#C6CCD4' },
   { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#2D7A57', mark: '#1A5238', dot: '#C9D1C8' },
@@ -847,7 +847,7 @@ if (KIT_MODE) {
 // =============================================================================
 async function runOnboarding() {
   const $ = id => document.getElementById(id);
-  const inner = $('ob-inner'), stepsEl = $('ob-steps'), skipBtn = $('ob-skip');
+  const inner = $('ob-inner'), stepsEl = $('ob-steps');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const rid = () => Math.random().toString(36).slice(2, 10);
   const TOPICS = ['agents', 'memory', 'scan', 'outputs', 'identity'];
@@ -915,6 +915,7 @@ async function runOnboarding() {
       <div id="signin-slot"></div>
       <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${st.chosen ? '' : 'disabled'}>${st.chosen ? `Begin with ${esc(name)}` : 'Begin'}</button></div>`;
     const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot');
+    renderSigninSlot(slot);
     for (const h of st.harnesses) {
       const row = document.createElement('button');
       row.type = 'button';
@@ -925,35 +926,92 @@ async function runOnboarding() {
       const s = document.createElement('span'); s.className = 'state';
       s.textContent = !h.installed ? 'Not installed' : h.signedIn ? (h.plan || 'Signed in') : 'Sign in';
       row.append(mark(h.id), n, s);
-      row.onclick = () => h.signedIn ? (st.chosen = h.id, pickView()) : signin(h, slot);
+      row.onclick = () => h.signedIn ? (st.chosen = h.id, pickView()) : signin(h);
       list.append(row);
     }
     inner.querySelector('#next-btn').onclick = begin;
     fit();
   }
 
-  async function signin(h, slot) {
-    if (!h.installed) { slot.innerHTML = `<div class="signin-box">Install <b>${harnessName(h.id)}</b> first, or choose one you already have.</div>`; return; }
-    slot.innerHTML = `<div class="signin-box">Starting ${harnessName(h.id)} sign-in…</div>`;
-    const r = await fetch('/signin', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ harness: h.id }) })
-      .then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
-    if (r.error) { slot.innerHTML = `<div class="signin-box">${esc(r.error)}</div>`; return; }
-    await pollHarnesses();
-    const box = inner.querySelector('#signin-slot') || slot;
-    const u = st.harnesses.find(x => x.id === h.id);
-    if (!u?.signin?.url) return;
-    box.innerHTML = `<div class="signin-box">Open the <a href="${esc(u.signin.url)}" target="_blank" rel="noopener">sign-in page</a>${u.signin.code ? ` and enter <code>${esc(u.signin.code)}</code>` : ''}.
-      ${u.signin.paste ? '<input class="ob-input" id="paste-code" placeholder="Paste the code, then Enter">' : ''}</div>`;
-    const inp = box.querySelector('#paste-code');
+  let signinPoll = null;
+  function renderSigninSlot(slot) {
+    if (!slot) return;
+    const active = st.signingIn;
+    if (!active) { slot.innerHTML = ''; slot.dataset.sig = ''; return; }
+    if (active.msg) { slot.innerHTML = `<div class="signin-box">${active.msg}</div>`; slot.dataset.sig = ''; fit(); return; }
+    const h = st.harnesses.find(x => x.id === active.id);
+    const s = h?.signin;
+    if (!s?.url) {
+      slot.innerHTML = `<div class="signin-box">${s?.error ? esc(s.error) : `Starting ${esc(harnessName(active.id))} sign-in…`}</div>`;
+      slot.dataset.sig = '';
+      fit();
+      return;
+    }
+    const sig = `${active.id}|${s.url}|${s.code || ''}|${s.paste ? 1 : 0}|${s.error || ''}`;
+    if (slot.dataset.sig === sig) return;
+    slot.dataset.sig = sig;
+    slot.innerHTML = `<div class="signin-box">Open the <a href="${esc(s.url)}" target="_blank" rel="noopener">sign-in page</a>${s.code ? ` and enter <code>${esc(s.code)}</code>` : ''}.${s.error ? `<div>${esc(s.error)}</div>` : ''}
+      ${s.paste ? '<input class="ob-input" id="paste-code" placeholder="Paste the code, then Enter">' : ''}</div>`;
+    const inp = slot.querySelector('#paste-code');
     if (inp) inp.onkeydown = async e => {
       if (e.key !== 'Enter' || !inp.value.trim()) return;
-      await fetch('/signin', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ harness: h.id, code: inp.value.trim() }) });
-      setTimeout(pollHarnesses, 900);
+      const code = inp.value.trim();
+      inp.disabled = true;
+      const res = await fetch('/signin', {
+        method: 'POST',
+        headers: { ...auth(), 'content-type': 'application/json' },
+        body: JSON.stringify({ harness: active.id, op: 'code', code }),
+      }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
+      if (res?.harnesses) st.harnesses = res.harnesses;
+      if (res?.error) {
+        st.signingIn = { id: active.id, msg: esc(res.error) };
+        renderSigninSlot(inner.querySelector('#signin-slot'));
+      } else {
+        setTimeout(() => refreshSignin(active.id), 900);
+      }
     };
-    const poll = setInterval(async () => {
-      await pollHarnesses();
-      if (st.harnesses.find(x => x.id === h.id)?.signedIn) { clearInterval(poll); st.chosen = h.id; pickView(); }
-    }, 2500);
+    fit();
+  }
+
+  async function refreshSignin(id) {
+    const list = await fetch('/harnesses', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null);
+    if (!list || st.thread) return;
+    st.harnesses = list;
+    const h = list.find(x => x.id === id);
+    if (h?.signedIn) {
+      clearInterval(signinPoll); signinPoll = null;
+      st.signingIn = null;
+      st.chosen = id;
+      pickView();
+      return;
+    }
+    renderSigninSlot(inner.querySelector('#signin-slot'));
+  }
+
+  async function signin(h) {
+    const slot = inner.querySelector('#signin-slot');
+    if (!h.installed) {
+      st.signingIn = { id: h.id, msg: `Install <b>${esc(harnessName(h.id))}</b> first, or choose one you already have.` };
+      renderSigninSlot(slot);
+      return;
+    }
+    clearInterval(signinPoll); signinPoll = null;
+    st.signingIn = { id: h.id, msg: '' };
+    if (slot) slot.dataset.sig = '';
+    renderSigninSlot(slot);
+    const r = await fetch('/signin', {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ harness: h.id, op: 'start' }),
+    }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
+    if (r?.harnesses) st.harnesses = r.harnesses;
+    if (r?.error) {
+      st.signingIn = { id: h.id, msg: esc(r.error) };
+      renderSigninSlot(inner.querySelector('#signin-slot'));
+      return;
+    }
+    renderSigninSlot(inner.querySelector('#signin-slot'));
+    signinPoll = setInterval(() => refreshSignin(h.id), 2500);
   }
 
   // ---------- the socket ----------
@@ -1053,7 +1111,7 @@ Begin now: greet me in one sentence and make the memory offer.`;
     const name = harnessName(st.chosen);
     inner.className = 'ob-inner chat';
     inner.innerHTML = `
-      <div class="ob-chat-head"><span class="ob-who"></span><button class="ob-btn ghost small" id="open-btn" type="button">Open blank</button></div>
+      <div class="ob-chat-head"><span class="ob-who"></span><button class="ob-btn primary small" id="open-btn" type="button" hidden>Open blank</button></div>
       <div class="ob-log" id="ob-log"><div class="ob-live md" id="ob-live" hidden></div><div class="ob-asks" id="ob-asks"></div>
         <div class="ob-working" id="ob-working" hidden><span class="ob-breath"><i></i><i></i><i></i></span><span class="ob-doing"></span><button class="ob-link" id="ob-stop" type="button">Stop</button></div></div>
       <form class="ob-composer" id="ob-composer">
@@ -1261,7 +1319,7 @@ Begin now: greet me in one sentence and make the memory offer.`;
     if (!commit) return;
     card.className = `ob-card chat ${PLACE[placeOf(scene)]}`;
     const open = inner.querySelector('#open-btn');
-    if (open) open.className = `ob-btn small ${st.done ? 'primary' : 'ghost'}`;
+    if (open) open.hidden = !st.done;
     progress();
   }
 
@@ -1307,10 +1365,6 @@ Begin now: greet me in one sentence and make the memory offer.`;
     } else await fetch('/onboarding/skip', { method: 'POST', headers: auth() }).catch(() => {});
     location.href = '/';
   }
-  skipBtn.onclick = async () => {
-    await fetch('/onboarding/skip', { method: 'POST', headers: auth() }).catch(() => {});
-    location.href = '/';
-  };
 
   // Open on nothing but the lit ground for a breath, then let the agents wake.
   stage.setScene('blank', {});

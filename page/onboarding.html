@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#999495">
+<meta name="theme-color" content="#E6E5E5">
 <title>blank · setup</title>
 <link rel="icon" href="/icon">
 <link rel="stylesheet" href="/style.css">
@@ -14,7 +14,7 @@
   :root { --ob-ink: #121212; --ob-muted: #3D3B3B; --ob-hover: #2E4BFF; --ob-ease: cubic-bezier(.22, 1, .36, 1); }
   *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; color: var(--ob-ink); }
-  html { background: linear-gradient(#898586, #918B8C 30%, #A09B9C 60%, #A39E9F) #999495; }
+  html { background: linear-gradient(#CECCCD, #D8D6D7 30%, #E2E1E1 62%, #E6E5E5) #E6E5E5; }
   body { font: 400 15px/1.45 var(--ui); -webkit-font-smoothing: antialiased; }
   body::after { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .86; mix-blend-mode: overlay; z-index: 40;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }
@@ -27,8 +27,6 @@
             transition: width .5s var(--ob-ease), background-color .3s; }
   .ob-dot.done { background: rgba(18,18,18,.5); }
   .ob-dot.active { width: 22px; background: var(--ob-ink); }
-  .ob-skip { all: unset; pointer-events: auto; cursor: pointer; font: 500 13px/1 var(--ui); color: rgba(18,18,18,.6); padding: 8px 2px; transition: color .2s; }
-  .ob-skip:hover { color: var(--ob-ink); }
 
   /* the pane: transform-only glide between places, height follows its content */
   .ob-card { --w: 392px; position: fixed; left: 0; top: 0; z-index: 15; width: var(--w); overflow: hidden;
@@ -174,7 +172,6 @@
 
   <header class="ob-top" id="ob-top">
     <nav class="ob-steps" id="ob-steps" aria-label="Setup steps"></nav>
-    <button class="ob-skip" id="ob-skip" type="button">Skip</button>
   </header>
 
   <section class="ob-card at-agents away" id="ob-card" aria-live="polite"><div class="ob-inner out" id="ob-inner"></div></section>

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -97,6 +98,9 @@ class MainActivity : AppCompatActivity() {
       insets
     }
     panel = Panel(this, root) { web }
+    Recorder.State.listener = { payload ->
+      main.post { web?.evaluateJavascript("window.blankRecordState&&blankRecordState($payload)", null) }
+    }
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       // The page's history first (a thread, the floating panel); leave only when there is none.
@@ -187,7 +191,10 @@ class MainActivity : AppCompatActivity() {
       "gateUnlock:function(d){blankAndroid.gateUnlock(d?String(d):'')}," +
       "gateLockNow:function(){blankAndroid.gateLockNow()}," +
       "gateApps:function(){return JSON.parse(blankAndroid.gateApps())}," +
-      "gateAsk:function(w){blankAndroid.gateAsk(String(w))}};"
+      "gateAsk:function(w){blankAndroid.gateAsk(String(w))}," +
+      "recordStatus:function(){return JSON.parse(blankAndroid.recordStatus())}," +
+      "recordStart:function(o){blankAndroid.recordStart(o?(typeof o==='string'?o:JSON.stringify(o)):'{}')}," +
+      "recordStop:function(){blankAndroid.recordStop()}};"
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
       WebViewCompat.addDocumentStartJavaScript(w, seam, setOf(link!!.origin))
     w.webViewClient = object : WebViewClient() {
@@ -282,6 +289,9 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun gateLockNow() = runOnUiThread { GateState.lockNow(this@MainActivity); openGate() }
     @JavascriptInterface fun gateApps(): String = GateState.installedAppsJson(this@MainActivity)
     @JavascriptInterface fun gateAsk(which: String) = runOnUiThread { GateState.openSetting(this@MainActivity, which) }
+    @JavascriptInterface fun recordStatus(): String = Recorder.State.json()
+    @JavascriptInterface fun recordStart(json: String) = runOnUiThread { startScreenRecord(json) }
+    @JavascriptInterface fun recordStop() = runOnUiThread { stopScreenRecord() }
   }
   // Read by the page's first script on the WebView's own thread: kept as text whenever the insets change.
   @Volatile private var edgesNow = "{}"
@@ -323,9 +333,62 @@ class MainActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    Recorder.State.listener = null
     web?.destroy()
     panel.destroy()
     super.onDestroy()
+  }
+
+  // ---- screen recording: MediaProjection foreground service, uploads straight to the paired server ----
+
+  private var pendingRecordMic = false
+  private var pendingRecordPath = "/recorder/upload"
+  private val askRecordMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    launchProjectionPrompt(pendingRecordMic && granted, pendingRecordPath)
+  }
+  private val askProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val data = result.data
+    if (result.resultCode != RESULT_OK || data == null) {
+      Recorder.State.update(recording = false, uploading = false, error = "")
+      return@registerForActivityResult
+    }
+    val l = link
+    val uploadUrl = if (l != null && pendingRecordPath.isNotEmpty()) l.origin + pendingRecordPath else ""
+    val intent = Intent(this, Recorder::class.java).apply {
+      action = Recorder.ACTION_START
+      putExtra(Recorder.EXTRA_CODE, result.resultCode)
+      putExtra(Recorder.EXTRA_DATA, data)
+      putExtra(Recorder.EXTRA_MIC, pendingRecordMic)
+      putExtra(Recorder.EXTRA_UPLOAD_URL, uploadUrl)
+      putExtra(Recorder.EXTRA_SECRET, l?.secret ?: "")
+    }
+    ContextCompat.startForegroundService(this, intent)
+  }
+
+  private fun startScreenRecord(json: String) {
+    if (Recorder.State.recording || Recorder.State.uploading) return
+    val o = runCatching { JSONObject(json) }.getOrNull()
+    val mic = o?.optBoolean("mic", false) ?: false
+    val path = o?.optString("uploadPath", "/recorder/upload")?.takeIf { it.startsWith("/") } ?: "/recorder/upload"
+    pendingRecordMic = mic
+    pendingRecordPath = path
+    if (mic && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      askRecordMic.launch(Manifest.permission.RECORD_AUDIO)
+      return
+    }
+    launchProjectionPrompt(mic, path)
+  }
+
+  private fun launchProjectionPrompt(mic: Boolean, path: String) {
+    pendingRecordMic = mic
+    pendingRecordPath = path
+    val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    askProjection.launch(mgr.createScreenCaptureIntent())
+  }
+
+  private fun stopScreenRecord() {
+    if (!Recorder.State.recording) return
+    startService(Intent(this, Recorder::class.java).setAction(Recorder.ACTION_STOP))
   }
 
   // ---- the mic: Android asked the first time the page asks ----

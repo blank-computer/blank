@@ -42,6 +42,10 @@ app owns only what a page cannot do on a phone:
   `blankShell.gateStatus()`, `gateConfig(o)`, `gateUnlock(day)`, `gateLockNow()`, `gateApps()`, and `gateAsk(which)`;
   state stays in `SharedPreferences` across reboots and offline periods, with an on-device offline fallback timer if
   the server cannot be reached.
+- **Screen recorder (`Recorder.kt`).** Optional `MediaProjection` foreground service that captures the phone screen
+  (including floating panel games/apps) to MP4 and uploads it directly to the paired server (falling back to
+  `Movies/blank` if offline). Exposes `blankShell.recordStatus()`, `recordStart({mic, uploadPath})`, and
+  `recordStop()`, pushing state changes to `window.blankRecordState(state)`.
 
 App id `computer.blank`. Each release's APK is attached to the release on GitHub.
 

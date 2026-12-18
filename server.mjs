@@ -18,7 +18,7 @@ import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, isOnboarded, markOnboarded, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
-import { appendLiveLog, createLiveSession, liveInstructions, liveStatus, saveLiveConfig } from './live.mjs';
+import { appendLiveLog, createLiveSession, liveInstructions, liveStatus, readLiveConfig, saveLiveConfig } from './live.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
@@ -155,6 +155,16 @@ function readInstructions() {
     } catch {}
   }
   return files;
+}
+
+// Fire-and-forget one JSON command line to a thread's Unix socket (starting the thread process if dormant).
+async function sendToThread(id, payload) {
+  await ensureThread(id);
+  await new Promise((ok, no) => {
+    const s = connect(sockPath(id));
+    s.on('error', no);
+    s.on('connect', () => { s.write(JSON.stringify(payload) + '\n', () => { s.end(); ok(); }); });
+  });
 }
 
 // Every thread's summary (meta.json, kept by its thread process), newest activity first.
@@ -637,7 +647,7 @@ const http = createServer(async (req, res) => {
     }
     if (path === '/live/session' && req.method === 'POST') {
       const list = await threads();
-      const instructions = liveInstructions({ appName: identity().name, harnesses: detected, threads: list });
+      const instructions = liveInstructions({ appName: identity().name, model: readLiveConfig(root).model, harnesses: detected, threads: list });
       const sess = await createLiveSession(root, { instructions });
       if (!sess.ok) return json(res, sess.status || 502, { error: sess.error });
       return json(res, 200, sess);
@@ -694,7 +704,7 @@ const http = createServer(async (req, res) => {
           const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
           const cwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim().replace(/^~(?=\/|$)/, homedir()) : homedir();
           writeMeta(tid, { harness: pick, cwd, mode: 'auto', created: Date.now(), ...(title ? { title } : {}) });
-          (await socket(tid)).write(JSON.stringify({ op: 'prompt', blocks: [{ type: 'text', text: prompt }] }) + '\n');
+          await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: prompt }] });
           changed(tid);
           return json(res, 200, cleanMask({ ok: true, id: tid, title: title || 'New thread', harness: pick }));
         }
@@ -703,7 +713,7 @@ const http = createServer(async (req, res) => {
           if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
           if (!prompt) return json(res, 200, { ok: false, error: 'prompt is required' });
           const meta = readMetaCached(tid);
-          (await socket(tid)).write(JSON.stringify({ op: 'prompt', blocks: [{ type: 'text', text: prompt }] }) + '\n');
+          await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: prompt }] });
           changed(tid);
           return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', harness: meta.harness }));
         }
@@ -711,14 +721,14 @@ const http = createServer(async (req, res) => {
           const tid = String(args.thread_id || ''), qid = String(args.question_id || ''), ans = String(args.answer || '').trim();
           if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
           if (!qid || !ans) return json(res, 200, { ok: false, error: 'question_id and answer are required' });
-          (await socket(tid)).write(JSON.stringify({ op: 'respond', id: qid, answer: ans }) + '\n');
+          await sendToThread(tid, { op: 'respond', id: qid, answer: ans });
           changed(tid);
           return json(res, 200, { ok: true, id: tid, question_id: qid });
         }
         if (name === 'stop_thread') {
           const tid = String(args.thread_id || '');
           if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          if (await alive(tid, 300)) (await socket(tid)).write(JSON.stringify({ op: 'interrupt' }) + '\n');
+          if (await alive(tid, 300)) await sendToThread(tid, { op: 'interrupt' });
           return json(res, 200, { ok: true, id: tid });
         }
         if (name === 'close_thread') {
@@ -726,7 +736,7 @@ const http = createServer(async (req, res) => {
           if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
           const meta = readMetaCached(tid);
           if (await alive(tid, 300)) {
-            (await socket(tid)).write(JSON.stringify({ op: 'set', archived: true }) + '\n');
+            await sendToThread(tid, { op: 'set', archived: true });
           } else {
             const file = join(threadDir(tid), 'meta.json');
             const tmp = `${file}.tmp`;

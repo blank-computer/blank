@@ -469,7 +469,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      const sdpRes = await fetch(`${RTC_URL}?model=${encodeURIComponent(sess.model || 'gpt-realtime')}`, {
+      const sdpRes = await fetch(`${RTC_URL}?model=${encodeURIComponent(sess.model || 'gpt-realtime-2.1')}`, {
         method: 'POST',
         body: offer.sdp,
         headers: { Authorization: `Bearer ${sess.token}`, 'Content-Type': 'application/sdp' },

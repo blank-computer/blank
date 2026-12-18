@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { mask } from './mask.mjs';
 
 export const LIVE_VOICES = ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'];
-export const DEFAULT_LIVE_MODEL = 'gpt-realtime';
+export const DEFAULT_LIVE_MODEL = 'gpt-realtime-2.1';
 export const DEFAULT_LIVE_VOICE = 'marin';
 
 export const LIVE_TOOLS = [
@@ -242,7 +242,7 @@ export async function saveLiveConfig(root, opts = {}, { fetchImpl = fetch } = {}
   return { ok: true, ...liveStatus(root) };
 }
 
-export function liveInstructions({ appName = 'blank', harnesses = [], threads = [] } = {}) {
+export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL, harnesses = [], threads = [] } = {}) {
   const name = appName && appName.toLowerCase() !== 'blank' ? `${appName} (built on blank)` : 'blank';
   const hList = harnesses.length ? harnesses.join(', ') : 'claude, codex, antigravity';
   const active = threads.filter(t => !t.archived).slice(0, 12);
@@ -254,7 +254,7 @@ export function liveInstructions({ appName = 'blank', harnesses = [], threads = 
     : '- (no active threads right now)';
 
   return [
-    `You are the live speech-to-speech front door for ${name}.`,
+    `You are the live speech-to-speech front door for ${name}, running on OpenAI's \`${model}\` real-time voice model.`,
     `You are talking out loud directly with the person who owns this computer. Keep replies crisp, warm, natural, and spoken (1 to 3 short sentences — never read out raw code, long paths, markdown syntax, or bullet lists).`,
     `Your job is to be their fast, calm voice orchestrator: listen to what they want, relay prompts into existing threads (send_to_thread), spawn new threads for new tasks (start_thread), read back status or answers (list_threads, read_thread), answer waiting questions (answer_question), stop runaway work (stop_thread), close/archive finished threads (close_thread), and check verbatim history (search_memory) before guessing.`,
     `You also control the calm open canvas right in front of them: pull images, videos, animations, or pages from any thread straight into view (show_in_view), pull a waiting question card into view (show_question), open the browser (open_browser), or clear the stage (clear_view) whenever it helps them see what you're talking about.`,

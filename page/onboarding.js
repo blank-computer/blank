@@ -874,6 +874,15 @@ function createStage(canvas, card) {
       root.setProperty('--accent-mark', th.mark);
     },
     setPane(p) { paneAt = p; },
+    hitToken(cx, cy) {
+      const r = tokenR();
+      for (const tk of tokens) {
+        if (tk.b.a < 0.35) continue;
+        const tx = tk.b.x + mouse.sx * 10, ty = tk.b.y + mouse.sy * 6;
+        if (Math.hypot(cx - tx, cy - ty) <= r * tk.b.s + 10) return tk.id;
+      }
+      return null;
+    },
     get scene() { return scene; },
   };
 }
@@ -912,7 +921,7 @@ async function runOnboarding() {
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] },
     scene: 'agents', mode: null, customDir: '', toDir: '', archiveDir: '', customItems: null, customRepos: null, theme: 'stock', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
-    ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false,
+    ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false,
   };
 
   function syncIcon(ver) {
@@ -984,6 +993,27 @@ async function runOnboarding() {
   }
   const harnessData = () => (st.harnesses.length ? st.harnesses : HARN.map(h => ({ id: h.id, installed: true })))
     .map(h => ({ id: h.id, installed: h.installed !== false, connected: h.id === st.chosen && h.signedIn !== false }));
+
+  // Clicking a floating agent orb on the canvas picks it (before chat) or switches the live guide (during chat).
+  const stageEl = document.getElementById('stage');
+  stageEl.addEventListener('pointermove', e => {
+    const id = stage.hitToken(e.clientX, e.clientY);
+    const h = id && st.harnesses.find(x => x.id === id);
+    const clickable = Boolean(h && (!st.thread ? h.installed : (h.signedIn && id !== st.chosen)));
+    stageEl.style.cursor = clickable ? 'pointer' : '';
+  });
+  stageEl.addEventListener('click', e => {
+    const id = stage.hitToken(e.clientX, e.clientY);
+    if (!id) return;
+    const h = st.harnesses.find(x => x.id === id);
+    if (!h) return;
+    if (!st.thread) {
+      if (h.signedIn) { st.chosen = id; if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; } pickView(); }
+      else signin(h);
+    } else if (h.signedIn && id !== st.chosen) {
+      switchGuide(id);
+    }
+  });
 
   // ---------- phase 1: choose the agent that will set you up ----------
   function pickView() {
@@ -1151,6 +1181,7 @@ async function runOnboarding() {
       });
       send({ op: 'sub', thread: st.thread, after: 0 });
       st.kickRef = rid();
+      st.hadReply = false;
       send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: kickoff() }], from: 'page', ref: st.kickRef });
       st.busy = true; st.doing = '';
       swap(chatView, `ob-card chat ${PLACE.center}`);
@@ -1209,11 +1240,111 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
 
   // ---------- phase 2: the conversation ----------
   let log, asksEl, live, working, say;
+  function renderChatHead() {
+    const who = inner.querySelector('.ob-who');
+    if (who) {
+      who.replaceChildren(mark(st.chosen), Object.assign(document.createElement('span'), { textContent: harnessName(st.chosen) }));
+    }
+    const sw = inner.querySelector('#ob-switchers');
+    if (sw) {
+      sw.replaceChildren();
+      for (const h of st.harnesses) {
+        if (!h.signedIn || h.id === st.chosen) continue;
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'ob-sw';
+        b.title = `Switch guide to ${harnessName(h.id)}`;
+        b.setAttribute('aria-label', b.title);
+        b.append(mark(h.id));
+        b.onclick = () => switchGuide(h.id);
+        sw.append(b);
+      }
+    }
+    if (say) {
+      const n = harnessName(st.chosen);
+      say.placeholder = `Message ${n}…`;
+      say.setAttribute('aria-label', `Message ${n}`);
+    }
+  }
+  function backToAgents() {
+    if (st.thread) {
+      if (st.busy) send({ op: 'interrupt', thread: st.thread });
+      if (!st.hadReply) send({ op: 'set', thread: st.thread, archived: true });
+    }
+    st.thread = null; st.last = 0; st.busy = false; st.doing = ''; st.live = ''; st.hadReply = false; st.applied = '';
+    asks.clear();
+    st.scene = 'agents';
+    stage.setPane(null);
+    swap(pickView, 'ob-card at-agents');
+  }
+  async function switchGuide(nextId) {
+    if (!nextId || nextId === st.chosen || !st.thread) return;
+    const prevThread = st.thread;
+    if (st.busy) send({ op: 'interrupt', thread: prevThread });
+    st.chosen = nextId;
+    renderChatHead();
+    stage.updateData({ harnesses: harnessData() });
+    inner.querySelectorAll('.ob-recover').forEach(el => el.remove());
+    if (!st.hadReply) {
+      send({ op: 'set', thread: prevThread, archived: true });
+      st.last = 0; st.live = ''; if (live) { live.hidden = true; live.innerHTML = ''; }
+      asks.clear(); if (asksEl) asksEl.innerHTML = '';
+      note(`Switched to ${harnessName(nextId)}.`);
+      try {
+        const ref = rid();
+        st.thread = await new Promise((ok, fail) => {
+          waiting.set(ref, ok);
+          send({ op: 'new', harness: nextId, title: 'Welcome to blank', ref });
+          setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
+        });
+        send({ op: 'sub', thread: st.thread, after: 0 });
+        st.kickRef = rid();
+        send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: kickoff() }], from: 'page', ref: st.kickRef });
+        st.busy = true; st.doing = ''; showWorking();
+      } catch (e) {
+        note(e.message, 'warn');
+        offerSwitch();
+      }
+      return;
+    }
+    // Mid-conversation handoff using blank's built-in thread switch
+    note(`Switched to ${harnessName(nextId)} — carrying on.`);
+    send({ op: 'switch', thread: st.thread, harness: nextId });
+    const ref = rid();
+    st.mine.add(ref);
+    setTimeout(() => {
+      send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: 'I just switched to you as my setup guide. Continue smoothly from where we left off (remember to keep using the <!-- stage: ... --> directives).' }], from: 'page', ref });
+      st.busy = true; st.doing = ''; showWorking();
+    }, 350);
+  }
+  function offerSwitch() {
+    if (!log) return;
+    inner.querySelectorAll('.ob-recover').forEach(el => el.remove());
+    const box = document.createElement('div');
+    box.className = 'ob-ask ob-recover';
+    const pills = document.createElement('div');
+    pills.className = 'ob-pills';
+    for (const h of st.harnesses) {
+      if (!h.signedIn || h.id === st.chosen) continue;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'ob-pill';
+      b.textContent = `Switch to ${harnessName(h.id)}`;
+      b.onclick = () => switchGuide(h.id);
+      pills.append(b);
+    }
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'ob-pill';
+    back.textContent = 'Back to agents';
+    back.onclick = backToAgents;
+    pills.append(back);
+    box.append(pills);
+    add(box);
+  }
+
   function chatView() {
     const name = harnessName(st.chosen);
     inner.className = 'ob-inner chat';
     inner.innerHTML = `
-      <div class="ob-chat-head"><span class="ob-who"></span><button class="ob-btn primary small" id="open-btn" type="button" hidden>Open blank</button></div>
+      <div class="ob-chat-head"><span class="ob-who"></span><div class="ob-switchers" id="ob-switchers"></div><button class="ob-back" id="ob-back" type="button">Back</button><button class="ob-btn primary small" id="open-btn" type="button" hidden>Open blank</button></div>
       <div class="ob-log" id="ob-log"><div class="ob-live md" id="ob-live" hidden></div><div class="ob-asks" id="ob-asks"></div>
         <div class="ob-working" id="ob-working" hidden><span class="ob-breath"><i></i><i></i><i></i></span><span class="ob-doing"></span><button class="ob-link" id="ob-stop" type="button">Stop</button></div></div>
       <form class="ob-composer" id="ob-composer">
@@ -1221,10 +1352,10 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
         <button class="ob-icon ob-mic" id="ob-mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg></button>
         <button class="ob-icon ob-send" id="ob-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
       </form>`;
-    const who = inner.querySelector('.ob-who');
-    who.append(mark(st.chosen), Object.assign(document.createElement('span'), { textContent: name }));
     log = inner.querySelector('#ob-log'); asksEl = inner.querySelector('#ob-asks'); live = inner.querySelector('#ob-live');
     working = inner.querySelector('#ob-working'); say = inner.querySelector('#ob-say');
+    renderChatHead();
+    inner.querySelector('#ob-back').onclick = backToAgents;
     inner.querySelector('#open-btn').onclick = finish;
     inner.querySelector('#ob-stop').onclick = () => send({ op: 'interrupt', thread: st.thread });
     inner.querySelector('#ob-composer').onsubmit = e => { e.preventDefault(); submit(); };
@@ -1326,7 +1457,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
       st.doing = ''; showWorking();
       directives(e.text);
       const body = strip(e.text);
-      if (body && !isDupAgent(body)) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+      if (body && !isDupAgent(body)) { st.hadReply = true; const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
       return;
     }
     if (e.type === 'question.asked' || e.type === 'permission.asked') {
@@ -1348,11 +1479,11 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence and a
         if (body && !isDupAgent(body)) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
         st.live = ''; live.hidden = true;
       }
-      if (e.reason === 'error') note(e.error || 'The agent stopped with an error.', 'warn');
+      if (e.reason === 'error') { note(e.error || 'The agent stopped with an error.', 'warn'); offerSwitch(); }
       return showWorking();
     }
-    if (e.type === 'notice' && e.level === 'error') return note(e.text, 'warn');
-    if (e.type === 'usage' && e.limit) return note('Usage limit reached for this agent.', 'warn');
+    if (e.type === 'notice' && e.level === 'error') { note(e.text, 'warn'); offerSwitch(); return; }
+    if (e.type === 'usage' && e.limit) { note('Usage limit reached for this agent.', 'warn'); offerSwitch(); return; }
   }
   let liveFrame = 0;
   function onDelta(text) {

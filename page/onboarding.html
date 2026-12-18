@@ -111,7 +111,18 @@
   .ob-card.chat.at-agents { --y: clamp(16px, max(220px, calc(60vh - 50%)), max(16px, calc(100vh - 100% - 16px))); }
   .ob-inner.chat { height: calc(var(--h) - 2px); max-height: calc(100vh - 26px); overflow: hidden; padding: 0; display: flex; flex-direction: column; }
   .ob-chat-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 20px; border-bottom: 1px solid rgba(18,18,18,.07); }
-  .ob-chat-head .ob-who { flex: 1; display: flex; align-items: center; gap: 9px; font: 500 14px/1 var(--ui); }
+  .ob-chat-head .ob-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; font: 500 14px/1 var(--ui); }
+  .ob-chat-head .ob-switchers { display: flex; align-items: center; gap: 4px; }
+  .ob-chat-head .ob-sw { all: unset; box-sizing: border-box; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer;
+    opacity: .55; border: 1px solid transparent; transition: opacity .2s, background-color .2s, border-color .2s; }
+  .ob-chat-head .ob-sw:hover { opacity: 1; background: rgba(255,255,255,.6); border-color: rgba(18,18,18,.12); }
+  .ob-chat-head .ob-sw:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 1px; }
+  .ob-chat-head .ob-sw svg { width: 15px; height: 15px; display: block; }
+  .ob-chat-head .ob-sw svg path[fill="currentColor"] { fill: var(--ob-ink); }
+  .ob-chat-head .ob-back { all: unset; box-sizing: border-box; height: 28px; padding: 0 9px; border-radius: 8px; cursor: pointer; font: 500 12.5px/1 var(--ui);
+    color: var(--ob-muted); transition: color .2s, background-color .2s; }
+  .ob-chat-head .ob-back:hover { color: var(--ob-ink); background: rgba(255,255,255,.55); }
+  .ob-chat-head .ob-back:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 1px; }
   .ob-chat-head .mark svg { width: 18px; height: 18px; display: block; }
   .ob-chat-head .mark svg path[fill="currentColor"] { fill: var(--ob-ink); }
   .ob-btn.small { height: 32px; padding: 0 13px; border-radius: 9px; font-size: 13px; }

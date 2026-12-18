@@ -36,23 +36,42 @@ const TOOLS = [
       key: { type: 'string', description: 'key: Enter, Escape, Tab, ArrowDown, PageDown…' }, dy: { type: 'number', description: 'scroll: pixels down, negative for up (default most of a screen)' } } } },
   { name: 'title', description: 'Check or update this thread\'s short title on the dashboard (3–6 clear, concise words naming what is being worked on). Leave `title` out to read the current title; pass `title` to set or update it.',
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
+  { name: 'thread_list', description: 'The person\'s other threads, newest activity first: id, title, harness, folder, whether it is working, and its latest words. Threads put away only with `all`. Use it to find the thread that owns a piece of work before you message it.',
+    inputSchema: { type: 'object', properties: { all: { type: 'boolean', description: 'include threads that were put away' } } } },
+  { name: 'thread_read', description: 'Another thread\'s conversation: what the person and the agents said, questions, shown files and turn ends, each with its number. The latest 30, or everything after `after`.',
+    inputSchema: { type: 'object', required: ['thread'], properties: { thread: { type: 'string', description: 'the thread\'s id' }, after: { type: 'number', description: 'only what came after this number' } } } },
+  { name: 'thread_message', description: 'Say something to another of the person\'s threads: hand it a fact it needs, a change that affects its work, or a question only it can answer. '
+      + 'It arrives there as a message from this thread and the person sees it in that thread. A working thread takes it at its next step; an idle one starts a turn. '
+      + 'If it answers within 40 seconds the answer is returned here, otherwise thread_read it later. Write it so it stands alone: the other thread knows nothing of this conversation. '
+      + 'Never send thanks or an acknowledgement, and never give another thread work the person did not ask for.',
+    inputSchema: { type: 'object', required: ['thread', 'text'], properties: { thread: { type: 'string', description: 'the id of the thread to tell' }, text: { type: 'string', description: 'what to say, complete in itself' } } } },
 ];
 
 // Plugins' tools for this thread ($BLANK_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
 await loadPlugins('tools');
 try { TOOLS.push(...toolsFor({ id, meta: readMeta(id), save() {} }).filter(t => !TOOLS.some(c => c.name === t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema: inputSchema ?? { type: 'object', properties: {} } }))); } catch {}
 
-// The browser goes to the server, which hands it to the person's window.
-async function browser(args) {
+// Server-backed kernel tools (browser, thread_list, thread_message) go straight to blank's server.
+async function postServer(path, payload) {
   try {
     const secret = readFileSync(join(root, 'secret'), 'utf8').trim();
-    if (typeof args.path === 'string') args.path = resolve(args.path); // a relative path is from the thread's folder
-    if (Array.isArray(args.paths)) args.paths = args.paths.map(p => resolve(String(p)));
-    const r = await fetch(`http://127.0.0.1:${process.env.BLANK_PORT ?? 5070}/browse`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(args) });
-    const a = await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
-    if (a.result?.image) return { text: a.result.text, image: a.result.image }; // see: a picture, PNG
-    return a.error ? { text: a.error, error: true } : { text: typeof a.result === 'string' ? a.result : JSON.stringify(a.result) };
-  } catch (e) { return { text: `blank's server could not be reached (${e.message})`, error: true }; }
+    const r = await fetch(`http://127.0.0.1:${process.env.BLANK_PORT ?? 5070}${path}`, { method: 'POST', headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(payload) });
+    return await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
+  } catch (e) { return { error: `blank's server could not be reached (${e.message})` }; }
+}
+
+// The browser goes to the server, which hands it to the person's window.
+async function browser(args) {
+  if (typeof args.path === 'string') args.path = resolve(args.path); // a relative path is from the thread's folder
+  if (Array.isArray(args.paths)) args.paths = args.paths.map(p => resolve(String(p)));
+  const a = await postServer('/browse', args);
+  if (a.result?.image) return { text: a.result.text, image: a.result.image }; // see: a picture, PNG
+  return a.error ? { text: a.error, error: true } : { text: typeof a.result === 'string' ? a.result : JSON.stringify(a.result) };
+}
+
+async function threadServer(path, payload) {
+  const a = await postServer(path, payload);
+  return a.error ? { text: a.error, error: true } : { text: a.text ?? '' };
 }
 
 const out = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
@@ -85,7 +104,11 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (method === 'tools/list') return out({ id: rpc, result: { tools: TOOLS } });
   if (method !== 'tools/call') return out({ id: rpc, error: { code: -32601, message: `No method ${method}` } });
   if (!TOOLS.some(t => t.name === params.name)) return out({ id: rpc, error: { code: -32602, message: `No tool ${params.name}` } });
-  const result = params.name === 'browser' ? await browser(params.arguments ?? {}) : await toThread(params.name, params.arguments ?? {});
+  const args = params.arguments ?? {};
+  const result = params.name === 'browser' ? await browser(args)
+    : params.name === 'thread_list' ? await threadServer('/threads/list', { from: id, all: Boolean(args.all) })
+    : params.name === 'thread_message' ? await threadServer('/threads/message', { from: id, to: args.thread, text: args.text })
+    : await toThread(params.name, args);
   const content = [{ type: 'text', text: result.text }, ...(result.image ? [{ type: 'image', data: result.image, mimeType: 'image/png' }] : [])];
   out({ id: rpc, result: { content, ...(result.error ? { isError: true } : {}) } });
 });

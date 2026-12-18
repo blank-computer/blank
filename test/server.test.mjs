@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, unlinkSync, writeFile
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 
@@ -451,4 +452,78 @@ test('POST /notify: behind the secret, broadcasts direct app alerts to connected
   const replayed = await waitFor(() => w2.got.find(m => m.op === 'notify' && m.id === res.id));
   assert.equal(replayed.app, 'Leads');
   w2.ws.close();
+});
+
+test('cross-thread kernel tools (thread_list, thread_read, thread_message): behind the secret, masked, and rate-limited', async () => {
+  assert.equal((await fetch(`http://${base}/threads/list`, { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await fetch(`http://${base}/threads/message`, { method: 'POST', body: '{}' })).status, 401);
+
+  // Two live threads: sender calls tools/mcp.mjs against peer1 and shown1.
+  const port = base.split(':')[1];
+  const makeThread = (id, title) => {
+    mkdirSync(join(home, 'threads', id), { recursive: true });
+    writeFileSync(join(home, 'threads', id, 'meta.json'), JSON.stringify({ harness: 'claude', cwd: home, mode: 'auto', created: Date.now(), title }));
+  };
+  makeThread('sender1', 'Coordinate work');
+  makeThread('peer1', 'API key sk-ant-api03-1234567890abcdef1234567890');
+  // Boot sender1's process so thread_read (which runs in thread.mjs) can answer over its socket.
+  const outside = (name, args) => fetch(`http://${base}/mcp`, {
+    method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  }).then(r => r.json());
+  assert.match((await outside('prompt', { thread: 'sender1', text: 'wake up' })).result.content[0].text, /heard: wake up/);
+
+  const mcp = spawn(process.execPath, [join(code, 'tools/mcp.mjs'), 'sender1'], {
+    env: { ...process.env, HOME: home, BLANK_HOME: home, BLANK_PORT: port },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const replies = new Map();
+  createInterface({ input: mcp.stdout }).on('line', line => { const m = JSON.parse(line); replies.set(m.id, m); });
+  let seq = 0;
+  const call = (name, args = {}) => new Promise(done => {
+    const id = ++seq;
+    const poll = setInterval(() => { if (replies.has(id)) { clearInterval(poll); done(replies.get(id)); } }, 10);
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+  });
+
+  try {
+    // thread_list: excludes self and archived by default, masks secrets; all: true includes archived.
+    const listed = JSON.parse((await call('thread_list')).result.content[0].text);
+    assert.ok(!listed.some(t => t.id === 'sender1'), 'excludes self');
+    assert.ok(!listed.some(t => t.id === 'arch1'), 'excludes archived by default');
+    const peer = listed.find(t => t.id === 'peer1');
+    assert.ok(peer && !peer.title.includes('sk-ant-api03'), 'masks secrets in list');
+    const listedAll = JSON.parse((await call('thread_list', { all: true })).result.content[0].text);
+    assert.ok(listedAll.some(t => t.id === 'arch1'), 'all: true includes archived');
+
+    // thread_read: reads another thread, respects `after`, errors on unknown thread.
+    const read = (await call('thread_read', { thread: 'shown1' })).result.content[0].text;
+    assert.match(read, /#1 person: show me/);
+    assert.match(read, /#6 \(turn ended: done\)/);
+    const readAfter = (await call('thread_read', { thread: 'shown1', after: 5 })).result.content[0].text;
+    assert.doesNotMatch(readAfter, /#1 /);
+    assert.match(readAfter, /#6 /);
+    assert.equal((await call('thread_read', { thread: 'nope99' })).result.isError, true);
+
+    // thread_message: validation errors.
+    assert.equal((await call('thread_message', { thread: 'sender1', text: 'hi' })).result.isError, true);
+    assert.equal((await call('thread_message', { thread: 'nope99', text: 'hi' })).result.isError, true);
+    assert.equal((await call('thread_message', { thread: 'peer1', text: '   ' })).result.isError, true);
+
+    // thread_message: delivers message to peer1 and returns its reply.
+    const sent = await call('thread_message', { thread: 'peer1', text: 'check port 5070' });
+    assert.ok(!sent.result.isError);
+    assert.match(sent.result.content[0].text, /thread peer1/);
+    assert.match(sent.result.content[0].text, /Message from thread sender1 \("Coordinate work"\)/);
+    assert.match(sent.result.content[0].text, /check port 5070/);
+
+    // Rate limit: 8 messages allowed in 10 minutes (1 already sent above + 7 more), 9th refused.
+    for (let i = 0; i < 7; i++) {
+      const r = await call('thread_message', { thread: 'peer1', text: `ping ${i}` });
+      assert.ok(!r.result.isError, `message ${i + 2} should succeed`);
+    }
+    const ninth = await call('thread_message', { thread: 'peer1', text: 'too many' });
+    assert.equal(ninth.result.isError, true);
+    assert.match(ninth.result.content[0].text, /8 messages/);
+  } finally { mcp.kill(); }
 });

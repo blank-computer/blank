@@ -87,7 +87,7 @@ test('in a thread: the plugin\'s prompt goes before each message and not into th
   let n = 0;
   const call = (method, params) => new Promise(done => { waiting.set(++n, done); mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n'); });
   try {
-    assert.deepEqual((await call('tools/list')).result.tools.map(t => t.name), ['show', 'ask', 'notify', 'browser', 'title', 'turns']);
+    assert.deepEqual((await call('tools/list')).result.tools.map(t => t.name), ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'turns']);
     assert.deepEqual((await call('tools/call', { name: 'turns', arguments: {} })).result, { content: [{ type: 'text', text: '2 finished' }] });
     assert.equal((await call('tools/call', { name: 'title', arguments: {} })).result.content[0].text, 'say hello');
     assert.equal((await call('tools/call', { name: 'nonesuch', arguments: {} })).error.code, -32602);

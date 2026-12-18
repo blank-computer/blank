@@ -252,7 +252,7 @@ function openSession() {
     // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;
-      const missing = ['show', 'ask', 'notify', 'browser', 'title', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
+      const missing = ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
       if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load blank's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
     },
   });
@@ -329,6 +329,11 @@ function tool(name, args = {}) {
     meta.title = raw;
     writeMeta(id, meta);
     return `titled: ${raw}`;
+  }
+  if (name === 'thread_read') {
+    const target = String(args.thread ?? '');
+    if (!validId(target) || !existsSync(threadDir(target))) throw new Error(`no thread ${target}`);
+    return conversation(target, args.after).join('\n') || 'nothing yet';
   }
   const own = toolsFor(self).find(t => t.name === name);
   if (own) return own.call(args, self);

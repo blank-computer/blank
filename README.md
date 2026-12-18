@@ -36,7 +36,7 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
 - **Each lab's own runtime, signed in with your own account.** blank drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; blank never reads or stores a credential.
 - **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
 - **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives up to the latest 48,000 characters of the conversation and is told how to search the rest (see [what carries over](#switch-agents-in-a-thread)).
-- **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch) and `title`.
+- **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch), `title`, and `thread_list` / `thread_read` / `thread_message` (coordinate across your threads).
 
 ## How it compares
 
@@ -171,7 +171,7 @@ Small, plain ES modules, zero frontend build step:
 server.mjs       serves the page and relays between windows and threads (127.0.0.1:5070)
 thread.mjs       one thread: runs a harness, writes its log, answers on a socket
 harness/         one adapter per harness, one contract (Antigravity speaks ACP through acp.mjs)
-tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title
+tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title, thread_*
 plugins.mjs      loads your plugins (PLUGINS.md; tools/plugins.mjs lists, reloads, installs them)
 outside.mjs      blank as an MCP server (/mcp), for agents elsewhere
 search.mjs       ground-truth memory: keyword search, --thread <id>, --since/--until

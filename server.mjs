@@ -12,13 +12,16 @@ import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { rpc } from './outside.mjs';
+import { mask } from './mask.mjs';
+import { rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins } from './plugins.mjs';
-import { alive, code, codeVersion, ensureThread, logPath, mimeOf, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
+import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
+const THREAD_MSG_MOST = 8, THREAD_MSG_WINDOW = 10 * 60e3;
+const threadMsgs = new Map(); // from thread -> timestamps of recent thread_message sends
 const HARNESSES = ['claude', 'codex', 'antigravity'];
 // The harnesses installed on this computer, once at start: the page offers only these for a new thread.
 const detected = (await Promise.all(HARNESSES.map(h => import(`./harness/${h}.mjs`).then(m => m.detect()).then(d => d.installed && h).catch(() => null)))).filter(Boolean);
@@ -538,6 +541,32 @@ const http = createServer(async (req, res) => {
       if (action.action === 'upload') try { action.files = uploads(action); } catch (e) { return json(res, 400, { error: e.message }); }
       const { status = 200, ...r } = await browse(action);
       return json(res, status, r);
+    }
+    // Cross-thread tools (tools/mcp.mjs): list other threads, or send a message to one (rate-limited so agents cannot loop).
+    if (path === '/threads/list' && req.method === 'POST') {
+      let a = {};
+      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      const list = (await threads()).filter(t => t.id !== a.from && (a.all || !t.archived)).map(t => ({ id: t.id, title: t.title, harness: t.harness, cwd: t.cwd,
+        state: t.busy ? `working: ${t.doing?.text ?? ''}` : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle', last: t.last?.text ?? null }));
+      return json(res, 200, { text: JSON.stringify(list, (_, v) => typeof v === 'string' ? mask(v) : v) });
+    }
+    if (path === '/threads/message' && req.method === 'POST') {
+      let a = {};
+      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      const known = tid => validId(tid) && existsSync(threadDir(tid));
+      const text = String(a.text ?? '').trim();
+      if (!known(a.from)) return json(res, 400, { error: 'no such sender' });
+      if (!known(a.to)) return json(res, 400, { error: `no thread ${a.to}; thread_list names them` });
+      if (a.to === a.from) return json(res, 400, { error: 'that is this thread' });
+      if (!text) return json(res, 400, { error: 'nothing to say' });
+      const recent = (threadMsgs.get(a.from) ?? []).filter(t => Date.now() - t < THREAD_MSG_WINDOW);
+      if (recent.length >= THREAD_MSG_MOST) return json(res, 429, { error: `This thread has sent ${THREAD_MSG_MOST} messages to other threads in ten minutes. Stop, and tell the person what you are trying to settle.` });
+      threadMsgs.set(a.from, [...recent, Date.now()]);
+      const busy = Boolean((await threads()).find(t => t.id === a.to)?.busy);
+      const fromTitle = (() => { try { return readMeta(a.from).title || 'untitled'; } catch { return 'untitled'; } })();
+      const words = `Message from thread ${a.from} ("${fromTitle}"), another of the person's threads, sent with thread_message. `
+        + `What you reply in this turn is read back by that thread; use thread_message to ${a.from} only for something it needs to hear later.\n\n${text}`;
+      return json(res, 200, { text: await say(a.to, words, { steer: busy }) });
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());

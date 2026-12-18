@@ -25,8 +25,8 @@ export default blank => ({
 
 - **`prompt(thread)`**: text given to the agent before each message of the threads you choose; return nothing for the
   others. It is never written to the log. Read it from a file here and it can be reshaped by editing that file.
-- **`tools(thread)`**: extra tools for the agents of the threads you choose, beside `show`, `ask`, `notify`, `browser`
-  and `title` (whose names stay the core's). `call` may be async; what it returns is the tool's answer, what it throws
+- **`tools(thread)`**: extra tools for the agents of the threads you choose, beside `show`, `ask`, `notify`, `browser`,
+  `title`, `thread_list`, `thread_read` and `thread_message` (whose names stay the core's). `call` may be async; what it returns is the tool's answer, what it throws
   is its error.
 - **`event(event, thread)`**: called for each event a thread logs (`prompt`, `message`, `turn.ended`, `notify`,
   `shown`…: look at any `threads/<id>/log.jsonl`).

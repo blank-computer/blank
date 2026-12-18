@@ -12,8 +12,8 @@
   /* The same surface as blank.computer: a warm grey ground, film grain over everything,
      and one luminous frosted pane that glides to wherever the picture leaves room. */
   :root { --ob-ink: #121212; --ob-muted: #3D3B3B; --ob-focus: rgba(18,18,18,.22); --ob-ease: cubic-bezier(.22, 1, .36, 1);
-          --ob-r-card: 0px; --ob-r-item: 0px; --ob-r-btn: 0px; --ob-r-pill: 0px; --ob-r-comp: 0px; --ob-r-msg: 0px; --ob-r-icon: 0px; }
-  body.rounded { --ob-r-card: 22px; --ob-r-item: 11px; --ob-r-btn: 999px; --ob-r-pill: 999px; --ob-r-comp: 26px; --ob-r-msg: 18px; --ob-r-icon: 999px; }
+          --ob-r-card: 22px; --ob-r-item: 11px; --ob-r-btn: 999px; --ob-r-pill: 999px; --ob-r-comp: 26px; --ob-r-msg: 18px; --ob-r-icon: 999px; }
+  body.square { --ob-r-card: 0px; --ob-r-item: 0px; --ob-r-btn: 0px; --ob-r-pill: 0px; --ob-r-comp: 0px; --ob-r-msg: 0px; --ob-r-icon: 0px; }
   *, *::before, *::after { box-sizing: border-box; scrollbar-width: none; }
   ::-webkit-scrollbar { display: none; width: 0; height: 0; }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; color: var(--ob-ink); }
@@ -181,6 +181,14 @@
   .ob-composer.ready .ob-send { background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge); opacity: 1; }
   @media (hover: hover) { .ob-composer.ready .ob-send:hover, .ob-composer .ob-mic:hover { filter: brightness(1.04); } }
   .ob-composer .ob-icon:focus-visible { outline: 2px solid var(--ob-focus); outline-offset: 2px; }
+  .ob-live-key { display: flex; align-items: center; gap: 6px; margin: 0 12px 10px; padding: 6px 6px 6px 12px; border-radius: var(--ob-r-item);
+    background: rgba(255,255,255,.52); border: 1px solid rgba(18,18,18,.12); }
+  .ob-live-key[hidden] { display: none; }
+  .ob-live-key input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 13px/1.3 var(--mono); color: var(--ob-ink); }
+  .ob-live-key input::placeholder { font-family: var(--ui); color: rgba(18,18,18,.45); }
+  .ob-live-key button { all: unset; cursor: pointer; padding: 7px 13px; border-radius: var(--ob-r-btn); font: 500 12.5px/1 var(--ui);
+    background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge); white-space: nowrap; }
+  .ob-live-key button:disabled { opacity: .45; cursor: default; }
 
   @media (prefers-reduced-motion: reduce) { .ob-card, .ob-inner { transition-duration: .01s; } }
 </style>

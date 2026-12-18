@@ -7,6 +7,7 @@ import { renderMarkdown } from './markdown.js';
 import { mark, harnessName } from './marks.js';
 import { canRecord, startRecording, stopRecording, recording, readying } from './voice.js';
 import { makeBrowser } from './browse.js';
+import { createLive } from './live.js';
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -22,7 +23,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0 };
+const state = { threads: [], limits: {}, voice: null, live: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -115,6 +116,7 @@ function receive(msg) {
     state.version ??= msg.version;
     if (msg.identity) ownIdentity(msg.identity);
     if (msg.corners) { state.corners = msg.corners; corners(); }
+    if (msg.live) state.live = msg.live;
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') {
@@ -123,6 +125,7 @@ function receive(msg) {
   }
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
+  else if (msg.op === 'live') state.live = msg.live;
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
@@ -136,7 +139,16 @@ function receive(msg) {
 // ---- the dashboard: Waiting on you, Working, Threads ----
 function gotThread(updated) {
   const idx = state.threads.findIndex(t => t.id === updated.id);
+  const prev = idx >= 0 ? state.threads[idx] : null;
   if (idx >= 0) state.threads[idx] = updated; else state.threads.unshift(updated);
+  if (live.isActive() && !updated.archived) {
+    const newAsked = (updated.asked || []).find(q => !q.offer && !(prev?.asked || []).some(p => p.id === q.id));
+    if (newAsked) {
+      live.notifyThreadEvent({ id: updated.id, title: updated.title || 'Thread', kind: 'asked', text: newAsked.questions?.[0]?.question || newAsked.title || '' });
+    } else if (prev?.busy && !updated.busy && updated.last?.text) {
+      live.notifyThreadEvent({ id: updated.id, title: updated.title || 'Thread', kind: 'done', text: updated.last.text.slice(0, 260) });
+    }
+  }
   gotThreads(state.threads);
 }
 function gotThreads(threads, full = false) {
@@ -322,6 +334,27 @@ function drawDash() {
   if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 3;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
+  // Compact top Threads stack card summary (icons + count + waiting badge)
+  const visible = [...busy, ...shelf];
+  const iconsEl = $('threads-icons');
+  if (iconsEl) {
+    const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
+    iconsEl.replaceChildren(...uniq.map(id => mark(id)));
+  }
+  const sumEl = $('threads-summary');
+  if (sumEl) {
+    const parts = [];
+    if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
+    else parts.push('Threads');
+    if (busy.length) parts.push(`${busy.length} working`);
+    sumEl.textContent = parts.join(' · ');
+  }
+  const waitCount = state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0);
+  const pillBadge = $('threads-pill-badge');
+  if (pillBadge) {
+    pillBadge.textContent = String(waitCount);
+    pillBadge.hidden = !waitCount;
+  }
 }
 
 function drawWaiting() {
@@ -393,6 +426,7 @@ function enter(entry, pop) {
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
   $('app').classList.remove('home');
+  live.syncView();
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
@@ -422,6 +456,7 @@ function goHome(pop) {
   state.view = null;
   $('app').classList.add('home');
   $('dash').scrollTop = state.dashTop;
+  live.syncView();
   drawBar(); drawWorking(); drawDash();
 }
 addEventListener('popstate', e => {
@@ -438,8 +473,13 @@ $('new').onclick = () => {
   if (list.length === 1) return openFresh(list[0]);
   $('menu').replaceChildren(...list.map(id => { const b = h('button'); b.append(mark(id), h('span', null, harnessName(id))); b.onclick = () => { closeMenu(); openFresh(id); }; return b; }));
   const at = $('new').getBoundingClientRect(), box = $('menu').offsetParent?.getBoundingClientRect() ?? { top: 0, left: 0 };
-  $('menu').className = ''; $('menu').style.top = `${at.bottom - box.top + 8}px`; $('menu').style.left = 'auto'; $('menu').style.right = `${box.right - at.right}px`;   // it opens under the plus, at the top right
-  $('menu').hidden = false; scrim();
+  $('menu').className = '';
+  $('menu').hidden = false;
+  const mh = $('menu').offsetHeight || 140;
+  $('menu').style.top = `${Math.max(12, at.top - box.top - mh - 10)}px`;
+  $('menu').style.left = `${Math.max(12, Math.min(box.width - ($('menu').offsetWidth || 180) - 12, at.left - box.left))}px`;
+  $('menu').style.right = 'auto';
+  scrim();
 };
 const closeMenu = () => { $('menu').hidden = true; scrim(); };
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
@@ -1237,8 +1277,8 @@ function seg(key, fallback, values, apply) {
   }
   return row;
 }
-// Corners: square by default, or rounded if chosen during setup / Settings; index.html sets it before the first paint.
-const corners = () => { document.documentElement.dataset.corners = store.get('corners', state.corners || 'square'); place(); };
+// Corners: rounded by default, or square if chosen during setup / Settings; index.html sets it before the first paint.
+const corners = () => { document.documentElement.dataset.corners = store.get('corners', state.corners || 'rounded'); place(); };
 corners();
 const APK_URL = 'https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk';
 const isLocal = () => ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
@@ -1292,9 +1332,52 @@ function openSettings() {
   drawFooter();
   const setupBtn = h('button', 'wide ghost', 'Setup & onboarding');
   setupBtn.onclick = () => { location.href = '/onboarding.html'; };
+  const liveBox = h('div', 'live-settings');
+  const drawLiveSettings = info => {
+    const st = info || state.live || {};
+    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-realtime'}` : 'Not connected yet — add an OpenAI API key to talk live.');
+    const keyRow = h('div', 'live-settings-row');
+    const keyIn = Object.assign(h('input'), { type: 'password', placeholder: st.configured ? 'Replace OpenAI API key (sk-…)' : 'OpenAI API key (sk-…)', autocomplete: 'off', spellcheck: false });
+    const saveKey = h('button', 'fill', 'Save');
+    const errLine = h('p', 'live-err'); errLine.hidden = true;
+    const voiceSel = h('select');
+    for (const v of (st.voices || ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'])) {
+      const o = Object.assign(h('option', null, v[0].toUpperCase() + v.slice(1)), { value: v, selected: v === (st.voice || 'marin') });
+      voiceSel.append(o);
+    }
+    voiceSel.onchange = async () => {
+      if (!st.configured) return;
+      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ voice: voiceSel.value }) }).then(x => x.json()).catch(() => null);
+      if (r?.ok) { state.live = r; flash(`Live voice set to ${r.voice}.`); }
+    };
+    saveKey.onclick = async () => {
+      const val = keyIn.value.trim();
+      if (!val) return;
+      saveKey.disabled = true; saveKey.textContent = 'Checking…'; errLine.hidden = true;
+      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: val, voice: voiceSel.value }) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Could not save key.' }));
+      saveKey.disabled = false; saveKey.textContent = 'Save';
+      if (!r?.ok) { errLine.textContent = r?.error || 'Rejected.'; errLine.hidden = false; return; }
+      state.live = r;
+      drawLiveSettings(r);
+      flash('Live voice connected.');
+    };
+    keyRow.append(keyIn, saveKey);
+    const parts = [statusLine, keyRow, field('Voice', voiceSel), errLine];
+    if (st.configured && st.source === 'file') {
+      const rm = h('button', 'ghost', 'Remove API key');
+      rm.onclick = async () => {
+        const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ remove: true }) }).then(x => x.json()).catch(() => null);
+        if (r?.ok) { state.live = r; drawLiveSettings(r); flash('Live voice key removed.'); }
+      };
+      parts.push(rm);
+    }
+    liveBox.replaceChildren(...parts);
+  };
+  drawLiveSettings(state.live);
   sheet('Settings', [
     h('h3', null, 'Harnesses'), box,
-    field('Corners', seg('corners', state.corners || 'square', [['square', 'Square'], ['rounded', 'Rounded']], corners)),
+    h('h3', null, 'Live voice'), liveBox,
+    field('Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)),
     field('Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })),
     h('h3', null, 'Instructions'), instBox,
     h('h3', null, 'Pair'), pairBox,
@@ -1751,6 +1834,33 @@ globalThis.blankOpen = id => {
   }
   return openThread(id);
 };
+const setDrawer = open => {
+  state.drawerOpen = Boolean(open);
+  const d = $('threads-drawer'), p = $('threads-pill');
+  if (d) d.hidden = !state.drawerOpen;
+  if (p) p.setAttribute('aria-expanded', String(state.drawerOpen));
+};
+$('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
+$('home-stage')?.addEventListener('click', e => { if (e.target === $('home-stage') && state.drawerOpen) setDrawer(false); });
+
+const live = createLive({
+  headers: () => auth,
+  getStatus: () => state.live,
+  onStatus: s => { state.live = s; },
+  onOpenThread: id => openThread(id),
+  onOpenBrowser: url => openBrowser(url),
+  onAnswerQuestion: (tid, qid, ans) => send({ op: 'respond', thread: tid, id: qid, answer: ans }),
+  renderQuestionCard: (item, onPick) => {
+    const q = { ...item.question, thread: item.threadId, title: item.threadTitle, harness: item.harness };
+    return askCard(q, (tid, id, ans) => { onPick(tid, id, ans); });
+  },
+  flash,
+});
+$('home-live')?.addEventListener('click', () => {
+  if (state.drawerOpen) setDrawer(false);
+  live.toggle();
+});
+
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
 if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }

@@ -8,7 +8,7 @@
 <link rel="icon" href="/icon">
 <link rel="apple-touch-icon" href="/icon">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
-<script>try { document.documentElement.dataset.corners = JSON.parse(localStorage.corners) || 'square'; } catch { document.documentElement.dataset.corners = 'square'; }
+<script>try { document.documentElement.dataset.corners = JSON.parse(localStorage.corners) || 'rounded'; } catch { document.documentElement.dataset.corners = 'rounded'; }
 // The phone app draws the page under its bars and says how much of each edge they take; the page keeps clear of them.
 window.blankEdges = e => { for (const k of ['top', 'right', 'bottom', 'left']) document.documentElement.style.setProperty(`--shell-${k}`, `${+e[k] || 0}px`); };
 try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</script>
@@ -23,13 +23,14 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <button class="icon usage" id="usage" aria-label="Usage"></button>
   </nav>
   <main id="main">
-    <header class="bar" id="dash-bar">
-      <button class="mic plus" id="new" aria-label="New thread"></button>
+    <nav id="dash-bar" aria-label="Home dock">
+      <button class="icon plus" id="new" aria-label="New thread"></button>
       <button class="icon apps" id="dash-apps" aria-label="Apps"></button>
       <button class="icon sites" id="dash-browser" aria-label="Browser"></button>
+      <button class="live-hero mic" id="home-live" aria-label="Talk to Live"></button>
       <button class="icon cog" id="dash-settings" aria-label="Settings"></button>
       <button class="icon usage" id="dash-usage" aria-label="Usage"></button>
-    </header>
+    </nav>
     <header class="bar" id="bar">
       <button class="icon back" id="back" aria-label="Back to the dashboard"><span class="badge" id="badge" hidden></span></button>
       <span id="bar-mark"></span>
@@ -39,23 +40,34 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     </header>
     <p id="offline" hidden></p>
     <div id="dash">
-      <section id="waiting" hidden>
-        <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
-        <div id="waiting-cards"></div>
-      </section>
-      <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
-      <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
+      <div id="threads-stack">
+        <button type="button" id="threads-pill" aria-expanded="false">
+          <span id="threads-icons"></span>
+          <span id="threads-summary">Threads</span>
+          <span class="count" id="threads-pill-badge" hidden></span>
+          <span class="threads-chev" aria-hidden="true"></span>
+        </button>
+        <div id="threads-drawer" hidden>
+          <section id="waiting" hidden>
+            <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
+            <div id="waiting-cards"></div>
+          </section>
+          <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
+          <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
+          <section id="list">
+            <h2 class="label">Threads</h2>
+            <div id="threads"></div>
+            <p id="invite" hidden>Nothing here yet. Tap Live below or press plus to start a thread.</p>
+          </section>
+        </div>
+      </div>
+      <div id="home-stage"></div>
       <section id="feedback" class="feedback" hidden>
-        <p>You've run a few threads in blank — Noah (the founder) would love to hear what's clicking and what feels rough.</p>
+        <p>One-time note after your first few threads: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
         <div class="feedback-actions">
           <a class="fill" id="feedback-book" href="https://blank.computer/book" target="_blank" rel="noopener">Book a quick call</a>
-          <button class="ghost" id="feedback-dismiss" type="button">Not now</button>
+          <button class="ghost" id="feedback-dismiss" type="button">Never ask again</button>
         </div>
-      </section>
-      <section id="list">
-        <h2 class="label">Threads</h2>
-        <div id="threads"></div>
-        <p id="invite" hidden>Nothing here yet. Press plus and say what you want done.</p>
       </section>
     </div>
     <div id="log">

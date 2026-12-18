@@ -259,7 +259,7 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
     } catch {}
   }
   const themeKey = String(opts.theme ?? '');
-  const shape = opts.shape === 'round' ? 'round' : 'square';
+  const shape = opts.shape === 'square' ? 'square' : 'round';
   if (themeKey && Object.hasOwn(THEMES, themeKey) && THEMES[themeKey]) {
     writeFileSync(join(root, 'theme.css'), THEMES[themeKey]);
   }
@@ -314,8 +314,8 @@ export function markOnboarded(root, data = { skipped: true }) {
 }
 
 export function preferredCorners(root) {
-  try { return JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'))?.shape === 'round' ? 'rounded' : 'square'; }
-  catch { return 'square'; }
+  try { return JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'))?.shape === 'square' ? 'square' : 'rounded'; }
+  catch { return 'rounded'; }
 }
 
 export function feedbackDismissed(root) {

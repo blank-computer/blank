@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyOnboarding, isOnboarded, markOnboarded, preferredCorners, scanComputer, scanMcps } from '../onboarding.mjs';
+import { appendLiveLog, liveInstructions, liveStatus, saveLiveConfig } from '../live.mjs';
 import { setupNote } from '../harness/instructions.mjs';
 import { moveItem, moveStatus, undoMoves } from '../tools/organize.mjs';
 import { tidy } from '../tools/tidy.mjs';
@@ -143,17 +144,17 @@ test('organize move logs every batch and undo restores original paths cleanly', 
   }
 });
 
-test('onboarding defaults to square corners, records rounded choice, and surfaces non-prescriptive deferred setup notes', () => {
+test('onboarding defaults to rounded corners, records square choice, and surfaces non-prescriptive deferred setup notes', () => {
   const home = mkdtempSync(join(tmpdir(), 'blank-ob-shape-'));
   const root = join(home, '.blank');
   mkdirSync(root, { recursive: true });
   try {
-    assert.equal(preferredCorners(root), 'square');
-    applyOnboarding(root, home, { mode: 'skip', shape: 'round', memoryImported: false });
     assert.equal(preferredCorners(root), 'rounded');
+    applyOnboarding(root, home, { mode: 'skip', shape: 'square', memoryImported: false });
+    assert.equal(preferredCorners(root), 'square');
     assert.equal(existsSync(join(root, 'theme.css')), false);
     const ob = JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'));
-    assert.equal(ob.shape, 'round');
+    assert.equal(ob.shape, 'square');
     assert.equal(ob.memoryImported, false);
     assert.equal(ob.foldersOrganized, false);
     const note = setupNote(root);
@@ -161,10 +162,43 @@ test('onboarding defaults to square corners, records rounded choice, and surface
     assert.ok(note.includes('tailored specifically to their workflow'));
     assert.ok(note.includes('offer: true'));
 
-    applyOnboarding(root, home, { mode: 'workbench', shape: 'square', memoryImported: true });
-    assert.equal(preferredCorners(root), 'square');
+    applyOnboarding(root, home, { mode: 'workbench', shape: 'round', memoryImported: true });
+    assert.equal(preferredCorners(root), 'rounded');
     assert.equal(setupNote(root), '');
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('live voice config saves locally with masked status and logs spoken turns to ground truth', async () => {
+  const prevEnv = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const root = mkdtempSync(join(tmpdir(), 'blank-live-'));
+  try {
+    assert.equal(liveStatus(root).configured, false);
+    const saved = await saveLiveConfig(root, { apiKey: 'sk-proj-testkey1234567890abcd', voice: 'cedar', validate: false });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.configured, true);
+    assert.equal(saved.voice, 'cedar');
+    assert.equal(saved.keyHint, 'sk-pro…abcd');
+    assert.equal('apiKey' in saved, false);
+
+    appendLiveLog(root, { role: 'user', text: 'Use key sk-proj-secret12345678901234 to deploy' });
+    appendLiveLog(root, { role: 'assistant', text: 'Started a Claude thread on it.' });
+    const day = new Date().toLocaleDateString('sv');
+    const logRaw = readFileSync(join(root, 'record', `live-${day}`, 'log.jsonl'), 'utf8');
+    assert.ok(logRaw.includes('[redacted]'));
+    assert.ok(!logRaw.includes('secret12345678901234'));
+    assert.ok(logRaw.includes('Started a Claude thread on it.'));
+
+    const inst = liveInstructions({ appName: 'blank', harnesses: ['claude'], threads: [] });
+    assert.ok(inst.includes('show_in_view'));
+    assert.ok(inst.includes('start_thread'));
+
+    const removed = await saveLiveConfig(root, { remove: true });
+    assert.equal(removed.configured, false);
+  } finally {
+    if (prevEnv !== undefined) process.env.OPENAI_API_KEY = prevEnv;
+    rmSync(root, { recursive: true, force: true });
   }
 });

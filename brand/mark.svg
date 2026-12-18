@@ -1,4 +1,3 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<!-- Pure blank square tile in the stock light grey. -->
-<rect x="36" y="36" width="440" height="440" fill="#E6E5E5"/>
+  <rect x="36" y="36" width="440" height="440" rx="108" fill="#E6E5E5"/>
 </svg>

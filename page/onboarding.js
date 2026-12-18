@@ -2,6 +2,7 @@
 // picture leaves room. Also a small reusable animation kit: `window.blankStage.setScene(name, data)`,
 // or open `/onboarding.html?kit=1&scene=agents|memory|scan|workbench|organize|custom|identity`.
 import { harnessName, mark } from './marks.js';
+import { renderMarkdown } from './markdown.js';
 
 // Accept #secret on a direct link too, as app.js does
 if (location.hash.length > 1) {
@@ -78,17 +79,23 @@ function createStage(canvas, card) {
   const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
-  const PANE = { agents: 392, blank: 392, memory: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420 };
+  const PANE = { agents: 392, blank: 392, memory: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
+  // Where the pane sits follows the scene, unless the page says otherwise (setPane), e.g. while
+  // a hovered choice previews another scene and the pane stays put.
+  const PLACE_OF = s => s === 'memory' ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+    : ['identity', 'ready', 'done'].includes(s) ? 'bottom' : 'center';
+  let paneAt = null;
   function paneRect() {
-    const w = W <= 860 ? W - 24 : PANE[scene] ?? 392;
+    const place = paneAt?.place ?? PLACE_OF(scene);
+    const w = W <= 860 ? W - 24 : paneAt?.w ?? PANE[scene] ?? 392;
     const h = parseFloat(card?.style.height) || ({ memory: 330, scan: 220, identity: 300 })[scene] || 380;
     let x, y;
     if (W <= 860) { x = 12; y = H - h - 12; }
-    else if (scene === 'memory') { x = W - 72 - w; y = H / 2 - h / 2; }
-    else if (scene === 'scan') { x = 64; y = H - 64 - h; }
-    else if (['workbench', 'organize', 'custom'].includes(scene)) { x = 64; y = H / 2 - h / 2; }
-    else if (scene === 'identity' || scene === 'ready') { x = W / 2 - w / 2; y = H - 56 - h; }
-    else { x = W / 2 - w / 2; y = Math.max(300, H * 0.6 - h / 2); }
+    else if (place === 'right') { x = W - 72 - w; y = H / 2 - h / 2; }
+    else if (place === 'low-left') { x = 64; y = H - 64 - h; }
+    else if (place === 'left') { x = 64; y = H / 2 - h / 2; }
+    else if (place === 'bottom') { x = W / 2 - w / 2; y = H - 56 - h; }
+    else { x = W / 2 - w / 2; y = Math.max(paneAt ? 250 : 300, H * 0.6 - h / 2); }
     return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h };
   }
   function livePane() {
@@ -763,7 +770,7 @@ function createStage(canvas, card) {
     else if (scene === 'scan') layoutScan(sdt);
     else if (['workbench', 'organize', 'custom'].includes(scene)) layoutOutputs(sdt, t);
     else layoutIdentity(sdt);
-    if (!(scene === 'identity' || scene === 'ready')) { tile.ta = 0; tile.ts = 0.85; }
+    if (!['identity', 'ready', 'done'].includes(scene)) { tile.ta = 0; tile.ts = 0.85; }
     if (scene !== 'scan') orbs.forEach(o => { o.b.ta = 0; o.b.ts = 0.4; o.b.to(o.b.tx, o.b.ty); });
     const outputs = ['workbench', 'organize', 'custom'].includes(scene);
     if (!outputs) { out.mode = ''; [...out.tiles, ...out.repos].forEach(x => { x.b.ta = 0; }); out.trayA.ta = 0; out.trayB.ta = 0; }
@@ -813,6 +820,7 @@ function createStage(canvas, card) {
       root.setProperty('--ob-hover', th.accent);
       root.setProperty('--accent-mark', th.mark);
     },
+    setPane(p) { paneAt = p; },
     get scene() { return scene; },
   };
 }
@@ -834,321 +842,471 @@ if (KIT_MODE) {
 }
 
 // =============================================================================
-// 2. THE FLOW: one frosted pane, one question at a time.
+// 2. THE FLOW: pick a guide, then a real conversation with it over /ws.
+//    The agent moves the picture with one hidden line: <!-- stage: memory -->
 // =============================================================================
 async function runOnboarding() {
-  const inner = document.getElementById('ob-inner');
-  const stepsEl = document.getElementById('ob-steps');
-  const skipBtn = document.getElementById('ob-skip');
-  const STEPS = ['agents', 'memory', 'scan', 'outputs', 'identity'];
-  const PLACE = { agents: 'at-agents', memory: 'at-right', scan: 'at-low-left', outputs: 'at-left', identity: 'at-bottom' };
+  const $ = id => document.getElementById(id);
+  const inner = $('ob-inner'), stepsEl = $('ob-steps'), skipBtn = $('ob-skip');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const rid = () => Math.random().toString(36).slice(2, 10);
+  const TOPICS = ['agents', 'memory', 'scan', 'outputs', 'identity'];
+  const PLACE = { center: 'at-agents', right: 'at-right', 'low-left': 'at-low-left', left: 'at-left', bottom: 'at-bottom' };
+  const placeOf = s => s === 'memory' ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+    : ['identity', 'done'].includes(s) ? 'bottom' : 'center';
+  const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
-  const state = {
-    step: 0,
-    harnesses: [],
-    selectedAgents: new Set(),
-    memory: { totalNew: 0, totalExisting: 0, byHarness: {} },
-    memoryUnified: false,
-    importing: false,
-    otherTools: false,
-    scan: { clusters: [], totalRepos: 0, totalItems: 0 },
-    outputMode: 'workbench',
-    autoTidy: true,
-    customDir: '~/projects',
-    name: '',
-    theme: 'stock',
-    saving: false,
+  const st = {
+    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 },
+    scene: 'agents', mode: null, customDir: '', theme: 'stock', name: '', unified: false, importing: false, done: false,
+    ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false,
   };
 
+  // ---------- server ----------
   async function fetchState() {
     const res = await fetch('/onboarding/state', { headers: auth() }).catch(() => null);
     if (!res?.ok) return;
     const d = await res.json();
-    state.harnesses = d.harnesses || [];
-    for (const h of state.harnesses) if (h.signedIn) state.selectedAgents.add(h.id);
-    state.memory = d.memory || state.memory;
-    state.scan = d.scan || state.scan;
-    if (d.identity?.name && d.identity.name !== 'blank') state.name = d.identity.name;
+    st.harnesses = d.harnesses || [];
+    st.memory = d.memory || st.memory;
+    st.scan = d.scan || st.scan;
+    if (d.identity?.name && d.identity.name !== 'blank') st.name = d.identity.name;
+    st.chosen ??= st.harnesses.find(h => h.signedIn)?.id ?? null;
   }
-
   async function pollHarnesses() {
     const list = await fetch('/harnesses', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null);
     if (!list) return;
-    state.harnesses = list;
-    for (const h of list) if (h.signedIn) state.selectedAgents.add(h.id);
-    if (STEPS[state.step] === 'agents') render();
+    st.harnesses = list;
+    st.chosen ??= list.find(h => h.signedIn)?.id ?? null;
+    if (!st.thread) pickView();
   }
+  fetch('/voice', { headers: auth() }).then(r => r.ok ? r.json() : null, () => null).then(d => { st.voice = Boolean(d?.available) && Boolean(navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder); });
 
-  // the pane's height follows its content, so it can glide instead of jump
+  // ---------- the pane ----------
   const fit = () => { card.style.height = inner.offsetHeight + 2 + 'px'; };
   new ResizeObserver(fit).observe(inner);
-
-  function renderSteps() {
-    stepsEl.replaceChildren(...STEPS.map((name, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'ob-dot' + (i === state.step ? ' active' : i < state.step ? ' done' : '');
-      b.setAttribute('aria-label', `Step ${i + 1}`);
-      b.onclick = () => go(i);
-      return b;
+  function swap(build, cls) {
+    inner.classList.add('out');
+    setTimeout(() => { card.className = cls; build(); fit(); requestAnimationFrame(() => inner.classList.remove('out')); }, 260);
+  }
+  function progress() {
+    const at = st.done ? TOPICS.length : Math.max(0, TOPICS.indexOf(['workbench', 'organize', 'custom'].includes(st.scene) ? 'outputs' : st.scene === 'done' ? 'identity' : st.scene));
+    stepsEl.replaceChildren(...TOPICS.map((_, i) => {
+      const d = document.createElement('span');
+      d.className = 'ob-dot' + (i === at ? ' active' : i < at ? ' done' : '');
+      return d;
     }));
   }
+  const harnessData = () => (st.harnesses.length ? st.harnesses : HARN.map(h => ({ id: h.id, installed: true })))
+    .map(h => ({ id: h.id, installed: h.installed !== false, connected: h.id === st.chosen && h.signedIn !== false }));
 
-  function harnessData() {
-    const list = state.harnesses.length ? state.harnesses : HARN.map(h => ({ id: h.id, installed: true, signedIn: false }));
-    return list.map(h => ({ id: h.id, installed: h.installed !== false, connected: Boolean(h.signedIn && state.selectedAgents.has(h.id)) }));
+  // ---------- phase 1: choose the agent that will set you up ----------
+  function pickView() {
+    progress();
+    stage.setScene('agents', { harnesses: harnessData() });
+    const signed = st.harnesses.some(h => h.signedIn);
+    const name = st.chosen ? harnessName(st.chosen) : '';
+    inner.className = 'ob-inner';
+    inner.innerHTML = `
+      <h1>Choose your guide</h1>
+      <p class="lead">${signed ? 'The agent you pick will talk with you for a few minutes to set up your memory, your folders and your look.'
+        : 'blank works through your own subscriptions. Sign in to one agent; it will talk you through the rest.'}</p>
+      <div class="rows" id="agent-list"></div>
+      <div id="signin-slot"></div>
+      <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${st.chosen ? '' : 'disabled'}>${st.chosen ? `Begin with ${esc(name)}` : 'Begin'}</button></div>`;
+    const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot');
+    for (const h of st.harnesses) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.id = h.id;
+      row.className = 'agent-row' + (h.id === st.chosen ? ' connected' : '');
+      row.setAttribute('aria-pressed', String(h.id === st.chosen));
+      const n = document.createElement('span'); n.className = 'name'; n.textContent = harnessName(h.id);
+      const s = document.createElement('span'); s.className = 'state';
+      s.textContent = !h.installed ? 'Not installed' : h.signedIn ? (h.plan || 'Signed in') : 'Sign in';
+      row.append(mark(h.id), n, s);
+      row.onclick = () => h.signedIn ? (st.chosen = h.id, pickView()) : signin(h, slot);
+      list.append(row);
+    }
+    inner.querySelector('#next-btn').onclick = begin;
+    fit();
   }
 
-  function sceneFor(cur) {
-    if (cur === 'agents') return ['agents', { harnesses: harnessData() }];
-    if (cur === 'memory') {
-      const total = state.memory.totalExisting || 0;
-      return ['memory', { byHarness: state.memory.byHarness, unified: state.memoryUnified, importing: state.importing, total }];
-    }
-    if (cur === 'scan') return ['scan', { clusters: state.scan.clusters }];
-    if (cur === 'outputs') {
-      const repoNames = state.scan.clusters.flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name)).filter(n => n.length <= 14);
-      return [state.outputMode, { customDir: state.customDir, repoNames }];
-    }
-    return ['identity', { name: state.name.trim() || 'blank' }];
-  }
-
-  let shown = -1, seq = 0;
-  function go(i) { state.step = i; render(); }
-  function render() {
-    renderSteps();
-    const cur = STEPS[state.step];
-    stage.setScene(...sceneFor(cur));
-    if (cur === 'identity') stage.setTheme(THEMES.find(x => x.id === state.theme) || THEMES[0]);
-    const my = ++seq;
-    const build = () => {
-      if (my !== seq) return;
-      card.className = `ob-card ${PLACE[cur]}`;
-      inner.innerHTML = '';
-      VIEWS[cur]();
-      fit();
-      requestAnimationFrame(() => inner.classList.remove('out'));
-    };
-    if (shown !== state.step && shown !== -1) {
-      inner.classList.add('out');
-      setTimeout(build, 260);
-    } else build();
-    shown = state.step;
-  }
-
-  const VIEWS = {
-    agents() {
-      const signed = state.harnesses.filter(h => h.signedIn).length;
-      inner.innerHTML = `
-        <h1>Connect your agents</h1>
-        <p class="lead">${signed ? 'Your own sign-ins, already on this computer.' : 'blank works through your own subscriptions. Sign in to one to begin.'}</p>
-        <div class="rows" id="agent-list"></div>
-        <div id="signin-slot"></div>
-        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${signed ? '' : 'disabled'}>Begin</button></div>`;
-      const listEl = inner.querySelector('#agent-list');
-      const slotEl = inner.querySelector('#signin-slot');
-      for (const h of state.harnesses) {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.dataset.id = h.id;
-        const on = h.signedIn && state.selectedAgents.has(h.id);
-        row.className = 'agent-row' + (on ? ' connected' : '');
-        const name = document.createElement('span');
-        name.className = 'name';
-        name.textContent = harnessName(h.id);
-        const st = document.createElement('span');
-        st.className = 'state';
-        st.textContent = !h.installed ? 'Not installed' : on ? (h.plan || 'Connected') : h.signedIn ? 'Connect' : 'Sign in';
-        row.append(mark(h.id), name, st);
-        row.onclick = () => connect(h, slotEl);
-        listEl.append(row);
-      }
-      inner.querySelector('#next-btn').onclick = () => go(1);
-    },
-
-    memory() {
-      const found = state.memory.totalNew || 0;
-      const have = state.memory.totalExisting || 0;
-      const offer = found > 0 && !state.memoryUnified;
-      const lead = state.memoryUnified ? `<b>${have}</b> sessions in one local record. Every new conversation lands here too.`
-        : found > 0 ? `<b>${found}</b> past sessions found across your agents. Copy them into one record every agent can search. Originals stay put.`
-        : have > 0 ? `<b>${have}</b> sessions already in one local record, searchable by every agent.`
-        : 'Every conversation is kept as plain files on this computer, searchable by every agent.';
-      inner.innerHTML = `
-        <h1>One memory for every agent</h1>
-        <p class="lead">${lead}</p>
-        <label class="ob-check"><input type="checkbox" id="other-tools" ${state.otherTools ? 'checked' : ''}><span>Also bring in ChatGPT or Cursor history later</span></label>
-        <div class="ob-actions">
-          ${offer ? `<button class="ob-btn ghost" id="next-btn" ${state.importing ? 'disabled' : ''}>Skip</button>
-                     <button class="ob-btn primary wide" id="unify-now" ${state.importing ? 'disabled' : ''}>${state.importing ? '<span class="spin"></span>Unifying' : `Unify ${found} sessions`}</button>`
-                  : '<button class="ob-btn primary wide" id="next-btn">Continue</button>'}
-        </div>`;
-      const unify = inner.querySelector('#unify-now');
-      if (unify) unify.onclick = async () => {
-        state.importing = true;
-        render();
-        const started = performance.now();
-        const res = await fetch('/onboarding/import', { method: 'POST', headers: auth() }).then(r => r.json()).catch(() => null);
-        // let the streams run long enough to be seen before they settle
-        await new Promise(r => setTimeout(r, Math.max(0, 1400 - (performance.now() - started))));
-        state.importing = false;
-        state.memoryUnified = true;
-        if (res) state.memory.totalExisting = (state.memory.totalExisting || 0) + (res.imported || 0);
-        state.memory.totalNew = 0;
-        render();
-      };
-      inner.querySelector('#other-tools').onchange = e => { state.otherTools = e.target.checked; };
-      inner.querySelector('#next-btn').onclick = () => go(2);
-    },
-
-    scan() {
-      const n = state.scan.clusters.length, repos = state.scan.totalRepos;
-      inner.innerHTML = `
-        <h1>What’s already here</h1>
-        <p class="lead">${n ? `<b>${n}</b> places${repos ? ` and <b>${repos}</b> git repos` : ''}, read without touching a thing.` : 'A clean home folder. One simple rule will keep it that way.'}</p>
-        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn">Continue</button></div>`;
-      inner.querySelector('#next-btn').onclick = () => go(3);
-    },
-
-    outputs() {
-      const modes = [
-        { id: 'workbench', title: 'Workbench', desc: 'One folder per thing in ~/workbench. Quiet ones drift to ~/archive.' },
-        { id: 'organize', title: 'Organize what’s here', desc: 'After setup, an agent proposes a tidy plan. Repos stay put.' },
-        { id: 'custom', title: 'My own folders', desc: 'Tell agents where new work goes.' },
-      ];
-      inner.innerHTML = `
-        <h1>Where new work goes</h1>
-        <p class="lead">Hover each to see it.</p>
-        <div class="rows" id="mode-list"></div>
-        <div id="mode-extra"></div>
-        <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn">Continue</button></div>`;
-      const listEl = inner.querySelector('#mode-list');
-      const extraEl = inner.querySelector('#mode-extra');
-      const extra = () => {
-        if (state.outputMode === 'custom') {
-          extraEl.innerHTML = `<input class="ob-input" id="custom-dir" value="${esc(state.customDir)}" placeholder="~/projects" spellcheck="false">`;
-          extraEl.querySelector('#custom-dir').oninput = e => { state.customDir = e.target.value; stage.updateData({ customDir: state.customDir }); };
-        } else {
-          extraEl.innerHTML = `<label class="ob-check"><input type="checkbox" id="auto-tidy" ${state.autoTidy ? 'checked' : ''}><span>Archive folders quiet for 14 days</span></label>`;
-          extraEl.querySelector('#auto-tidy').onchange = e => { state.autoTidy = e.target.checked; };
-        }
-      };
-      const buttons = modes.map(m => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'choice-card' + (state.outputMode === m.id ? ' selected' : '');
-        b.innerHTML = `<span class="c-title">${m.title}</span><span class="c-desc">${esc(m.desc)}</span>`;
-        b.onmouseenter = () => stage.setScene(m.id, { customDir: state.customDir });
-        b.onmouseleave = () => stage.setScene(state.outputMode, { customDir: state.customDir });
-        b.onclick = () => {
-          state.outputMode = m.id;
-          buttons.forEach((x, i) => x.classList.toggle('selected', modes[i].id === m.id));
-          stage.setScene(m.id, { customDir: state.customDir });
-          extra();
-        };
-        return b;
-      });
-      listEl.append(...buttons);
-      extra();
-      inner.querySelector('#next-btn').onclick = () => go(4);
-    },
-
-    identity() {
-      inner.innerHTML = `
-        <h1>Make it yours</h1>
-        <p class="lead">A name and a light. Change anything later just by asking.</p>
-        <input class="ob-input" id="sys-name" value="${esc(state.name)}" placeholder="blank" spellcheck="false" aria-label="Name">
-        <div class="swatches" id="swatches" role="radiogroup" aria-label="Theme"></div>
-        <div class="ob-actions"><button class="ob-btn primary wide" id="finish-btn" ${state.saving ? 'disabled' : ''}>${state.saving ? '<span class="spin"></span>Setting up' : 'Open blank'}</button></div>`;
-      const swEl = inner.querySelector('#swatches');
-      const sws = THEMES.map(th => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'swatch' + (state.theme === th.id ? ' selected' : '');
-        b.style.background = `linear-gradient(160deg, ${th.top}, ${th.bottom})`;
-        b.title = th.label;
-        b.setAttribute('aria-label', th.label);
-        b.onclick = () => {
-          state.theme = th.id;
-          sws.forEach(x => x.classList.toggle('selected', x === b));
-          stage.setTheme(th);
-        };
-        return b;
-      });
-      swEl.append(...sws);
-      inner.querySelector('#sys-name').oninput = e => {
-        state.name = e.target.value;
-        stage.updateData({ name: state.name.trim() || 'blank' });
-      };
-      inner.querySelector('#finish-btn').onclick = finish;
-    },
-  };
-
-  async function connect(h, slotEl) {
-    if (!h.installed) {
-      slotEl.innerHTML = `<div class="signin-box">Install <b>${harnessName(h.id)}</b> first, or connect one you already have.</div>`;
-      return;
-    }
-    if (h.signedIn) {
-      if (state.selectedAgents.has(h.id) && state.selectedAgents.size > 1) state.selectedAgents.delete(h.id);
-      else state.selectedAgents.add(h.id);
-      render();
-      return;
-    }
-    slotEl.innerHTML = `<div class="signin-box">Starting ${harnessName(h.id)} sign-in…</div>`;
-    const r = await fetch('/signin', {
-      method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ harness: h.id }),
-    }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
-    if (r.error) { slotEl.innerHTML = `<div class="signin-box">${esc(r.error)}</div>`; return; }
+  async function signin(h, slot) {
+    if (!h.installed) { slot.innerHTML = `<div class="signin-box">Install <b>${harnessName(h.id)}</b> first, or choose one you already have.</div>`; return; }
+    slot.innerHTML = `<div class="signin-box">Starting ${harnessName(h.id)} sign-in…</div>`;
+    const r = await fetch('/signin', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ harness: h.id }) })
+      .then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
+    if (r.error) { slot.innerHTML = `<div class="signin-box">${esc(r.error)}</div>`; return; }
     await pollHarnesses();
-    const slot = inner.querySelector('#signin-slot') || slotEl;
-    const updated = state.harnesses.find(x => x.id === h.id);
-    if (updated?.signin?.url) {
-      slot.innerHTML = `<div class="signin-box">
-        Open the <a href="${esc(updated.signin.url)}" target="_blank" rel="noopener">sign-in page</a>${updated.signin.code ? ` and enter <code>${esc(updated.signin.code)}</code>` : ''}.
-        ${updated.signin.paste ? '<input class="ob-input" id="paste-code" placeholder="Paste the code, then Enter">' : ''}
-      </div>`;
-      const inp = slot.querySelector('#paste-code');
-      if (inp) inp.onkeydown = async e => {
-        if (e.key !== 'Enter' || !inp.value.trim()) return;
-        await fetch('/signin', {
-          method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-          body: JSON.stringify({ harness: h.id, code: inp.value.trim() }),
-        });
-        setTimeout(pollHarnesses, 900);
+    const box = inner.querySelector('#signin-slot') || slot;
+    const u = st.harnesses.find(x => x.id === h.id);
+    if (!u?.signin?.url) return;
+    box.innerHTML = `<div class="signin-box">Open the <a href="${esc(u.signin.url)}" target="_blank" rel="noopener">sign-in page</a>${u.signin.code ? ` and enter <code>${esc(u.signin.code)}</code>` : ''}.
+      ${u.signin.paste ? '<input class="ob-input" id="paste-code" placeholder="Paste the code, then Enter">' : ''}</div>`;
+    const inp = box.querySelector('#paste-code');
+    if (inp) inp.onkeydown = async e => {
+      if (e.key !== 'Enter' || !inp.value.trim()) return;
+      await fetch('/signin', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ harness: h.id, code: inp.value.trim() }) });
+      setTimeout(pollHarnesses, 900);
+    };
+    const poll = setInterval(async () => {
+      await pollHarnesses();
+      if (st.harnesses.find(x => x.id === h.id)?.signedIn) { clearInterval(poll); st.chosen = h.id; pickView(); }
+    }, 2500);
+  }
+
+  // ---------- the socket ----------
+  const waiting = new Map();
+  function connect() {
+    return new Promise((ok, fail) => {
+      const ws = st.ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
+      ws.onopen = () => ws.send(JSON.stringify({ op: 'hello', secret: localStorage.secret ?? '', deltas: true, stream: true }));
+      ws.onerror = () => fail(new Error('Could not reach blank.'));
+      ws.onclose = () => { if (st.thread) setTimeout(reconnect, 1500); };
+      ws.onmessage = ev => {
+        let m; try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.op === 'hello') return ok(ws);
+        if (m.op === 'created') { waiting.get(m.ref)?.(m.thread); waiting.delete(m.ref); return; }
+        if (m.thread && m.thread !== st.thread) return;
+        if (m.op === 'event') onEvent(m.event);
+        else if (m.op === 'delta') onDelta(m.text);
+        else if (m.op === 'error' && m.thread) note(m.message, 'warn');
+        else if (m.op === 'closed') send({ op: 'sub', thread: st.thread, after: st.last });
       };
-      const poll = setInterval(async () => {
-        await pollHarnesses();
-        if (state.harnesses.find(x => x.id === h.id)?.signedIn) clearInterval(poll);
-      }, 2500);
+    });
+  }
+  async function reconnect() {
+    try { await connect(); send({ op: 'sub', thread: st.thread, after: st.last }); } catch { setTimeout(reconnect, 3000); }
+  }
+  const send = msg => { if (st.ws?.readyState !== 1) return false; st.ws.send(JSON.stringify(msg)); return true; };
+
+  async function begin() {
+    const btn = inner.querySelector('#next-btn');
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spin"></span>Waking ${esc(harnessName(st.chosen))}`;
+    try {
+      await connect();
+      const ref = rid();
+      st.thread = await new Promise((ok, fail) => {
+        waiting.set(ref, ok);
+        send({ op: 'new', harness: st.chosen, title: 'Welcome to blank', ref });
+        setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
+      });
+      send({ op: 'sub', thread: st.thread, after: 0 });
+      st.kickRef = rid();
+      send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: kickoff() }], from: 'page', ref: st.kickRef });
+      st.busy = true; st.doing = '';
+      swap(chatView, `ob-card chat ${PLACE.center}`);
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = `Begin with ${harnessName(st.chosen)}`;
+      inner.querySelector('#signin-slot').innerHTML = `<div class="signin-box">${esc(e.message)}</div>`;
     }
   }
 
-  async function finish() {
-    state.saving = true;
-    render();
-    const res = await fetch('/onboarding/apply', {
-      method: 'POST',
-      headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({
-        mode: state.outputMode,
-        autoTidy: state.autoTidy,
-        customDir: state.customDir,
-        otherTools: state.otherTools,
-        name: state.name,
-        theme: state.theme,
-      }),
-    }).then(r => r.json()).catch(() => ({ ok: true }));
-    if (res?.starterPrompt) {
-      sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);
-      const firstAgent = [...state.selectedAgents][0] || state.harnesses.find(h => h.signedIn)?.id || '';
-      if (firstAgent) sessionStorage.setItem('blank.starterHarness', firstAgent);
+  // What the agent is told, once, hidden from the conversation.
+  function kickoff() {
+    const by = st.memory.byHarness || {};
+    const mem = Object.entries(by).map(([k, v]) => `- ${harnessName(k)}: ${v.newCount} past sessions not yet in blank, ${v.existing} already in`).join('\n') || '- none found';
+    const places = (st.scan.clusters || []).slice(0, 10).map(c => {
+      const repos = (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name).slice(0, 4);
+      return `- ${c.rel}: ${c.items} items (${c.dirs} folders, ${c.files} files${c.repos ? `, ${c.repos} git repos` : ''})${repos.length ? `, e.g. ${repos.join(', ')}` : ''}`;
+    }).join('\n') || '- nothing notable';
+    const agents = st.harnesses.map(h => `${harnessName(h.id)} (${!h.installed ? 'not installed' : h.signedIn ? `signed in${h.plan ? `, ${h.plan}` : ''}` : 'not signed in'})`).join(', ');
+    return `You are welcoming me to blank, live, inside its first-run setup screen. I just picked you as my guide.
+
+How it looks to me: your replies appear in a small frosted card over a calm animated picture. Keep each reply to one to three short, warm, plain sentences, one topic at a time. Whenever there is a choice, use your \`ask\` tool with two to four short options; they appear as buttons I can tap (I can also just type or talk).
+
+The picture follows you. Start any reply that moves to a topic with exactly one hidden line, on its own:
+<!-- stage: memory -->            my past sessions flowing into one record
+<!-- stage: memory unified -->    after the import has really finished
+<!-- stage: scan -->              the folders already on my computer
+<!-- stage: workbench -->         new work in ~/workbench, quiet folders drift to ~/archive
+<!-- stage: organize -->          an agent tidies what is already here, repos stay put
+<!-- stage: custom dir=~/path --> my own folder for new work
+<!-- stage: identity theme=paper name=Studio -->   the name and the light (theme: stock, paper, slate or sage; both optional)
+<!-- stage: done -->              when we are finished
+Put any choice I make into the directive (for example \`<!-- stage: identity theme=sage -->\`).
+
+Walk me through, in this order:
+1. Memory. Offer to copy my past sessions into ~/.blank/record/ so every agent can search them (copies only; the originals stay untouched). If I agree, run \`node ~/blank/import.mjs\` and tell me how many came in, then use \`memory unified\`. Mention I can bring ChatGPT or Cursor history later.
+2. My computer. Say in a sentence what is already here (read only; nothing moved).
+3. Where new work goes: workbench, organize, or my own folders. Show each one as I consider it.
+4. A name for my blank (default "blank") and a light.
+5. Finish with \`<!-- stage: done -->\` and one line.
+Do not write ~/.blank/prompt.md, name, theme.css or onboarded yourself: the setup screen saves my choices from your directives when I press Open blank.
+
+What is on this computer (read just now):
+Agents: ${agents}
+Past sessions:
+${mem}
+Folders in my home:
+${places}
+
+Begin now: greet me in one sentence and make the memory offer.`;
+  }
+
+  // ---------- phase 2: the conversation ----------
+  let log, asksEl, live, working, say;
+  function chatView() {
+    const name = harnessName(st.chosen);
+    inner.className = 'ob-inner chat';
+    inner.innerHTML = `
+      <div class="ob-chat-head"><span class="ob-who"></span><button class="ob-btn ghost small" id="open-btn" type="button">Open blank</button></div>
+      <div class="ob-log" id="ob-log"><div class="ob-live md" id="ob-live" hidden></div><div class="ob-asks" id="ob-asks"></div>
+        <div class="ob-working" id="ob-working" hidden><span class="ob-breath"><i></i><i></i><i></i></span><span class="ob-doing"></span><button class="ob-link" id="ob-stop" type="button">Stop</button></div></div>
+      <form class="ob-composer" id="ob-composer">
+        <textarea id="ob-say" rows="1" placeholder="Message ${esc(name)}…" aria-label="Message ${esc(name)}"></textarea>
+        <button class="ob-icon ob-mic" id="ob-mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg></button>
+        <button class="ob-icon ob-send" id="ob-send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </form>`;
+    const who = inner.querySelector('.ob-who');
+    who.append(mark(st.chosen), Object.assign(document.createElement('span'), { textContent: name }));
+    log = inner.querySelector('#ob-log'); asksEl = inner.querySelector('#ob-asks'); live = inner.querySelector('#ob-live');
+    working = inner.querySelector('#ob-working'); say = inner.querySelector('#ob-say');
+    inner.querySelector('#open-btn').onclick = finish;
+    inner.querySelector('#ob-stop').onclick = () => send({ op: 'interrupt', thread: st.thread });
+    inner.querySelector('#ob-composer').onsubmit = e => { e.preventDefault(); submit(); };
+    say.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+    say.oninput = () => { say.style.height = 'auto'; say.style.height = Math.min(say.scrollHeight, 110) + 'px'; };
+    const mic = inner.querySelector('#ob-mic');
+    mic.hidden = !st.voice;
+    mic.onclick = () => voice(mic);
+    log.addEventListener('scroll', () => {
+      const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      if (end) stuck = true; else if (log.scrollTop < lastTop - 2) stuck = false;
+      lastTop = log.scrollTop;
+    }, { passive: true });
+    showWorking();
+    progress();
+  }
+
+  // Stay at the newest line unless they scroll up to read; reaching the end again re-attaches.
+  let stuck = true, lastTop = 0;
+  const near = () => !log || stuck;
+  const toEnd = (smooth = true) => log && stuck && requestAnimationFrame(() => log.scrollTo({ top: log.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }));
+  function add(el) { log.insertBefore(el, live); toEnd(); }
+  function bubble(text) { const b = document.createElement('div'); b.className = 'ob-msg ob-mine'; b.textContent = text; add(b); }
+  function note(text, level = '') { if (!log) return; const p = document.createElement('p'); p.className = `ob-sys ${level}`; p.textContent = text; add(p); }
+  const strip = text => String(text).replace(DIRECTIVE, '').replace(/<!--\s*stage:[^>]*$/, '').trim();
+
+  function showWorking() {
+    if (!working) return;
+    working.hidden = !st.busy;
+    working.querySelector('.ob-doing').textContent = st.doing || 'Thinking';
+    if (st.busy && near()) toEnd();
+  }
+
+  function submit() {
+    const text = say.value.trim();
+    if (!text || !st.thread) return;
+    const ref = rid();
+    st.mine.add(ref);
+    if (!send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text }], from: 'page', ref })) return note('Offline. Try again in a moment.', 'warn');
+    for (const id of [...asks.keys()]) settleAsk(id, null);   // words answer whatever was open
+    stuck = true;
+    bubble(text);
+    say.value = ''; say.oninput();
+    st.busy = true; st.doing = ''; showWorking();
+  }
+
+  // ---------- events from the thread ----------
+  const asks = new Map();
+  function onEvent(e) {
+    if (e.seq) { if (e.seq <= st.last) return; st.last = e.seq; }
+    if (e.parent) return;
+    if (e.type === 'prompt') {
+      st.busy = true; st.doing = '';
+      if (e.ref === st.kickRef || st.mine.has(e.ref) || e.from === 'answer' || e.from === 'welcome') return showWorking();
+      const text = (e.blocks || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+      if (text && e.from !== 'agent') bubble(text);
+      return showWorking();
     }
+    if (e.type === 'tool.ended') { st.doing = ''; return showWorking(); }
+    if (e.type === 'message' && e.text) {
+      st.live = ''; live.hidden = true; live.innerHTML = '';
+      st.doing = ''; showWorking();
+      directives(e.text);
+      const body = strip(e.text);
+      if (body) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(body); add(d); }
+      return;
+    }
+    if (e.type === 'question.asked' || e.type === 'permission.asked') {
+      const q = e.type === 'permission.asked' ? { question: e.title, options: (e.options || []).map(label => ({ label })) } : e.questions?.[0] ?? { question: '', options: [] };
+      return ask(e.id, q, e.type === 'permission.asked');
+    }
+    if (e.type === 'answered') { settleAsk(e.id, e.answer); return; }
+    if (e.type === 'tool.started') {
+      st.doing = String(e.title || e.name || 'Working').replace(/\s+/g, ' ').slice(0, 60);
+      if (/import\.mjs/.test(st.doing) && st.scene === 'memory') { st.importing = true; stage.updateData({ importing: true }); }
+      return showWorking();
+    }
+    if (e.type === 'turn.ended') {
+      st.busy = false; st.doing = '';
+      if (st.importing) { st.importing = false; stage.updateData({ importing: false }); }
+      if (st.live) { const d = document.createElement('div'); d.className = 'ob-msg ob-agent md'; d.innerHTML = renderMarkdown(strip(st.live)); add(d); st.live = ''; live.hidden = true; }
+      if (e.reason === 'error') note(e.error || 'The agent stopped with an error.', 'warn');
+      return showWorking();
+    }
+    if (e.type === 'notice' && e.level === 'error') return note(e.text, 'warn');
+    if (e.type === 'usage' && e.limit) return note('Usage limit reached for this agent.', 'warn');
+  }
+  let liveFrame = 0;
+  function onDelta(text) {
+    if (!text || !live) return;
+    st.live += text;
+    if (!liveFrame) liveFrame = requestAnimationFrame(() => {
+      liveFrame = 0;
+      directives(st.live);
+      const body = strip(st.live);
+      live.hidden = !body;
+      const stick = near();
+      live.innerHTML = renderMarkdown(body);
+      if (stick) toEnd(false);
+    });
+  }
+
+  // ---------- choices the agent offers, as frosted pills ----------
+  function previewOf(label) {
+    const l = label.toLowerCase();
+    const theme = THEMES.find(t => new RegExp(`\\b(${t.id}|${t.label.toLowerCase()}${t.id === 'stock' ? '|gray|stock' : ''})\\b`).test(l));
+    const scene = /organi[sz]/.test(l) ? 'organize' : /own folder|custom|my own|elsewhere/.test(l) ? 'custom' : /workbench/.test(l) ? 'workbench' : null;
+    return { theme, scene };
+  }
+  function ask(id, q, permission) {
+    if (asks.has(id)) return;
+    const box = document.createElement('div');
+    box.className = 'ob-ask';
+    const shown = [...log.querySelectorAll('.ob-msg.ob-agent')].at(-1)?.textContent ?? '';
+    if (q.question && !shown.includes(q.question.slice(0, 40))) {
+      const p = document.createElement('div'); p.className = 'ob-msg ob-agent md'; p.innerHTML = renderMarkdown(q.question); box.append(p);
+    }
+    const pills = document.createElement('div');
+    pills.className = 'ob-pills';
+    for (const o of q.options || []) {
+      const label = String(o.label ?? o);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'ob-pill'; b.textContent = permission ? label[0].toUpperCase() + label.slice(1) : label;
+      b.dataset.answer = label;
+      if (o.description) b.title = o.description;
+      const pv = previewOf(label);
+      b.onmouseenter = b.onfocus = () => {
+        if (pv.scene) { stage.setScene(pv.scene, { customDir: st.customDir || '~/projects', repoNames: repoNames() }); stage.setPane({ place: placeOf(st.scene), w: 404 }); }
+        if (pv.theme) stage.setTheme(pv.theme);
+      };
+      b.onmouseleave = b.onblur = () => { if (pv.scene) showScene(st.scene, false); if (pv.theme) stage.setTheme(THEMES.find(t => t.id === st.theme)); };
+      b.onclick = () => {
+        if (!send({ op: 'respond', thread: st.thread, id, answer: label })) return note('Offline. Try again in a moment.', 'warn');
+        if (pv.theme) st.theme = pv.theme.id;
+        if (pv.scene) { st.mode = pv.scene; showScene(pv.scene); }
+        settleAsk(id, label);
+        stuck = true;
+        bubble(b.textContent);
+        st.busy = true; st.doing = ''; showWorking();
+      };
+      pills.append(b);
+    }
+    box.append(pills);
+    asks.set(id, box);
+    const stick = near();
+    asksEl.append(box);
+    if (stick) toEnd();
+  }
+  function settleAsk(id, answer) {
+    const box = asks.get(id);
+    if (!box) return;
+    asks.delete(id);
+    box.classList.add('settled');
+    for (const b of box.querySelectorAll('.ob-pill')) { b.disabled = true; b.classList.toggle('chosen', b.dataset.answer === answer); }
+    // the settled question moves up into the conversation, in order
+    log.insertBefore(box, live);
+  }
+
+  // ---------- the agent moves the picture ----------
+  function directives(text) {
+    // only the last directive in a reply counts, and only once
+    const spec = [...String(text).matchAll(DIRECTIVE)].map(m => m[1].trim()).at(-1);
+    if (!spec || spec === st.applied) return;
+    st.applied = spec;
+    apply(spec);
+  }
+  function apply(spec) {
+    const kv = {};
+    const rest = spec.replace(/(\w+)=("([^"]*)"|'([^']*)'|\S+)/g, (_, k, v, a, b) => { kv[k] = a ?? b ?? v; return ''; }).split(/\s+/).filter(Boolean);
+    const scene = rest[0] || st.scene;
+    if (kv.dir) st.customDir = kv.dir;
+    if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); }
+    if (kv.theme && THEMES.some(t => t.id === kv.theme)) { st.theme = kv.theme; stage.setTheme(THEMES.find(t => t.id === kv.theme)); }
+    if (['workbench', 'organize', 'custom'].includes(scene)) st.mode = scene;
+    if (scene === 'memory' && rest.includes('unified') && !st.unified) {
+      st.unified = true; st.importing = false;
+      fetchState().then(() => stage.updateData({ byHarness: st.memory.byHarness, total: st.memory.totalExisting, unified: true }));
+    }
+    if (scene === 'done') st.done = true;
+    if (['agents', 'memory', 'scan', 'workbench', 'organize', 'custom', 'identity', 'done'].includes(scene)) showScene(scene);
+  }
+  const repoNames = () => (st.scan.clusters || []).flatMap(c => (c.sample || []).filter(s => s.kind === 'repo').map(s => s.name));
+  function sceneData(scene) {
+    if (scene === 'agents') return { harnesses: harnessData() };
+    if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
+    if (scene === 'scan') return { clusters: st.scan.clusters };
+    if (['workbench', 'organize', 'custom'].includes(scene)) return { customDir: st.customDir || '~/projects', repoNames: repoNames() };
+    return { name: st.name.trim() || 'blank' };
+  }
+  function showScene(scene, commit = true) {
+    if (commit) st.scene = scene;
+    stage.setScene(scene, sceneData(scene));
+    stage.setPane({ place: placeOf(st.scene), w: 404 });
+    if (!commit) return;
+    card.className = `ob-card chat ${PLACE[placeOf(scene)]}`;
+    const open = inner.querySelector('#open-btn');
+    if (open) open.className = `ob-btn small ${st.done ? 'primary' : 'ghost'}`;
+    progress();
+  }
+
+  // ---------- voice: the same /transcribe the app uses ----------
+  let rec = null;
+  async function voice(btn) {
+    if (rec) { rec.stop(); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }); } catch { return note('The microphone is not available.', 'warn'); }
+    const chunks = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      btn.classList.remove('rec'); rec = null;
+      st.doing = 'Hearing you'; st.busy = true; showWorking();
+      const blob = new Blob(chunks, { type: chunks[0]?.type || 'audio/webm' });
+      const r = await fetch('/transcribe', { method: 'POST', body: blob, headers: auth() }).catch(() => null);
+      const words = r?.ok ? (await r.json()).text?.trim() : '';
+      st.busy = false; st.doing = ''; showWorking();
+      if (!words) return note('No words were heard.', 'warn');
+      say.value = words; submit();
+    };
+    rec.start();
+    btn.classList.add('rec');
+  }
+  addEventListener('keydown', e => { if (e.key === 'Escape' && rec) { rec.onstop = () => { rec.stream?.getTracks().forEach(t => t.stop()); }; rec.stop(); } });
+
+  // ---------- leaving ----------
+  async function finish() {
+    const open = inner.querySelector('#open-btn');
+    if (open) { open.disabled = true; open.innerHTML = '<span class="spin"></span>Opening'; }
+    const chose = st.done || st.mode || st.theme !== 'stock' || st.name;
+    if (chose) {
+      const res = await fetch('/onboarding/apply', {
+        method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: st.mode || 'workbench', autoTidy: true, customDir: st.customDir, otherTools: false, name: st.name, theme: st.theme }),
+      }).then(r => r.json()).catch(() => null);
+      if (res?.starterPrompt) {
+        sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);
+        if (st.chosen) sessionStorage.setItem('blank.starterHarness', st.chosen);
+      }
+    } else await fetch('/onboarding/skip', { method: 'POST', headers: auth() }).catch(() => {});
     location.href = '/';
   }
-
   skipBtn.onclick = async () => {
     await fetch('/onboarding/skip', { method: 'POST', headers: auth() }).catch(() => {});
     location.href = '/';
@@ -1159,5 +1317,7 @@ async function runOnboarding() {
   const opened = performance.now();
   await fetchState();
   await new Promise(r => setTimeout(r, Math.max(0, 900 - (performance.now() - opened))));
-  render();
+  card.className = 'ob-card at-agents';
+  pickView();
+  requestAnimationFrame(() => inner.classList.remove('out'));
 }

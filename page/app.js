@@ -280,8 +280,10 @@ function swipeAway(el, t) {
 }
 let lastShelfSig = '';
 function drawDash() {
-  const busy = state.threads.filter(t => t.busy && state.online);
-  const rest = state.threads.filter(t => !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
+  // Child threads stay tucked under their parent (reachable from This thread) unless they need attention or their parent is gone.
+  const tucked = t => Boolean(t.parent && state.threads.some(p => p.id === t.parent && !p.archived));
+  const busy = state.threads.filter(t => t.busy && state.online && !tucked(t));
+  const rest = state.threads.filter(t => !busy.includes(t) && !tucked(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
   $('busy').hidden = !busy.length;
   $('busy-rows').replaceChildren(...busy.map(t => {
     const stop = h('button', 'icon stop');
@@ -390,6 +392,7 @@ function enter(entry, pop) {
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
+  state.stuck = true; lastTop = 0;
 }
 function openThread(id, seq, pop) {
   if (state.view?.id === id && !home()) return seq && reveal(seq);
@@ -490,18 +493,26 @@ function gotEvent(id, e) {
   scheduleRender();
 }
 
+let lastTop = 0;
 $('log').addEventListener('scroll', () => {
   const log = $('log'), v = state.view;
-  state.stuck = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  // Layout growth (e.g. a video poster or lazy image expanding) does not lower scrollTop; only user upward scroll unsticks.
+  if (near || log.scrollTop < lastTop) state.stuck = near;
+  lastTop = log.scrollTop;
   if (v?.ready && !v.done && !v.loading && log.scrollTop < 800) {
     v.loading = true;
     send({ op: 'read', thread: v.id, to: v.first - 1 }) || (v.loading = false);
   }
 }, { passive: true });
-const settle = () => { if (state.stuck) $('log').scrollTop = $('log').scrollHeight; };
+const settle = () => { if (!state.stuck) return; const log = $('log'); log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; };
 function reveal(seq) {
   const el = [...keep.entries()].find(([k]) => k === `${state.view.id}:${seq}`)?.[1];
-  el?.scrollIntoView({ block: 'center' });
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  const log = $('log');
+  state.stuck = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  lastTop = log.scrollTop;
 }
 
 // Turns are drawn again only when their events change; the rest stay as they
@@ -537,6 +548,7 @@ function render({ bottom, held }) {
   $('cut').replaceChildren(...(blocked && blocked.seq == null ? [blockerCard('interrupted', t.harness, ctx.carry)] : []));
   $('older').hidden = v.done;
   log.scrollTop = stuck ? log.scrollHeight : held ? log.scrollHeight - fromEnd : top;
+  lastTop = log.scrollTop;
   state.stuck = stuck;
 }
 
@@ -668,7 +680,7 @@ function drawPending() {
     el.classList.add('pending', o.state);
     return el;
   }));
-  if (state.stuck) $('log').scrollTop = $('log').scrollHeight;
+  settle();
 }
 
 // ---- the composer: words, attachments, the mic ----
@@ -689,6 +701,7 @@ $('text').addEventListener('input', () => { fit(); saveDraft(); });
 // The input bar floats over the thread: the thread keeps the island's height free at its end, and stays at its end
 // when the island grows (a longer message, the working line, attachments).
 new ResizeObserver(() => { document.documentElement.style.setProperty('--foot-h', `${$('foot').offsetHeight}px`); settle(); }).observe($('foot'));
+new ResizeObserver(settle).observe($('turns'));
 // Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard. A phone keyboard's Enter may
 // arrive only as an input event, so that is caught too.
 let newLine = false;
@@ -1186,10 +1199,28 @@ $('more').onclick = () => {
   }
   const statsBox = threadStats.length ? Object.assign(h('div', 'window'), {}) : null;
   if (statsBox) statsBox.append(...threadStats);
+  const kids = fresh ? [] : state.threads.filter(c => c.parent === t.id && !c.archived);
+  const family = [];
+  if (!fresh && t.parent && thread(t.parent)) {
+    const p = thread(t.parent);
+    const b = h('button', 'wide', `Parent: ${p.title || 'New thread'}`);
+    b.onclick = () => { closeSheet(); openThread(p.id); };
+    family.push(b);
+  }
+  if (kids.length) {
+    const box = h('div', 'window');
+    for (const c of kids) {
+      const st = c.busy ? 'working' : c.blocked ? ({ signin: 'signed out', limit: 'usage limit', failed: 'failed' })[c.blocked.kind] ?? 'blocked' : c.interrupted ? 'interrupted' : 'idle';
+      const b = h('button', 'wide', `${c.title || 'Child thread'} · ${harnessName(c.harness)} (${st})`);
+      b.onclick = () => { closeSheet(); openThread(c.id); };
+      box.append(b);
+    }
+    family.push(field('Child threads', box));
+  }
   sheet('This thread', [field('Name', name), field('Model', model),
     field('Effort', effortControl),
     ...(t.harness === 'claude' ? [field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' })))] : []),
-    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), ...(statsBox ? [statsBox] : []), resets, ...(fresh ? [] : [switcher, away])]);
+    field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))), ...(statsBox ? [statsBox] : []), resets, ...family, ...(fresh ? [] : [switcher, away])]);
 };
 // One row of choices, the chosen one filled; kept on this device.
 function seg(key, fallback, values, apply) {

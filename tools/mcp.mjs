@@ -40,11 +40,19 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { all: { type: 'boolean', description: 'include threads that were put away' } } } },
   { name: 'thread_read', description: 'Another thread\'s conversation: what the person and the agents said, questions, shown files and turn ends, each with its number. The latest 30, or everything after `after`.',
     inputSchema: { type: 'object', required: ['thread'], properties: { thread: { type: 'string', description: 'the thread\'s id' }, after: { type: 'number', description: 'only what came after this number' } } } },
-  { name: 'thread_message', description: 'Say something to another of the person\'s threads: hand it a fact it needs, a change that affects its work, or a question only it can answer. '
-      + 'It arrives there as a message from this thread and the person sees it in that thread. A working thread takes it at its next step; an idle one starts a turn. '
-      + 'If it answers within 40 seconds the answer is returned here, otherwise thread_read it later. Write it so it stands alone: the other thread knows nothing of this conversation. '
+  { name: 'thread_message', description: 'Say something to another of the person\'s threads—or omit `thread` to start a new child thread (optionally on another harness or model). '
+      + 'Use this instead of shelling out to another agent CLI. It arrives there as a message from this thread and is kept in blank\'s memory. '
+      + 'A working thread takes it at its next step; an idle or new one starts a turn. '
+      + 'If it answers within 40 seconds the answer (and the child\'s thread id) is returned here, otherwise thread_read it later. Write it so it stands alone: the other thread knows nothing of this conversation. '
       + 'Never send thanks or an acknowledgement, and never give another thread work the person did not ask for.',
-    inputSchema: { type: 'object', required: ['thread', 'text'], properties: { thread: { type: 'string', description: 'the id of the thread to tell' }, text: { type: 'string', description: 'what to say, complete in itself' } } } },
+    inputSchema: { type: 'object', required: ['text'], properties: {
+      thread: { type: 'string', description: 'the id of the thread to tell; leave out to start a new child thread' },
+      text: { type: 'string', description: 'what to say, complete in itself' },
+      harness: { type: 'string', description: 'when starting a new child thread: which harness (claude, codex, antigravity); defaults to this thread\'s harness' },
+      model: { type: 'string', description: 'when starting a new child thread: model id (optional)' },
+      effort: { type: 'string', description: 'when starting a new child thread: reasoning effort (optional)' },
+      cwd: { type: 'string', description: 'when starting a new child thread: working folder (optional; defaults to this thread\'s folder)' },
+      title: { type: 'string', description: 'when starting a new child thread: short title (optional)' } } } },
 ];
 
 // Plugins' tools for this thread ($BLANK_HOME/plugins): named here, run by the thread like the rest. The core's names stay the core's.
@@ -107,7 +115,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
   const args = params.arguments ?? {};
   const result = params.name === 'browser' ? await browser(args)
     : params.name === 'thread_list' ? await threadServer('/threads/list', { from: id, all: Boolean(args.all) })
-    : params.name === 'thread_message' ? await threadServer('/threads/message', { from: id, to: args.thread, text: args.text })
+    : params.name === 'thread_message' ? await threadServer('/threads/message', { from: id, to: args.thread, text: args.text, harness: args.harness, model: args.model, effort: args.effort, cwd: args.cwd, title: args.title })
     : await toThread(params.name, args);
   const content = [{ type: 'text', text: result.text }, ...(result.image ? [{ type: 'image', data: result.image, mimeType: 'image/png' }] : [])];
   out({ id: rpc, result: { content, ...(result.error ? { isError: true } : {}) } });

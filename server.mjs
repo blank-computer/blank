@@ -543,11 +543,11 @@ const http = createServer(async (req, res) => {
       const { status = 200, ...r } = await browse(action);
       return json(res, status, r);
     }
-    // Cross-thread tools (tools/mcp.mjs): list other threads, or send a message to one (rate-limited so agents cannot loop).
+    // Cross-thread tools (tools/mcp.mjs): list other threads, or send a message to one—or start a child thread when `to` is omitted (rate-limited so agents cannot loop).
     if (path === '/threads/list' && req.method === 'POST') {
       let a = {};
       try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
-      const list = (await threads()).filter(t => t.id !== a.from && (a.all || !t.archived)).map(t => ({ id: t.id, title: t.title, harness: t.harness, cwd: t.cwd,
+      const list = (await threads()).filter(t => t.id !== a.from && (a.all || !t.archived)).map(t => ({ id: t.id, title: t.title, harness: t.harness, ...(t.model ? { model: t.model } : {}), cwd: t.cwd, ...(t.parent ? { parent: t.parent } : {}),
         state: t.busy ? `working: ${t.doing?.text ?? ''}` : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle', last: t.last?.text ?? null }));
       return json(res, 200, { text: JSON.stringify(list, (_, v) => typeof v === 'string' ? mask(v) : v) });
     }
@@ -557,17 +557,40 @@ const http = createServer(async (req, res) => {
       const known = tid => validId(tid) && existsSync(threadDir(tid));
       const text = String(a.text ?? '').trim();
       if (!known(a.from)) return json(res, 400, { error: 'no such sender' });
-      if (!known(a.to)) return json(res, 400, { error: `no thread ${a.to}; thread_list names them` });
-      if (a.to === a.from) return json(res, 400, { error: 'that is this thread' });
       if (!text) return json(res, 400, { error: 'nothing to say' });
+      const creating = a.to == null || a.to === '';
+      if (!creating && !known(a.to)) return json(res, 400, { error: `no thread ${a.to}; thread_list names them` });
+      if (!creating && a.to === a.from) return json(res, 400, { error: 'that is this thread' });
+      const senderMeta = (() => { try { return readMeta(a.from); } catch { return {}; } })();
+      let to = a.to;
+      if (creating) {
+        const harness = a.harness ? String(a.harness).trim() : (senderMeta.harness || detected[0]);
+        if (!HARNESSES.includes(harness) || (detected.length && !detected.includes(harness))) {
+          return json(res, 400, { error: `no harness ${harness} here; these are: ${detected.join(', ')}` });
+        }
+        const recent = (threadMsgs.get(a.from) ?? []).filter(t => Date.now() - t < THREAD_MSG_WINDOW);
+        if (recent.length >= THREAD_MSG_MOST) return json(res, 429, { error: `This thread has sent ${THREAD_MSG_MOST} messages to other threads in ten minutes. Stop, and tell the person what you are trying to settle.` });
+        threadMsgs.set(a.from, [...recent, Date.now()]);
+        to = randomUUID().slice(0, 8);
+        mkdirSync(threadDir(to), { recursive: true });
+        const title = typeof a.title === 'string' ? a.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+        const model = typeof a.model === 'string' ? a.model.trim() : '';
+        const effort = typeof a.effort === 'string' ? a.effort.trim() : '';
+        const cwd = typeof a.cwd === 'string' && a.cwd.trim() ? a.cwd.trim() : (senderMeta.cwd || homedir());
+        writeMeta(to, { harness, cwd, mode: senderMeta.mode || 'auto', created: Date.now(), parent: a.from, ...(title ? { title } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+        const fromTitle = senderMeta.title || 'untitled';
+        const words = `Message from parent thread ${a.from} ("${fromTitle}"), started with thread_message. `
+          + `What you reply in this turn is read back by that thread; use thread_message to ${a.from} only for something it needs to hear later.\n\n${text}`;
+        return json(res, 200, { text: await say(to, words, { steer: false }) });
+      }
       const recent = (threadMsgs.get(a.from) ?? []).filter(t => Date.now() - t < THREAD_MSG_WINDOW);
       if (recent.length >= THREAD_MSG_MOST) return json(res, 429, { error: `This thread has sent ${THREAD_MSG_MOST} messages to other threads in ten minutes. Stop, and tell the person what you are trying to settle.` });
       threadMsgs.set(a.from, [...recent, Date.now()]);
-      const busy = Boolean((await threads()).find(t => t.id === a.to)?.busy);
-      const fromTitle = (() => { try { return readMeta(a.from).title || 'untitled'; } catch { return 'untitled'; } })();
+      const busy = Boolean((await threads()).find(t => t.id === to)?.busy);
+      const fromTitle = senderMeta.title || 'untitled';
       const words = `Message from thread ${a.from} ("${fromTitle}"), another of the person's threads, sent with thread_message. `
         + `What you reply in this turn is read back by that thread; use thread_message to ${a.from} only for something it needs to hear later.\n\n${text}`;
-      return json(res, 200, { text: await say(a.to, words, { steer: busy }) });
+      return json(res, 200, { text: await say(to, words, { steer: busy }) });
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
     if (path === '/onboarding/state' && req.method === 'GET') {

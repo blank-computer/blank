@@ -517,10 +517,28 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
     assert.match(sent.result.content[0].text, /Message from thread sender1 \("Coordinate work"\)/);
     assert.match(sent.result.content[0].text, /check port 5070/);
 
-    // Rate limit: 8 messages allowed in 10 minutes (1 already sent above + 7 more), 9th refused.
-    for (let i = 0; i < 7; i++) {
+    // thread_message: omitting `thread` starts a new child thread (with parent, model, title) and returns its id + reply.
+    const badHarness = await call('thread_message', { harness: 'not-a-harness', text: 'hi' });
+    assert.equal(badHarness.result.isError, true);
+    const spawned = await call('thread_message', { harness: 'claude', model: 'claude-sonnet-4-6', title: 'Child task', text: 'render preview' });
+    assert.ok(!spawned.result.isError, 'child thread spawn should succeed');
+    const childId = spawned.result.content[0].text.match(/^thread ([a-f0-9]+)/)?.[1];
+    assert.ok(childId, 'returns new child thread id');
+    assert.match(spawned.result.content[0].text, /Message from parent thread sender1 \("Coordinate work"\)/);
+    assert.match(spawned.result.content[0].text, /render preview/);
+    const childMeta = JSON.parse(readFileSync(join(home, 'threads', childId, 'meta.json'), 'utf8'));
+    assert.equal(childMeta.parent, 'sender1');
+    assert.equal(childMeta.model, 'claude-sonnet-4-6');
+    assert.equal(childMeta.title, 'Child task');
+    const listedWithChild = JSON.parse((await call('thread_list')).result.content[0].text);
+    const childEntry = listedWithChild.find(t => t.id === childId);
+    assert.equal(childEntry?.parent, 'sender1');
+    assert.equal(childEntry?.model, 'claude-sonnet-4-6');
+
+    // Rate limit: 8 messages allowed in 10 minutes (2 already sent above + 6 more), 9th refused.
+    for (let i = 0; i < 6; i++) {
       const r = await call('thread_message', { thread: 'peer1', text: `ping ${i}` });
-      assert.ok(!r.result.isError, `message ${i + 2} should succeed`);
+      assert.ok(!r.result.isError, `message ${i + 3} should succeed`);
     }
     const ninth = await call('thread_message', { thread: 'peer1', text: 'too many' });
     assert.equal(ninth.result.isError, true);

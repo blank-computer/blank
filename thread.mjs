@@ -5,9 +5,10 @@
 import { mask } from './mask.mjs';
 import { conversation } from './outside.mjs';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createServer } from 'node:net';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { eventFor, load as loadPlugins, promptsFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, kindOf, root, logPath, mimeOf, readMeta, sockPath, threadDir, validId, writeMeta } from './home.mjs';
@@ -270,6 +271,7 @@ let session = openSession();
 // ref: the window's own name for what it sent, so it knows its words came back.
 // voice: the recording the words were heard from, kept with them.
 function say(blocks, from, files, { ref, voice } = {}) {
+  linkCreation(meta.cwd);
   if (staleSession) { staleSession = false; session = openSession(); }
   // Only the actual request goes into the log. After a switch, the new harness is given the history from that same log once.
   // Plugins' words for this thread go before every message, never into the log.
@@ -313,6 +315,35 @@ function keepShown(path, kind) {
   } catch { return null; }
 }
 
+// Automatically link any creation folder (e.g. ~/workbench/<name>/) back to this ground-truth thread.
+function creationsRoot() {
+  try {
+    const ob = JSON.parse(readFileSync(join(root, 'onboarded'), 'utf8'));
+    if (ob?.customDir) return ob.customDir.replace(/^~(?=\/|$)/, homedir());
+  } catch {}
+  return join(homedir(), 'workbench');
+}
+function linkCreation(targetPath) {
+  try {
+    const base = resolve(creationsRoot());
+    const rel = relative(base, resolve(targetPath));
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return;
+    const project = rel.split(sep)[0];
+    if (!project || project.startsWith('.')) return;
+    const dir = join(base, project);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
+    const file = join(dir, '.blank-threads');
+    const rows = existsSync(file)
+      ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
+      : [];
+    const next = rows.filter(r => r.thread !== id);
+    next.push({ thread: id, title: meta.title || null, at: Date.now() });
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, next.map(r => JSON.stringify(r)).join('\n') + '\n');
+    renameSync(tmp, file);
+  } catch {}
+}
+
 // The kernel tools (tools/mcp.mjs hands their calls here): each is an event. Any other name is a plugin's tool.
 function tool(name, args = {}) {
   if (name === 'show') {
@@ -320,6 +351,7 @@ function tool(name, args = {}) {
     const path = isAbsolute(String(args.path ?? '')) ? args.path : resolve(meta.cwd, String(args.path ?? ''));
     if (!args.path || !existsSync(path) || !statSync(path).isFile()) throw new Error(`no file at ${path}`);
     const kind = kindOf(path), kept = keepShown(path, kind);
+    linkCreation(path);
     emit({ type: 'shown', path, kind, title: args.title ?? null, ...(kept ? { kept } : {}) });
     return 'shown';
   }

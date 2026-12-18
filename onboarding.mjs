@@ -203,17 +203,15 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
   if (mode === 'custom' && customDir) {
     block = [
       '## Workspace & outputs',
-      `- Put new projects, code, scripts, animations, and creations in \`${customDir}\` (one clear folder per thing).`,
+      `- Put new projects, code, scripts, animations, and creations in \`${customDir}\` (one flat, named folder per thing, kept in place permanently so paths in ground truth never break).`,
       ...(existingLines.length ? ['- Existing folders on this computer (leave in place unless asked):', ...existingLines] : []),
     ].join('\n');
   } else {
     mkdirSync(join(home, 'workbench'), { recursive: true });
     block = [
       '## Workspace & outputs',
-      '- Give each new thing you make (code, games, animations, docs, exports) one flat, named folder inside `~/workbench/<name>/` and keep everything for it inside.',
-      autoTidy
-        ? '- Run `node ~/blank/tools/tidy.mjs` before starting new work so folders quiet for 14+ days drift calmly into `~/archive/` (never delete).'
-        : '- Do not auto-archive folders in `~/workbench/` unless asked.',
+      '- Give each new thing you make (code, games, animations, docs, exports) one flat, named folder inside `~/workbench/<name>/` and keep it there permanently (never move or archive folders, so every path recorded in ground truth stays valid forever).',
+      '- Each folder\'s `.blank-threads` links it back to the ground-truth threads that created or changed it.',
       ...(existingLines.length ? ['- Existing folders mapped on this computer (leave live repos in place unless asked):', ...existingLines] : []),
     ].join('\n');
   }
@@ -270,7 +268,7 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
   const tasks = [];
   if (mode === 'organize') {
     tasks.push(
-      'Help me organize my existing home folders into ~/workbench/ (with quiet stuff in ~/archive/). Inspect first, keep git repos safe, and propose a move plan before moving anything.'
+      'Help me organize my existing home folders into ~/workbench/. Inspect first, keep git repos safe, and propose a move plan before moving anything.'
     );
   }
   if (opts.otherTools) {

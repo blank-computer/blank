@@ -607,7 +607,8 @@ const http = createServer(async (req, res) => {
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
     if (path === '/onboarding/state' && req.method === 'GET') {
-      const [harnesses, list] = await Promise.all([harnessList(), threads()]);
+      const fresh = url.searchParams.get('fresh') === '1';
+      const [harnesses, list, pair] = await Promise.all([harnessList(), threads(), pairCache.get(fresh)]);
       return json(res, 200, {
         onboarded: isOnboarded(root),
         hasThreads: list.length > 0,
@@ -615,6 +616,7 @@ const http = createServer(async (req, res) => {
         memory: previewMemory(root),
         scan: scanComputer(),
         mcps: scanMcps(homedir(), root),
+        pair: { ...pair, port: PORT },
         identity: identity(),
       });
     }

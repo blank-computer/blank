@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyOnboarding, isOnboarded, markOnboarded, scanComputer, scanMcps } from '../onboarding.mjs';
+import { moveItem, moveStatus, undoMoves } from '../tools/organize.mjs';
 import { tidy } from '../tools/tidy.mjs';
 
 test('tidy moves only untouched folders from workbench to archive and never deletes', () => {
@@ -110,6 +111,32 @@ test('onboarding discovers external MCPs, archives setup thread, and syncs custo
     const deskText = readFileSync(desk, 'utf8');
     assert.ok(deskText.includes('Name=ground'));
     assert.ok(deskText.includes(`Icon=${join(root, 'icon.svg')}`));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('organize move logs every batch and undo restores original paths cleanly', () => {
+  const home = mkdtempSync(join(tmpdir(), 'blank-org-'));
+  const root = join(home, '.blank');
+  mkdirSync(root, { recursive: true });
+  mkdirSync(join(home, 'Desktop', 'loose-dir'), { recursive: true });
+  writeFileSync(join(home, 'Desktop', 'loose-dir', 'a.txt'), 'hello');
+  writeFileSync(join(home, 'Desktop', 'notes.txt'), 'notes');
+  try {
+    moveItem('~/Desktop/loose-dir', '~/workbench/loose-dir', { root, home, batch: 'tidy-1' });
+    moveItem('~/Desktop/notes.txt', '~/workbench/desktop-notes/notes.txt', { root, home, batch: 'tidy-1' });
+    assert.equal(existsSync(join(home, 'Desktop', 'loose-dir')), false);
+    assert.equal(existsSync(join(home, 'workbench', 'loose-dir', 'a.txt')), true);
+    assert.equal(moveStatus({ root }).lastCount, 2);
+
+    const res = undoMoves({ root });
+    assert.equal(res.undone.length, 2);
+    assert.equal(res.skipped.length, 0);
+    assert.equal(existsSync(join(home, 'Desktop', 'loose-dir', 'a.txt')), true);
+    assert.equal(readFileSync(join(home, 'Desktop', 'notes.txt'), 'utf8'), 'notes');
+    assert.equal(existsSync(join(home, 'workbench', 'loose-dir')), false);
+    assert.equal(moveStatus({ root }).total, 0);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

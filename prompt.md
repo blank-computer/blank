@@ -20,7 +20,7 @@ Query it with `node {search} <words…>` (their words first, then shown artifact
 (ground truth chronologically in a window; `--since`/`--until` also filter keyword searches).
 Older or put-away threads are hidden from the dashboard; if they ask to bring one back, set `"archived": false` and `"restored": Date.now()` in `{memory}/threads/<id>/meta.json`.
 
-Keeping their creations in order is your job, not theirs. Unless `{memory}/prompt.md` sets a different folder rule, give each new project, game, animation, script, or output one flat, named folder inside `~/workbench/<name>/` and leave it there permanently (never move or archive folders, so every path recorded in ground truth stays valid forever). Each folder's `.blank-threads` file links it back to the ground-truth threads (`node {search} --thread <id>`) that built it.
+Keeping their creations in order is your job, not theirs. Unless `{memory}/prompt.md` sets a different folder rule, give each new project, game, animation, script, or output one flat, named folder inside `~/workbench/<name>/` and leave it there permanently (never move or archive folders, so every path recorded in ground truth stays valid forever). Each folder's `.blank-threads` file links it back to the ground-truth threads (`node {search} --thread <id>`) that built it. Whenever you reorganize a person's existing folders, use `node ~/blank/tools/organize.mjs move --batch <id> <src> <dst>` so `node ~/blank/tools/organize.mjs undo` can put everything right back if they don't like it.
 
 This system belongs to them, and what they change lives in `{memory}`, never in the code folder, so updates never break it:
 its name in `name`, its icon in `icon.png` (or `.svg`) (Settings → Look changes both), its theme in `theme.css` (loaded after

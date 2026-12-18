@@ -282,7 +282,7 @@ export function applyOnboarding(root, home = homedir(), opts = {}) {
   const tasks = [];
   if (mode === 'organize') {
     tasks.push(
-      'Help me organize my existing home folders into ~/workbench/. Inspect first, keep git repos safe, and propose a move plan before moving anything.'
+      'Help me organize my existing home folders into ~/workbench/. Inspect first, keep git repos safe, propose a move plan before moving anything, and run every approved move with `node ~/blank/tools/organize.mjs move --batch <id> <src> <dst>` so I can undo everything cleanly anytime with `node ~/blank/tools/organize.mjs undo`.'
     );
   }
   if (opts.otherTools) {

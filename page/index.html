@@ -33,11 +33,15 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
       </div>
       <div id="dash-apps-strip" hidden></div>
       <div id="dash-home">
-        <button class="icon apps" id="dash-apps" aria-label="Apps"></button>
-        <button class="icon sites" id="dash-browser" aria-label="Browser"></button>
+        <button class="icon apps home-nav" id="dash-apps" aria-label="Apps"></button>
+        <button class="icon sites home-nav" id="dash-browser" aria-label="Browser"></button>
+        <button type="button" class="icon live-mute-ico live-ctrl" id="live-mute" aria-label="Mute" aria-pressed="false" hidden></button>
+        <button type="button" class="icon live-words-ico live-ctrl" id="live-words-btn" aria-label="Words" aria-pressed="false" hidden></button>
         <button class="live-hero" id="home-live" aria-label="Talk to Live"></button>
-        <button class="icon cog" id="dash-settings" aria-label="Settings"></button>
-        <button class="icon usage" id="dash-usage" aria-label="Usage"></button>
+        <span class="live-state live-ctrl" id="live-state" hidden><span class="live-dot"></span><span class="live-status" aria-live="polite">Listening</span></span>
+        <button type="button" class="icon close live-end-ico live-ctrl" id="live-end" aria-label="End Live voice" hidden></button>
+        <button class="icon cog home-nav" id="dash-settings" aria-label="Settings"></button>
+        <button class="icon usage home-nav" id="dash-usage" aria-label="Usage"></button>
       </div>
     </nav>
     <header class="bar" id="bar">

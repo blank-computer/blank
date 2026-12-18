@@ -2229,7 +2229,7 @@ $('home-live')?.addEventListener('click', () => {
 // On phones, keep the floating home dock's bottom clearance comfortably lifted and balanced with its side margins.
 function syncDockGap() {
   const bar = $('dash-bar');
-  if (!bar || dockMode || dockAnim) return;
+  if (!bar || dockMode || dockAnim || bar.classList.contains('dock-live')) return;
   if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   const w = bar.offsetWidth;
   if (!w) return;

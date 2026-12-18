@@ -19,10 +19,35 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
   let pendingCallBuffers = new Map();
   let lastNotified = new Map();
 
-  let stageHost = null, pill = null, bar = null, orb = null, statusEl = null, chipsEl = null, wordsEl = null, muteBtn = null, wordsBtn = null, cardSlot = null;
-  let currentStatus = 'Listening';
+  let stageHost = null, pill = null, dock = null, orb = null, statusEl = null, chipsEl = null, wordsEl = null, muteBtn = null, wordsBtn = null, endBtn = null, stateEl = null, cardSlot = null;
+  let currentStatus = 'Listening', liveMorph = null, wasDockLive = false;
 
   const auth = () => ({ ...headers(), 'content-type': 'application/json' });
+
+  function morphDockWidth(on) {
+    if (!dock || wasDockLive === on) return;
+    wasDockLive = on;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const before = dock.getBoundingClientRect();
+    const toggle = () => {
+      dock.classList.toggle('dock-live', on);
+      for (const el of [muteBtn, wordsBtn, stateEl, endBtn]) if (el) el.hidden = !on;
+    };
+    if (reduced || !before.width || dock.classList.contains('dock-card') || dock.classList.contains('dock-apps')) {
+      toggle();
+      return;
+    }
+    clearTimeout(liveMorph);
+    dock.classList.add('measuring');
+    dock.style.width = '';
+    toggle();
+    const after = dock.getBoundingClientRect();
+    dock.style.width = `${Math.ceil(before.width)}px`;
+    void dock.offsetHeight;
+    dock.classList.remove('measuring');
+    dock.style.width = `${Math.ceil(after.width)}px`;
+    liveMorph = setTimeout(() => { liveMorph = null; dock.style.width = ''; }, 480);
+  }
 
   function syncButtons() {
     ensureChrome();
@@ -36,37 +61,29 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     }
     const onHome = document.getElementById('app')?.classList.contains('home');
     const dash = document.getElementById('dash');
-    // live-on: its bar is over the dock (the dashboard keeps room for it); live-active: the centre is Live's.
     dash?.classList.toggle('live-on', on);
     dash?.classList.toggle('live-active', on || setupOpen);
     document.getElementById('app')?.classList.toggle('live-on', on);
-    if (bar) bar.hidden = !on;
+    morphDockWidth(on);
     if (pill) pill.hidden = !on || onHome;
     orb?.mode(active ? 'live' : connecting ? 'connecting' : 'idle');
   }
 
   function ensureChrome() {
     stageHost ||= document.getElementById('home-stage');
+    dock ||= document.getElementById('dash-bar');
     const hero = document.getElementById('home-live');
     if (!orb && hero) orb = createOrb(hero);
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'live-bar';
-      bar.hidden = true;
-      bar.setAttribute('role', 'toolbar');
-      bar.setAttribute('aria-label', 'Live voice');
-      bar.innerHTML = '<span class="live-state"><span class="live-dot"></span><span class="live-status" aria-live="polite"></span></span>'
-        + '<button type="button" class="live-act" id="live-mute" aria-pressed="false">Mute</button>'
-        + '<button type="button" class="live-act" id="live-words-btn" aria-pressed="false">Words</button>'
-        + '<button type="button" class="live-act end" id="live-end">End</button>';
-      statusEl = bar.querySelector('.live-status');
-      statusEl.textContent = currentStatus;
-      muteBtn = bar.querySelector('#live-mute');
-      wordsBtn = bar.querySelector('#live-words-btn');
-      muteBtn.onclick = () => setMuted(!muted);
-      wordsBtn.onclick = () => showWords(!transcriptOpen);
-      bar.querySelector('#live-end').onclick = () => stop();
-      (document.getElementById('main') ?? document.body).append(bar);
+    if (!muteBtn) {
+      muteBtn = document.getElementById('live-mute');
+      wordsBtn = document.getElementById('live-words-btn');
+      endBtn = document.getElementById('live-end');
+      stateEl = document.getElementById('live-state');
+      statusEl = stateEl?.querySelector('.live-status') ?? null;
+      if (statusEl) statusEl.textContent = currentStatus;
+      if (muteBtn) muteBtn.onclick = () => setMuted(!muted);
+      if (wordsBtn) wordsBtn.onclick = () => showWords(!transcriptOpen);
+      if (endBtn) endBtn.onclick = () => stop();
     }
     if (!pill) {
       pill = document.createElement('button');
@@ -94,7 +111,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     micStream?.getAudioTracks().forEach(t => { t.enabled = !muted; });
     orb?.mute(muted);
     if (muteBtn) {
-      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+      muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
       muteBtn.setAttribute('aria-pressed', String(muted));
     }
     if (active) setStatusText(muted ? 'Muted' : speaking ? 'Speaking' : 'Listening');

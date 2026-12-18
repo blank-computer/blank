@@ -72,6 +72,9 @@
 .download { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4v11m-5-5 5 5 5-5M5 20h14'/></svg>"); }
 .copy { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='11' height='11' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"); }
 .copy.copied { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 13l4 4L19 7'/></svg>"); }
+.live-mute-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='3' width='6' height='11' rx='3'/><path d='M5 11a7 7 0 0 0 14 0M12 18v3'/></svg>"); }
+.live-mute-ico[aria-pressed="true"] { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 5.5a3 3 0 0 1 6 0v5.5M15 14a3 3 0 0 1-5.82 1.05M5 11a7 7 0 0 0 11.4 5.45M19 11a7 7 0 0 1-.46 2.5M12 18v3M3 3l18 18'/></svg>"); }
+.live-words-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M4 7h16M4 12h12M4 17h14'/></svg>"); }
 .icon, .mic { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--control); height: var(--control); border-radius: var(--r-round); }
 .icon::before, .mic::before { content: ''; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 .icon:hover { background: var(--fill); }
@@ -161,9 +164,16 @@ a { color: var(--accent-mark); }
 #dash-home { flex: none; height: var(--dock-h); display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; }
 #dash-bar.dock-card #dash-home { border-top: 1px solid var(--sep); }
 #dash-bar.dock-apps #dash-home { display: none; }
+#dash-bar.dock-live .home-nav { display: none; }
+#dash-bar .live-ctrl { animation: dockSwap 0.28s var(--ease-fluid) both; }
+#dash-bar .live-state { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 6px; font: 500 13px/1 var(--ui); color: var(--muted); white-space: nowrap; }
 #dash-bar .icon { width: 42px; height: 42px; color: var(--muted); transition: background-color 0.2s, color 0.2s; }
 #dash-bar .icon:hover { background: var(--fill); color: var(--ink); }
 #dash-bar .icon.active { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#dash-bar .live-mute-ico[aria-pressed="true"] { color: var(--record); background: color-mix(in srgb, var(--record) 12%, transparent); }
+#dash-bar .live-words-ico[aria-pressed="true"] { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#dash-bar .live-end-ico { color: var(--record); }
+#dash-bar .live-end-ico:hover { background: color-mix(in srgb, var(--record) 12%, transparent); color: var(--record); }
 #dash-apps-strip { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--dock-h); padding: 6px 12px 6px 8px; animation: dockSwap 0.32s var(--ease-fluid) both; }
 @keyframes dockSwap { from { opacity: 0; transform: scale(0.95); } }
 #dash-apps-strip .dock-apps-back { width: 38px; height: 38px; color: var(--muted); flex: none; }
@@ -199,7 +209,6 @@ a { color: var(--accent-mark); }
   display: flex; flex-direction: column; align-items: center; overflow: clip;
   margin-top: calc(0px - var(--shell-top, 0px));
   padding: calc(var(--shell-top, 0px) + max(14px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px) + 8px))) 16px var(--dash-foot); }
-#main > #dash.live-on { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 66px); }
 #home-top { width: 100%; max-width: var(--col); display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 1 auto; min-height: 0; }
 
 /* ONE unified Threads card: morphs fluidly in width, height and radius (like onboarding's card) between compact pill and full list. */
@@ -275,19 +284,7 @@ button.live-chip:hover { filter: brightness(1.03); }
 .stage-card-body iframe { display: block; width: 100%; height: min(52vh, 480px); border: 0; border-radius: var(--c-s); background: #fff; }
 .stage-card-body .ask { margin: 0; box-shadow: none; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
-/* Live's controls while it is on: a slim frosted bar floating just over the dock, whose orb is Live (no second orb in
-   the middle, his word, 18 Dec): how it is (listening, speaking), Mute, its words, End. */
-#live-bar { position: absolute; z-index: 24; left: 50%; bottom: calc(var(--dock-gap) + var(--dock-h) + 10px); translate: -50% 0;
-  display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); height: 44px; padding: 0 4px 0 14px; border-radius: var(--r-pill);
-  background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
-  font: 500 13.5px var(--ui); color: var(--ink); animation: rise 0.2s ease-out; }
-#app:not(.home) #live-bar { display: none; }
-.live-state { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-right: 6px; color: var(--muted); white-space: nowrap; }
-.live-status { overflow: hidden; text-overflow: ellipsis; }
-.live-act { flex: none; min-height: 36px; padding: 0 13px; border-radius: var(--r-pill); color: var(--ink); white-space: nowrap; }
-.live-act:hover { background: var(--fill); }
-.live-act[aria-pressed="true"] { background: var(--fill-2); }
-.live-act.end { color: var(--record); }
+/* Live's controls live directly inside #dash-bar around the orb (no separate bar above the dock). */
 
 /* Inline Live voice setup card inside center stage */
 .live-setup-card { width: 100%; max-width: 420px; padding: 18px 20px; border-radius: var(--c-surface);

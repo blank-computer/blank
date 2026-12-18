@@ -158,8 +158,16 @@ app.on('web-contents-created', (_, contents) => {
   });
   if (contents.getType() === 'webview') {
     webOnly(contents);
-    // Escape inside a web view reaches the page too: an app has no close button of its own, and Escape closes it.
-    contents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'Escape') contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {}); });
+    // Escape and Ctrl+F inside a web view reach the page too so full screen and closing work while focused in an app.
+    contents.on('before-input-event', (e, i) => {
+      if (i.type !== 'keyDown') return;
+      if (i.key === 'Escape') {
+        contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {});
+      } else if ((i.control || i.meta) && !i.alt && !i.shift && i.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }))").catch(() => {});
+      }
+    });
   }
 });
 

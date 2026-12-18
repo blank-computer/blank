@@ -910,12 +910,11 @@ function morphPill(fromRect, targetEl) {
   targetEl.animate([{ transform: `translateY(${Math.round(fromRect.top - to.top)}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
     { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 }
-function fill(body, { name = '', tab, down, browser = false, app = false }) {
+function fill(body, { name = '', tab, down, browser = false, app = false, full = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
   const fromThreads = home() && wasHidden && browser ? $('threads-stack')?.getBoundingClientRect() : null;
   if (home()) closeDock(true);
   web.bg = false; syncBg();
-  $('app').classList.remove('app-full');
   $('panel').classList.toggle('chromeless', app);
   $('panel').classList.toggle('is-browser', browser);
   $('settings').classList.toggle('on', body?.classList.contains('settings') ?? false);
@@ -935,6 +934,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false }) {
   $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
   $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
   unmini();
+  setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
   if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header')));
   place();
@@ -947,7 +947,7 @@ async function openItem(e) {
   if (e.kind === 'page' && e.url && shell) {
     if (!appsCache.length) await loadApps();
     const app = appFor(e.url);
-    if (app) return openApp(app.name, e.url);
+    if (app) return openApp(app.name, e.url, Boolean(app.full));
     openBrowser(e.url);
     web.fromShown = true;
     return;
@@ -977,7 +977,7 @@ function closePanel(popped) {
   $('panel').hidden = true;
   $('panel').classList.remove('is-browser');
   $('settings').classList.remove('on');
-  $('app').classList.remove('app-full');
+  setPanelFull(false);
   $('panel-body').replaceChildren();
   $('browser').classList.remove('in');
   $('app').classList.remove('with-panel');
@@ -986,7 +986,14 @@ function closePanel(popped) {
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
-$('panel-full').onclick = () => { $('app').classList.toggle('app-full'); place(); };
+function setPanelFull(on) {
+  const full = Boolean(on);
+  $('app').classList.toggle('app-full', full);
+  const label = full ? 'Exit full screen' : 'Full screen';
+  $('panel-full').setAttribute('aria-label', label);
+  $('panel-full').title = `${label} (Ctrl+F)`;
+}
+$('panel-full').onclick = () => { setPanelFull(!$('app').classList.contains('app-full')); place(); };
 $('panel').addEventListener('animationend', place); // placed again once its entrance has settled
 // Minimized (his word, 8 Dec): the panel's web view shrinks to a small window over the screen, like a phone's
 // picture-in-picture; the page in it keeps running and the agent's browser still works it. While it is small the
@@ -1008,13 +1015,14 @@ function unmini() {
   const { full } = web.mini;
   web.mini = null;
   $('app').classList.remove('mini');
-  $('app').classList.toggle('app-full', full);
+  setPanelFull(full);
   $('panel').style.left = $('panel').style.top = $('panel').style.right = $('panel').style.bottom = '';
   $('panel-grip').hidden = true;
 }
 function restore() {
   if (!web.mini) return;
   unmini();
+  setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
   if (!wide()) history.pushState({ ...history.state, panel: true }, '');
   place();
@@ -1100,6 +1108,7 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
       $('panel-nav').hidden = $('web-go').hidden = true;
       $('panel').classList.add('chromeless');
       $('browser').classList.remove('in');
+      if (app.full && wide() && shell?.kind !== 'android') { setPanelFull(true); place(); }
     }
   }
   if (url && url !== 'about:blank' && !web.el?.key) store.set('browser', url);
@@ -1246,9 +1255,18 @@ function subcard(title, ...els) {
 }
 function closeSheet() { $('sheet').hidden = true; scrim(); }
 addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    if (!$('panel').hidden && !web.mini && !web.bg && wide() && shell?.kind !== 'android') {
+      e.preventDefault();
+      setPanelFull(!$('app').classList.contains('app-full'));
+      place();
+    }
+    return;
+  }
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden) closeSheet();
   else if (dockMode) closeDock();
+  else if ($('app').classList.contains('app-full')) { setPanelFull(false); place(); }
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
@@ -2021,7 +2039,7 @@ function renderAppGrid(list) {
   grid.append(...apps.map(a => {
     const b = h('button');
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
+    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url, Boolean(a.full)) : launch(a.name); };
     return b;
   }));
   return grid;
@@ -2039,7 +2057,7 @@ function renderDockApps(list) {
     const b = h('button', 'dock-app');
     b.title = a.name;
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url) : launch(a.name); };
+    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url, Boolean(a.full)) : launch(a.name); };
     return b;
   })] };
 }
@@ -2056,11 +2074,11 @@ function appGrid() {
 // session, so a sign-in in one holds in the other). On the phone in the
 // panel's one web view, full screen like the browser.
 // A plain browser tab has no web view of its own to give it (Gmail and the rest refuse to be framed): a new tab.
-function openApp(name, url) {
+function openApp(name, url, full = false) {
   if (!['electron', 'android'].includes(shell?.kind)) return window.open(url, '_blank', 'noopener');
   web.el = webView(url);
   web.el.key = `app:${name}`;
-  fill(web.el, { app: true });
+  fill(web.el, { app: true, full });
 }
 function openApps() {
   if (!home()) return sheet('Apps', [appGrid()]);
@@ -2103,7 +2121,7 @@ globalThis.blankOpen = id => {
     const want = id.slice(4).toLowerCase();
     return loadApps().then(list => {
       const a = list.find(x => x.name?.toLowerCase() === want && x.url);
-      if (a) { closeSheet(); openApp(a.name, a.url); }
+      if (a) { closeSheet(); openApp(a.name, a.url, Boolean(a.full)); }
     });
   }
   return openThread(id);

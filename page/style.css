@@ -629,8 +629,18 @@ button.live-chip:hover { filter: brightness(1.03); }
 }
 @media (min-width: 900px) {
   #panel.chromeless { position: relative; }
-  #panel.chromeless > header { position: absolute; z-index: 1; top: 0; left: 50%; translate: -50% 0; height: 8px; padding: 0 var(--inset); overflow: hidden; opacity: 0; border-radius: 0 0 var(--c-surface) var(--c-surface); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow); border-bottom: 0; transition: height 0.14s, opacity 0.14s; }
-  #panel.chromeless > header:hover { height: var(--bar); opacity: 1; }
+  #panel.chromeless > header { position: absolute; z-index: 2; top: 10px; left: 50%; translate: -50% 0; height: 38px; padding: 0 5px; gap: 2px; border-radius: var(--r-pill); background: var(--frost-solid); box-shadow: var(--frost-shadow); border-bottom: 0; opacity: 0.88; transition: height 0.18s var(--ease-fluid), opacity 0.18s, top 0.18s var(--ease-fluid), border-radius 0.18s; }
+  #panel.chromeless > header:hover { opacity: 1; }
+  #panel.chromeless > header .icon { width: 32px; height: 32px; color: var(--ink); }
+  #app.app-full #panel.chromeless > header { top: 0; height: 14px; min-width: 56px; padding: 0 5px; overflow: hidden; border-radius: 0 0 var(--r-s) var(--r-s); opacity: 0.72; }
+  #app.app-full #panel.chromeless > header::after { content: ''; position: absolute; left: 50%; top: 5px; translate: -50% 0; width: 28px; height: 3px; border-radius: var(--r-pill); background: var(--ink); opacity: 0.35; pointer-events: none; transition: opacity 0.14s; }
+  #app.app-full #panel.chromeless > header > * { opacity: 0; pointer-events: none; transition: opacity 0.14s; }
+  #app.app-full #panel.chromeless > header:hover,
+  #app.app-full #panel.chromeless > header:focus-within { height: 40px; opacity: 1; border-radius: 0 0 var(--r) var(--r); }
+  #app.app-full #panel.chromeless > header:hover::after,
+  #app.app-full #panel.chromeless > header:focus-within::after { opacity: 0; }
+  #app.app-full #panel.chromeless > header:hover > *,
+  #app.app-full #panel.chromeless > header:focus-within > * { opacity: 1; pointer-events: auto; }
 }
 
 /* The phone: no left dock (thread bar stays at top, dashboard dock floats at bottom). */

@@ -1337,11 +1337,21 @@ function openSettings() {
   const liveBox = h('div', 'live-settings');
   const drawLiveSettings = info => {
     const st = info || state.live || {};
-    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-realtime'}` : 'Not connected yet — add an OpenAI API key to talk live.');
+    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-live-1.1'}` : 'Not connected yet — add an OpenAI API key to talk live.');
     const keyRow = h('div', 'live-settings-row');
     const keyIn = Object.assign(h('input'), { type: 'password', placeholder: st.configured ? 'Replace OpenAI API key (sk-…)' : 'OpenAI API key (sk-…)', autocomplete: 'off', spellcheck: false });
     const saveKey = h('button', 'fill', 'Save');
     const errLine = h('p', 'live-err'); errLine.hidden = true;
+    const modelSel = h('select');
+    const models = st.models || ['gpt-live-1.1', 'gpt-live-1', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini'];
+    for (const m of (st.model && !models.includes(st.model) ? [st.model, ...models] : models)) {
+      modelSel.append(Object.assign(h('option', null, m), { value: m, selected: m === (st.model || 'gpt-live-1.1') }));
+    }
+    modelSel.onchange = async () => {
+      if (!st.configured) return;
+      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ model: modelSel.value }) }).then(x => x.json()).catch(() => null);
+      if (r?.ok) { state.live = r; drawLiveSettings(r); flash(`Live model set to ${r.model}.`); }
+    };
     const voiceSel = h('select');
     for (const v of (st.voices || ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'])) {
       const o = Object.assign(h('option', null, v[0].toUpperCase() + v.slice(1)), { value: v, selected: v === (st.voice || 'marin') });
@@ -1356,7 +1366,7 @@ function openSettings() {
       const val = keyIn.value.trim();
       if (!val) return;
       saveKey.disabled = true; saveKey.textContent = 'Checking…'; errLine.hidden = true;
-      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: val, voice: voiceSel.value }) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Could not save key.' }));
+      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: val, model: modelSel.value, voice: voiceSel.value }) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Could not save key.' }));
       saveKey.disabled = false; saveKey.textContent = 'Save';
       if (!r?.ok) { errLine.textContent = r?.error || 'Rejected.'; errLine.hidden = false; return; }
       state.live = r;
@@ -1364,7 +1374,7 @@ function openSettings() {
       flash('Live voice connected.');
     };
     keyRow.append(keyIn, saveKey);
-    const parts = [statusLine, keyRow, field('Voice', voiceSel), errLine];
+    const parts = [statusLine, keyRow, field('Model', modelSel), field('Voice', voiceSel), errLine];
     if (st.configured && st.source === 'file') {
       const rm = h('button', 'ghost', 'Remove API key');
       rm.onclick = async () => {

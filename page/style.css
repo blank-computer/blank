@@ -174,29 +174,30 @@ a { color: var(--accent-mark); }
 /* ONE unified Threads card: morphs fluidly in width, height and radius (like onboarding's card) between compact pill and full list. */
 #threads-stack { width: max-content; max-width: 100%; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow: hidden;
   border-radius: var(--r-pill); background: var(--frost); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
-  transition: width 0.5s var(--ease-fluid), height 0.5s var(--ease-fluid), border-radius 0.44s var(--ease-fluid); }
+  transition: width 0.48s var(--ease-fluid), height 0.48s var(--ease-fluid), border-radius 0.44s var(--ease-fluid); }
+#threads-stack.measuring, #threads-stack.measuring * { transition: none !important; animation: none !important; }
 #threads-stack.open { width: 100%; border-radius: var(--c-surface); }
-#threads-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 46px; padding: 0 6px 0 12px; }
-#threads-stack.open #threads-head { padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--sep); }
-#threads-pill { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 6px 0 0;
+#threads-head { flex: none; display: flex; align-items: center; gap: 2px; min-height: 46px; padding: 0 8px 0 16px; transition: padding 0.44s var(--ease-fluid); }
+#threads-stack.open #threads-head { padding: 10px 14px 10px 22px; border-bottom: 1px solid var(--sep); }
+#threads-pill { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 8px 0 0;
   font: 500 14px/1.2 var(--ui); color: var(--ink); text-align: left; }
 #threads-icons { display: inline-flex; align-items: center; gap: 2px; flex: none;
-  transition: opacity 0.28s var(--ease-fluid), transform 0.34s var(--ease-fluid), max-width 0.36s var(--ease-fluid), margin 0.36s var(--ease-fluid); max-width: 72px; overflow: hidden; }
+  transition: opacity 0.26s var(--ease-fluid), transform 0.32s var(--ease-fluid), max-width 0.34s var(--ease-fluid), margin 0.34s var(--ease-fluid); max-width: 72px; overflow: hidden; }
 #threads-icons:empty { display: none; }
 #threads-stack.open #threads-icons { opacity: 0; transform: translateY(10px) scale(0.86); max-width: 0; margin-right: -9px; pointer-events: none; }
 #threads-icons .mark { width: 18px; height: 18px; }
 #threads-icons .mark svg { width: 16px; height: 16px; }
 #threads-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#threads-head #new { flex: none; width: 34px; height: 34px; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s; }
+#threads-head #new { flex: none; width: 36px; height: 36px; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s; }
 #threads-head #new::before { width: 19px; height: 19px; }
 #threads-head #new:hover { background: var(--fill); color: var(--ink); }
-#threads-toggle { flex: none; width: 34px; height: 34px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); }
+#threads-toggle { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); }
 #threads-toggle:hover { background: var(--fill); color: var(--ink); }
 .threads-chev { width: 14px; height: 14px; opacity: 0.65; background: currentColor; transition: transform 0.36s var(--ease-fluid);
   -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat;
   mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat; }
 #threads-stack.open .threads-chev { transform: rotate(180deg); }
-#threads-drawer { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; padding: 8px 10px 8px; }
+#threads-drawer { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; padding: 8px 14px 12px; }
 #threads-drawer > section { margin-bottom: 10px; }
 #threads-drawer > section:last-child { margin-bottom: 0; }
 /* No duplicate "Threads" heading inside the unified card (the top header already names it). */

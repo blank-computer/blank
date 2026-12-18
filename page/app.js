@@ -1359,15 +1359,15 @@ function openSettings() {
   const liveBox = h('div', 'live-settings');
   const drawLiveSettings = info => {
     const st = info || state.live || {};
-    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-live-1.1'}` : 'Not connected yet — add an OpenAI API key to talk live.');
+    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-realtime-2.1'}` : 'Not connected yet — add an OpenAI API key to talk live.');
     const keyRow = h('div', 'live-settings-row');
     const keyIn = Object.assign(h('input'), { type: 'password', placeholder: st.configured ? 'Replace OpenAI API key (sk-…)' : 'OpenAI API key (sk-…)', autocomplete: 'off', spellcheck: false });
     const saveKey = h('button', 'fill', 'Save');
     const errLine = h('p', 'live-err'); errLine.hidden = true;
     const modelSel = h('select');
-    const models = st.models || ['gpt-live-1.1', 'gpt-live-1', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini'];
+    const models = st.models || ['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gpt-realtime-2', 'gpt-realtime'];
     for (const m of (st.model && !models.includes(st.model) ? [st.model, ...models] : models)) {
-      modelSel.append(Object.assign(h('option', null, m), { value: m, selected: m === (st.model || 'gpt-live-1.1') }));
+      modelSel.append(Object.assign(h('option', null, m), { value: m, selected: m === (st.model || 'gpt-realtime-2.1') }));
     }
     modelSel.onchange = async () => {
       if (!st.configured) return;
@@ -1891,24 +1891,24 @@ const setDrawer = open => {
     return;
   }
 
-  // Fluid onboarding-style card morph (width + height + radius in one unified frosted card)
+  // Fluid onboarding-style card morph (suppress child transitions during measurement so icons' true final width is included)
   clearTimeout(drawerAnim);
-  stack.style.transition = 'none';
+  stack.classList.add('measuring');
   stack.style.width = ''; stack.style.height = '';
   stack.classList.toggle('open', next);
   d.hidden = !next;
   const maxH = Math.max(180, ($('dash')?.clientHeight || innerHeight) - 120);
   const after = stack.getBoundingClientRect();
-  const targetW = Math.round(after.width);
-  const targetH = Math.round(Math.min(after.height, maxH));
+  const targetW = Math.ceil(after.width);
+  const targetH = Math.ceil(Math.min(after.height, maxH));
 
   stack.classList.toggle('open', !next);
-  stack.style.width = `${Math.round(before.width)}px`;
-  stack.style.height = `${Math.round(before.height)}px`;
+  stack.style.width = `${Math.ceil(before.width)}px`;
+  stack.style.height = `${Math.ceil(before.height)}px`;
   if (!next) d.hidden = false;
   void stack.offsetHeight;
 
-  stack.style.transition = '';
+  stack.classList.remove('measuring');
   stack.classList.toggle('open', next);
   stack.style.width = `${targetW}px`;
   stack.style.height = `${targetH}px`;
@@ -1918,7 +1918,7 @@ const setDrawer = open => {
     if (!state.drawerOpen) d.hidden = true;
     stack.style.width = '';
     stack.style.height = '';
-  }, 520);
+  }, 500);
 };
 $('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
 $('threads-toggle')?.addEventListener('click', () => setDrawer(!state.drawerOpen));

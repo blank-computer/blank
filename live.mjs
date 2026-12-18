@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { mask } from './mask.mjs';
 
 export const LIVE_VOICES = ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'];
-export const LIVE_MODELS = ['gpt-live-1.1', 'gpt-live-1', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini'];
-export const DEFAULT_LIVE_MODEL = 'gpt-live-1.1';
+export const LIVE_MODELS = ['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gpt-realtime-2', 'gpt-realtime'];
+export const DEFAULT_LIVE_MODEL = 'gpt-realtime-2.1';
 export const DEFAULT_LIVE_VOICE = 'marin';
 
 export const LIVE_TOOLS = [

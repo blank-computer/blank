@@ -1924,28 +1924,6 @@ $('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen))
 $('threads-toggle')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
 $('dash')?.addEventListener('click', e => { if ((e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) && state.drawerOpen) setDrawer(false); });
 
-// Calm ambient Time & Weather widget pill
-function syncAmbientTime() {
-  const tEl = $('ambient-time'), dEl = $('ambient-date');
-  if (!tEl || !dEl) return;
-  const now = new Date();
-  tEl.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  dEl.textContent = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-}
-function syncAmbientWeather() {
-  const wEl = $('ambient-weather');
-  if (!wEl) return;
-  fetch('/weather', { headers: auth }).then(r => r.ok ? r.json() : null, () => null).then(d => {
-    if (!d?.temp) { wEl.hidden = true; return; }
-    wEl.textContent = [d.temp, d.cond].filter(Boolean).join(' ');
-    wEl.hidden = false;
-  });
-}
-syncAmbientTime();
-setInterval(syncAmbientTime, 30_000);
-syncAmbientWeather();
-setInterval(syncAmbientWeather, 20 * 60_000);
-
 const live = createLive({
   headers: () => auth,
   getStatus: () => state.live,
@@ -1966,14 +1944,12 @@ $('home-live')?.addEventListener('click', () => {
   live.toggle();
 });
 
-// On phones, keep the floating home dock's bottom clearance equal to its left/right screen margin,
-// and keep the thread composer's resting pill width synced to the dock's exact width.
+// On phones, keep the floating home dock's bottom clearance balanced with its side margins.
 function syncDockGap() {
   const bar = $('dash-bar');
   if (!bar) return;
+  if (innerWidth >= 760 || !home()) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   const w = bar.offsetWidth;
-  if (w > 120) document.documentElement.style.setProperty('--dock-pill-w', `${Math.round(w)}px`);
-  if (innerWidth >= 760) { document.documentElement.style.removeProperty('--dock-gap'); return; }
   if (!w) return;
   const side = Math.max(20, Math.min(32, Math.round((innerWidth - w) / 2)));
   document.documentElement.style.setProperty('--dock-gap', `max(${side}px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 12px))`);

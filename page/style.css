@@ -207,14 +207,6 @@ a { color: var(--accent-mark); }
 #threads-stack.open #threads-drawer .row:nth-child(4) { animation-delay: 0.09s; }
 #threads-stack.open #threads-drawer .row:nth-child(5) { animation-delay: 0.12s; }
 @keyframes rowDrop { from { opacity: 0; transform: translateY(-10px); } }
-
-/* Ambient Time & Weather widget pill under the collapsed Threads card (hides cleanly when Threads or Live stage is active). */
-#ambient-card { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--frost) 82%, transparent); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter); box-shadow: var(--frost-shadow);
-  font: 400 13px/1.2 var(--ui); color: var(--muted); transition: opacity 0.25s ease, transform 0.3s var(--ease-fluid); }
-#ambient-time { font: 500 13.5px/1.2 var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; }
-#ambient-weather:not([hidden])::before { content: '·'; margin-right: 10px; opacity: 0.45; }
-#dash.drawer-open #ambient-card, #dash.has-stage #ambient-card { display: none; }
 /* With the card open it has the dashboard to itself; while it or Live is open the one-time note keeps out of the way. */
 #dash.drawer-open :is(#home-stage, #feedback), #dash.live-active #feedback { display: none; }
 
@@ -400,18 +392,11 @@ button.live-chip:hover { filter: brightness(1.03); }
 /* The foot: the working line above the composer, an island floating over the thread with no strip of its own (his
    word, 4 Dec): the words scroll on under it and show around and below it; only its parts take a touch. Both are
    capsules; the working line's dot and its stop sit the same distance from either end. */
-#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 16px var(--dock-gap); pointer-events: none; }
-@media (min-width: 760px) { #foot { padding: 4px 12px var(--dock-gap); } }
+#foot { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px max(24px, env(safe-area-inset-bottom)); pointer-events: none; }
+@media (min-width: 760px) { #foot { padding: 4px 12px max(16px, env(safe-area-inset-bottom)); } }
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }
-/* Thread input bar matches the home dock's compact width at rest for a seamless reform, expanding smoothly when focused or typing. */
-#foot > #composer { width: min(100%, var(--dock-pill-w, 260px)); min-height: var(--dock-h); align-items: center;
-  transition: width 0.44s cubic-bezier(0.22, 1, 0.36, 1), max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
-#foot > #composer:is(:focus-within, .ready), #foot:has(#tray:not([hidden])) > #composer { width: 100%; align-items: flex-end; }
-#composer:not(:focus-within):not(.ready) #text { height: var(--control) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#composer:not(:focus-within):not(.ready) #send { width: 0; margin-left: -4px; opacity: 0; overflow: hidden; pointer-events: none; }
-#composer #send { transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, margin 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
 /* Over words the frost blurs more, and the island casts a little more shadow, so it reads as its own surface. */
 /* Its shadow falls upward, over the words it floats above: one cast downward greyed the strip under it down to the
    screen's foot, a shade off the ground behind Android's buttons (his Pixel, 4 Dec). */

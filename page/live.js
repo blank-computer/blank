@@ -150,11 +150,9 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       cardSlot.hidden = true;
       cardSlot.replaceChildren();
       stageHost?.classList.remove('has-stage-card');
-      document.getElementById('dash')?.classList.remove('has-stage');
       return;
     }
     stageHost?.classList.add('has-stage-card');
-    document.getElementById('dash')?.classList.add('has-stage');
     cardSlot.hidden = false;
     cardSlot.replaceChildren();
 
@@ -274,7 +272,6 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     ensureChrome();
     if (!stageHost) return;
     stageHost.classList.remove('live-mode', 'has-stage-card');
-    document.getElementById('dash')?.classList.remove('has-stage');
     if (stageItem) {
       stageHost.innerHTML = '<div id="live-card-slot"></div>';
       cardSlot = stageHost.querySelector('#live-card-slot');

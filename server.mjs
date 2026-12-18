@@ -80,15 +80,6 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(HARNESSES.map(asyn
   return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
-const weatherCache = cached(20 * 60_000, 120_000, async () => {
-  try {
-    const r = await fetch('https://wttr.in/?format=%t|%C|%l', { signal: AbortSignal.timeout(4000), headers: { 'user-agent': 'blank/2' } });
-    if (!r.ok) return null;
-    const [temp = '', cond = '', place = ''] = (await r.text()).trim().split('|').map(s => s.trim());
-    if (!temp || /unknown|sorry/i.test(temp + cond)) return null;
-    return { temp: temp.replace(/^\+/, ''), cond, place: place.split(',')[0].trim() };
-  } catch { return null; }
-});
 const harnessUsageCache = new Map();
 const usageFor = h => {
   if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
@@ -836,7 +827,6 @@ const http = createServer(async (req, res) => {
       return json(res, 200, markOnboarded(root, { skipped: true }));
     }
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
-    if (path === '/weather' && req.method === 'GET') return json(res, 200, (await weatherCache.get()) ?? { temp: null });
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
     if (path === '/limits' && req.method === 'GET') {
       const one = url.searchParams.get('harness');

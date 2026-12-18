@@ -1,14 +1,16 @@
 // Core real-time speech-to-speech front door ("Live") over WebRTC.
-// Lives directly in the dashboard's open center stage: breathes as a calm audio-reactive orb,
-// pulls thread artifacts, animations, questions, and browser views into the center space on demand,
-// relays prompts to threads, and logs verbatim spoken turns into ~/.blank/record/.
+// Its orb is the dashboard dock's centre (orb.js, Kinso's molten orb in the cobalt): it breathes there at rest and
+// moves with the voices while Live is on, a slim bar of controls floating just over the dock. There is no second orb:
+// the dashboard's open centre stays calm and empty unless Live pulls thread artifacts, animations, questions, the
+// browser or its words into view. It relays prompts to threads, and logs verbatim spoken turns into ~/.blank/record/.
+import { createOrb } from './orb.js';
 
 const RTC_URL = 'https://api.openai.com/v1/realtime/calls';
 const VOICES = ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'];
 
-export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenBrowser, onAnswerQuestion, renderQuestionCard, flash }) {
+export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenBrowser, onAnswerQuestion, renderQuestionCard, onStage, flash }) {
   let pc = null, dc = null, micStream = null, audioEl = null, ac = null;
-  let localAnalyser = null, remoteAnalyser = null, raf = 0;
+  let localAnalyser = null, remoteAnalyser = null;
   let active = false, connecting = false, muted = false, speaking = false;
   let transcriptOpen = false, setupOpen = false;
   let stageItem = null; // { kind: 'media'|'question', ... }
@@ -17,26 +19,55 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
   let pendingCallBuffers = new Map();
   let lastNotified = new Map();
 
-  let stageHost = null, pill = null, canvas = null, statusEl = null, chipsEl = null, wordsEl = null, muteBtn = null, wordsBtn = null, cardSlot = null;
+  let stageHost = null, pill = null, bar = null, orb = null, statusEl = null, chipsEl = null, wordsEl = null, muteBtn = null, wordsBtn = null, cardSlot = null;
   let currentStatus = 'Listening';
 
   const auth = () => ({ ...headers(), 'content-type': 'application/json' });
 
   function syncButtons() {
+    ensureChrome();
+    const on = active || connecting;
     for (const id of ['home-live', 'live-btn']) {
       const el = document.getElementById(id);
       if (!el) continue;
-      el.classList.toggle('live-on', active || connecting);
-      el.setAttribute('aria-pressed', String(active || connecting));
-      el.setAttribute('aria-label', active || connecting ? 'End Live voice' : 'Talk to Live');
+      el.classList.toggle('live-on', on);
+      el.setAttribute('aria-pressed', String(on));
+      el.setAttribute('aria-label', on ? 'End Live voice' : 'Talk to Live');
     }
-    const app = document.getElementById('app');
-    const onHome = app?.classList.contains('home');
-    if (pill) pill.hidden = !(active || connecting) || onHome;
+    const onHome = document.getElementById('app')?.classList.contains('home');
+    const dash = document.getElementById('dash');
+    // live-on: its bar is over the dock (the dashboard keeps room for it); live-active: the centre is Live's.
+    dash?.classList.toggle('live-on', on);
+    dash?.classList.toggle('live-active', on || setupOpen);
+    document.getElementById('app')?.classList.toggle('live-on', on);
+    if (bar) bar.hidden = !on;
+    if (pill) pill.hidden = !on || onHome;
+    orb?.mode(active ? 'live' : connecting ? 'connecting' : 'idle');
   }
 
   function ensureChrome() {
-    stageHost = document.getElementById('home-stage');
+    stageHost ||= document.getElementById('home-stage');
+    const hero = document.getElementById('home-live');
+    if (!orb && hero) orb = createOrb(hero);
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'live-bar';
+      bar.hidden = true;
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', 'Live voice');
+      bar.innerHTML = '<span class="live-state"><span class="live-dot"></span><span class="live-status" aria-live="polite"></span></span>'
+        + '<button type="button" class="live-act" id="live-mute" aria-pressed="false">Mute</button>'
+        + '<button type="button" class="live-act" id="live-words-btn" aria-pressed="false">Words</button>'
+        + '<button type="button" class="live-act end" id="live-end">End</button>';
+      statusEl = bar.querySelector('.live-status');
+      statusEl.textContent = currentStatus;
+      muteBtn = bar.querySelector('#live-mute');
+      wordsBtn = bar.querySelector('#live-words-btn');
+      muteBtn.onclick = () => setMuted(!muted);
+      wordsBtn.onclick = () => showWords(!transcriptOpen);
+      bar.querySelector('#live-end').onclick = () => stop();
+      (document.getElementById('main') ?? document.body).append(bar);
+    }
     if (!pill) {
       pill = document.createElement('button');
       pill.id = 'live-pill';
@@ -56,6 +87,26 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     if (statusEl) statusEl.textContent = text;
     const ps = pill?.querySelector('.live-pill-status');
     if (ps) ps.textContent = text;
+  }
+
+  function setMuted(next) {
+    muted = Boolean(next);
+    micStream?.getAudioTracks().forEach(t => { t.enabled = !muted; });
+    orb?.mute(muted);
+    if (muteBtn) {
+      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+      muteBtn.setAttribute('aria-pressed', String(muted));
+    }
+    if (active) setStatusText(muted ? 'Muted' : speaking ? 'Speaking' : 'Listening');
+  }
+
+  function showWords(open) {
+    transcriptOpen = Boolean(open);
+    wordsBtn?.setAttribute('aria-pressed', String(transcriptOpen));
+    if (wordsEl) {
+      wordsEl.hidden = !transcriptOpen;
+      wordsEl.scrollTop = wordsEl.scrollHeight;
+    }
   }
 
   function addWord(role, text) {
@@ -170,6 +221,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     ensureChrome();
     if (!stageHost) return;
     setupOpen = true;
+    syncButtons();
     stageHost.classList.add('live-mode');
     stageHost.innerHTML = `
       <div class="live-setup-card">
@@ -190,10 +242,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
         </form>
         <p class="live-note">Stored locally in ~/.blank/live.json (0600). Only short-lived tokens reach the browser.</p>
       </div>`;
-    stageHost.querySelector('#live-setup-close').onclick = () => {
-      setupOpen = false;
-      renderIdle();
-    };
+    stageHost.querySelector('#live-setup-close').onclick = closeSetup;
     stageHost.querySelector('#live-setup-form').onsubmit = async e => {
       e.preventDefault();
       const key = stageHost.querySelector('#live-key-in').value.trim();
@@ -213,6 +262,12 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     };
   }
 
+  function closeSetup() {
+    setupOpen = false;
+    renderIdle();
+    syncButtons();
+  }
+
   function renderIdle() {
     ensureChrome();
     if (!stageHost) return;
@@ -225,9 +280,11 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       stageHost.replaceChildren();
       cardSlot = null;
     }
-    canvas = statusEl = chipsEl = wordsEl = muteBtn = wordsBtn = null;
+    chipsEl = wordsEl = null;
   }
 
+  // The centre while Live is on: whatever it pulls into view, its words if asked for, and what it has just done; no orb
+  // (the dock's is Live) and no controls (they are in the bar over the dock).
   function renderSession() {
     ensureChrome();
     if (!stageHost) return;
@@ -235,111 +292,22 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     stageHost.classList.add('live-mode');
     stageHost.innerHTML = `
       <div class="live-surface">
-        <div class="live-orb-wrap">
-          <canvas id="live-orb" width="220" height="220"></canvas>
-          <p class="live-status" id="live-status">${currentStatus}</p>
-          <div class="live-controls">
-            <button type="button" class="ghost${muted ? ' active' : ''}" id="live-mute">${muted ? 'Unmute' : 'Mute'}</button>
-            <button type="button" class="ghost${transcriptOpen ? ' active' : ''}" id="live-words-btn">${transcriptOpen ? 'Hide words' : 'Words'}</button>
-            <button type="button" class="ghost danger" id="live-end">End</button>
-          </div>
-        </div>
         <div id="live-card-slot" hidden></div>
-        <div class="live-chips" id="live-chips"></div>
         <div class="live-words" id="live-words"${transcriptOpen ? '' : ' hidden'}></div>
+        <div class="live-chips" id="live-chips"></div>
       </div>`;
-    canvas = stageHost.querySelector('#live-orb');
-    statusEl = stageHost.querySelector('#live-status');
     cardSlot = stageHost.querySelector('#live-card-slot');
     chipsEl = stageHost.querySelector('#live-chips');
     wordsEl = stageHost.querySelector('#live-words');
-    muteBtn = stageHost.querySelector('#live-mute');
-    wordsBtn = stageHost.querySelector('#live-words-btn');
-
     for (const w of words) {
       const p = document.createElement('p');
       p.className = w.role === 'user' ? 'live-w mine' : 'live-w agent';
       p.textContent = w.text;
       wordsEl.append(p);
     }
+    showWords(transcriptOpen);
     renderChips();
     renderStageCard();
-
-    stageHost.querySelector('#live-end').onclick = () => stop();
-    muteBtn.onclick = () => {
-      muted = !muted;
-      micStream?.getAudioTracks().forEach(t => { t.enabled = !muted; });
-      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
-      muteBtn.classList.toggle('active', muted);
-      if (active) setStatusText(muted ? 'Muted' : speaking ? 'Speaking' : 'Listening');
-    };
-    wordsBtn.onclick = () => {
-      transcriptOpen = !transcriptOpen;
-      wordsEl.hidden = !transcriptOpen;
-      wordsBtn.textContent = transcriptOpen ? 'Hide words' : 'Words';
-      wordsBtn.classList.toggle('active', transcriptOpen);
-    };
-    startVisualizer();
-  }
-
-  function levelOf(analyser) {
-    if (!analyser) return 0;
-    const arr = new Uint8Array(analyser.frequencyBinCount);
-    analyser.getByteTimeDomainData(arr);
-    let sum = 0;
-    for (let i = 0; i < arr.length; i++) { const v = (arr[i] - 128) / 128; sum += v * v; }
-    return Math.min(1, Math.sqrt(sum / arr.length) * 4.2);
-  }
-
-  function startVisualizer() {
-    cancelAnimationFrame(raf);
-    let smooth = 0;
-    const draw = now => {
-      if (!canvas || (!active && !connecting)) return;
-      const ctx = canvas.getContext('2d');
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      const compact = Boolean(stageItem);
-      const size = compact ? 92 : 172;
-      if (canvas.width !== size * dpr) { canvas.width = size * dpr; canvas.height = size * dpr; canvas.style.width = `${size}px`; canvas.style.height = `${size}px`; }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size, size);
-      const t = now / 1000;
-      const inLvl = muted ? 0 : levelOf(localAnalyser);
-      const outLvl = levelOf(remoteAnalyser);
-      const energy = Math.max(inLvl, outLvl * 1.15);
-      smooth += (energy - smooth) * 0.18;
-      const cx = size / 2, cy = size / 2;
-      const baseR = (compact ? 24 : 44) + Math.sin(t * 2.1) * (compact ? 1.5 : 2.5) + smooth * (compact ? 9 : 18);
-      const isSquare = document.documentElement.dataset.corners === 'square';
-      const drawShape = (r, rad) => {
-        ctx.beginPath();
-        if (isSquare) ctx.rect(cx - r, cy - r, r * 2, r * 2);
-        else ctx.roundRect(cx - r, cy - r, r * 2, r * 2, rad ?? r);
-      };
-      for (let i = 2; i >= 1; i--) {
-        const rr = baseR + i * ((compact ? 6 : 11) + smooth * (compact ? 7 : 13));
-        drawShape(rr, rr);
-        ctx.strokeStyle = `rgba(100, 128, 250, ${(0.26 / i) + smooth * 0.24})`;
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
-      }
-      const grad = ctx.createRadialGradient(cx - baseR * 0.3, cy - baseR * 0.35, 4, cx, cy, baseR * 1.15);
-      if (outLvl > inLvl + 0.03 || speaking) {
-        grad.addColorStop(0, 'rgba(138, 160, 255, 0.96)');
-        grad.addColorStop(1, 'rgba(74, 102, 236, 0.9)');
-      } else {
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-        grad.addColorStop(1, 'rgba(100, 128, 250, 0.72)');
-      }
-      drawShape(baseR, baseR);
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
   }
 
   async function runTool(callId, name, rawArgs) {
@@ -381,6 +349,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
           onOpenBrowser?.(res.stage.url);
         } else if (res.stage.kind === 'media' || res.stage.kind === 'question') {
           stageItem = res.stage;
+          onStage?.();
           renderStageCard();
         }
       }
@@ -442,13 +411,20 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     }
   }
 
+  // What the orb hears through (it sets the analyser as it reads it).
+  function analyser(source) {
+    const a = ac.createAnalyser();
+    source.connect(a);
+    return a;
+  }
+
   async function start() {
     if (active || connecting) return;
     const st = getStatus?.();
     if (!st?.configured) return renderSetup();
     connecting = true;
-    muted = false;
-    currentStatus = 'Connecting…';
+    setMuted(false);
+    setStatusText('Connecting…');
     pendingCallBuffers.clear();
     renderSession();
     syncButtons();
@@ -467,19 +443,16 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       audioEl.playsInline = true;
 
       ac = new (window.AudioContext || window.webkitAudioContext)();
-      const localSrc = ac.createMediaStreamSource(micStream);
-      localAnalyser = ac.createAnalyser();
-      localAnalyser.fftSize = 256;
-      localSrc.connect(localAnalyser);
+      ac.resume?.().catch(() => {});
+      localAnalyser = analyser(ac.createMediaStreamSource(micStream));
+      orb?.listen({ mic: localAnalyser, voice: null, muted });
 
       pc.ontrack = e => {
         const stream = e.streams[0];
         audioEl.srcObject = stream;
         try {
-          const remoteSrc = ac.createMediaStreamSource(stream);
-          remoteAnalyser = ac.createAnalyser();
-          remoteAnalyser.fftSize = 256;
-          remoteSrc.connect(remoteAnalyser);
+          remoteAnalyser = analyser(ac.createMediaStreamSource(stream));
+          orb?.listen({ mic: localAnalyser, voice: remoteAnalyser, muted });
         } catch {}
       };
       micStream.getTracks().forEach(t => pc.addTrack(t, micStream));
@@ -487,7 +460,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       dc = pc.createDataChannel('oai-events');
       dc.onopen = () => {
         connecting = false; active = true;
-        setStatusText('Listening');
+        setStatusText(muted ? 'Muted' : speaking ? 'Speaking' : 'Listening');
         syncButtons();
       };
       dc.onmessage = e => { try { handleEvent(JSON.parse(e.data)); } catch {} };
@@ -507,7 +480,7 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
       }
       await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
       connecting = false; active = true;
-      setStatusText('Listening');
+      setStatusText(muted ? 'Muted' : speaking ? 'Speaking' : 'Listening');
       syncButtons();
     } catch (e) {
       const msg = e?.name === 'NotAllowedError' ? 'Microphone access was blocked.' : (e?.message || 'Could not connect Live.');
@@ -518,13 +491,13 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
 
   function stop() {
     connecting = false; active = false; speaking = false;
-    cancelAnimationFrame(raf);
     try { dc?.close(); } catch {}
     try { pc?.close(); } catch {}
     try { micStream?.getTracks().forEach(t => t.stop()); } catch {}
     try { if (audioEl) { audioEl.srcObject = null; audioEl.remove(); } } catch {}
     try { ac?.close(); } catch {}
     dc = pc = micStream = audioEl = ac = localAnalyser = remoteAnalyser = null;
+    orb?.listen(null);
     renderIdle();
     syncButtons();
   }
@@ -544,13 +517,17 @@ export function createLive({ headers, getStatus, onStatus, onOpenThread, onOpenB
     if (!speaking) dc.send(JSON.stringify({ type: 'response.create' }));
   }
 
+  // The orb comes in with the dashboard, breathing, before Live is ever started.
+  syncButtons();
+
   return {
-    toggle: () => (active || connecting ? stop() : setupOpen ? (setupOpen = false, renderIdle()) : start()),
+    toggle: () => (active || connecting ? stop() : setupOpen ? closeSetup() : start()),
     start,
     openSetup: () => renderSetup(),
     stop,
     syncView: () => syncButtons(),
     isActive: () => active || connecting,
     notifyThreadEvent,
+    orb: () => orb?.state() ?? null,
   };
 }

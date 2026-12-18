@@ -471,14 +471,15 @@ $('new').onclick = () => {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
   const last = store.get('harness', 'claude'), list = [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last));
   if (list.length === 1) return openFresh(list[0]);
-  $('menu').replaceChildren(...list.map(id => { const b = h('button'); b.append(mark(id), h('span', null, harnessName(id))); b.onclick = () => { closeMenu(); openFresh(id); }; return b; }));
-  const at = $('new').getBoundingClientRect(), box = $('menu').offsetParent?.getBoundingClientRect() ?? { top: 0, left: 0 };
-  $('menu').className = '';
-  $('menu').hidden = false;
-  const mh = $('menu').offsetHeight || 140;
-  $('menu').style.top = `${Math.max(12, at.top - box.top - mh - 10)}px`;
-  $('menu').style.left = `${Math.max(12, Math.min(box.width - ($('menu').offsetWidth || 180) - 12, at.left - box.left))}px`;
-  $('menu').style.right = 'auto';
+  const menu = $('menu');
+  menu.replaceChildren(...list.map(id => { const b = h('button'); b.append(mark(id), h('span', null, harnessName(id))); b.onclick = () => { closeMenu(); openFresh(id); }; return b; }));
+  // Over the dock, rising from the plus (his Pixel, 18 Dec: it fell over the dock and lost a harness off the foot): its
+  // foot just above the plus, its marks over the plus's, inside the panel; taller than the room above, it scrolls.
+  const at = $('new').getBoundingClientRect(), box = $('main').getBoundingClientRect(), bottom = Math.round(box.bottom - at.top + 10);
+  menu.className = '';
+  Object.assign(menu.style, { top: 'auto', right: 'auto', bottom: `${bottom}px`, maxHeight: `${Math.max(120, Math.round(box.height - bottom - 12))}px` });
+  menu.hidden = false;
+  menu.style.left = `${Math.round(Math.max(12, Math.min(box.width - menu.offsetWidth - 12, at.left - box.left - 11)))}px`;
   scrim();
 };
 const closeMenu = () => { $('menu').hidden = true; scrim(); };
@@ -1836,12 +1837,13 @@ globalThis.blankOpen = id => {
 };
 const setDrawer = open => {
   state.drawerOpen = Boolean(open);
-  const d = $('threads-drawer'), p = $('threads-pill');
+  const d = $('threads-drawer'), p = $('threads-pill'), dash = $('dash');
   if (d) d.hidden = !state.drawerOpen;
   if (p) p.setAttribute('aria-expanded', String(state.drawerOpen));
+  if (dash) dash.classList.toggle('drawer-open', state.drawerOpen);
 };
 $('threads-pill')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
-$('home-stage')?.addEventListener('click', e => { if (e.target === $('home-stage') && state.drawerOpen) setDrawer(false); });
+$('dash')?.addEventListener('click', e => { if ((e.target === $('dash') || e.target === $('home-stage')) && state.drawerOpen) setDrawer(false); });
 
 const live = createLive({
   headers: () => auth,
@@ -1854,8 +1856,10 @@ const live = createLive({
     const q = { ...item.question, thread: item.threadId, title: item.threadTitle, harness: item.harness };
     return askCard(q, (tid, id, ans) => { onPick(tid, id, ans); });
   },
+  onStage: () => setDrawer(false), // what it pulls into view is seen, not left under the open Threads card
   flash,
 });
+globalThis.blank.orb = () => live.orb(); // for the proofs: how the dock's orb is drawn and what it hears
 $('home-live')?.addEventListener('click', () => {
   if (state.drawerOpen) setDrawer(false);
   live.toggle();

@@ -2306,6 +2306,48 @@ function appCardPanel(app) {
       }
       nodes.push(strip);
     }
+    if (data.body) {
+      const box = h('div', 'app-body');
+      const parts = String(data.body).split(/(https?:\/\/[^\s<>()]+[^\s<>().,;:!?"'\])}])/g);
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 2 === 1) {
+          const a = Object.assign(h('a', 'app-link', parts[i]), { href: parts[i], target: '_blank', rel: 'noopener' });
+          box.append(a);
+        } else if (parts[i]) {
+          box.append(document.createTextNode(parts[i]));
+        }
+      }
+      nodes.push(box);
+    }
+    if (data.form) {
+      const f = h('form', 'app-form');
+      const inputs = {};
+      for (const fld of data.form.fields || []) {
+        const ctrl = fld.type === 'textarea'
+          ? Object.assign(h('textarea', 'app-input'), { name: fld.name, placeholder: fld.placeholder || '', rows: fld.rows || 4, value: fld.value || '' })
+          : Object.assign(h('input', 'app-input'), { type: fld.type || 'text', name: fld.name, placeholder: fld.placeholder || '', value: fld.value || '' });
+        if (fld.required) ctrl.required = true;
+        inputs[fld.name] = ctrl;
+        if (fld.label) {
+          const wrap = h('label', 'app-field');
+          wrap.append(h('span', null, fld.label), ctrl);
+          f.append(wrap);
+        } else f.append(ctrl);
+      }
+      const bar = h('div', 'app-actions');
+      const submit = h('button', 'app-btn primary', data.form.submit || 'Send');
+      submit.type = 'submit';
+      bar.append(submit);
+      if (data.form.cancel) bar.append(makeBtn({ label: 'Cancel', get: data.form.cancel }));
+      f.append(bar);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const body = { ...(data.form.hidden || {}) };
+        for (const [k, c] of Object.entries(inputs)) body[k] = c.value;
+        await runAction({ post: data.form.post, body, busy: data.form.busy || 'Sending…', done: data.form.done || 'Sent.', label: data.form.submit || 'Send' }, submit);
+      };
+      nodes.push(f);
+    }
     if (data.bars?.rows?.length) {
       const sec = h('section', 'app-sec');
       if (data.bars.title) sec.append(h('h3', 'app-sec-head', data.bars.title));
@@ -2328,7 +2370,12 @@ function appCardPanel(app) {
       } else {
         const list = h('div', 'app-list');
         for (const it of items) {
-          const row = h('article', 'app-row');
+          const row = h('article', `app-row${it.get ? ' tap' : ''}`);
+          if (it.get) {
+            row.tabIndex = 0;
+            row.onclick = e => { if (!e.target.closest('a,button,audio,input,textarea')) runAction({ get: it.get }, row); };
+            row.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); runAction({ get: it.get }, row); } };
+          }
           const top = h('div', 'app-row-top');
           const titleEl = it.href ? Object.assign(h('a', 'app-row-title', it.title || ''), { href: it.href }) : h('span', 'app-row-title', it.title || '');
           top.append(titleEl);

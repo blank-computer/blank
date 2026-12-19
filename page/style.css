@@ -803,7 +803,7 @@ button.rowi:active { background: var(--fill); }
 .rg .tone-accent { stroke: var(--accent); }
 .rg .tone-deep { stroke: var(--accent-deep); }
 .rg .tone-muted { stroke: var(--muted); }
-.app-note { margin: 0; padding: 11px 13px; border-radius: var(--c-m); background: var(--fill); font: 400 13.5px/1.45 var(--ui); color: var(--ink); }
+.app-note { margin: 0; padding: 11px 13px; border-radius: var(--c-m); background: var(--fill); font: 400 13.5px/1.45 var(--ui); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-note.warn { background: color-mix(in srgb, #C27A1A 12%, transparent); color: #7C4B0A; }
 .app-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; box-shadow: inset 0 1px var(--sep); }
 .app-stats.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -837,7 +837,15 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .app-callout { padding: 9px 11px; border-radius: var(--c-s); background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep); display: flex; flex-direction: column; gap: 7px; }
 .app-callout.soon { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .app-callout-title { font: 500 13px/1.3 var(--ui); color: var(--ink); }
-.app-callout-sub { font: 400 12px/1.3 var(--ui); color: var(--muted); }
+.app-callout-sub { font: 400 12px/1.45 var(--ui); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-row.tap { cursor: pointer; }
+.app-row.tap:active { background: var(--fill); }
+.app-body { padding: 14px; border-radius: var(--c); background: rgb(255 255 255 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.85); font: 400 14.5px/1.55 var(--ui); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.app-link { color: var(--accent-mark); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.app-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--c); background: rgb(255 255 255 / 0.64); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.8); }
+.app-field { display: flex; flex-direction: column; gap: 4px; font: 500 12px/1.2 var(--ui); color: var(--muted); }
+.app-input { width: 100%; padding: 9px 11px; border: 1px solid var(--sep-strong); border-radius: var(--c-s); background: rgb(255 255 255 / 0.88); font: 400 14.5px/1.4 var(--ui); color: var(--ink); resize: vertical; outline: none; }
+.app-input:focus { border-color: var(--accent); }
 .app-audio { display: flex; flex-direction: column; gap: 3px; }
 .app-audio audio { width: 100%; height: 34px; }
 .app-audio span { font: 400 11.5px var(--ui); color: var(--muted); }

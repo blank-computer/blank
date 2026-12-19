@@ -33,22 +33,31 @@ import java.io.ByteArrayOutputStream
  * profile where the WebView has profiles, kept on disk.
  */
 class Panel(private val activity: MainActivity, private val root: FrameLayout, private val page: () -> WebView?) {
-  private var view: WebView? = null
+  private val views = LinkedHashMap<String, WebView>()
+  private var activeTab = "default"
+  private val view: WebView? get() = views[activeTab]
   private var radiusPx = 0f
   @Volatile private var currentUrl: String? = null
 
   /**
-   * `{url?, rect: {x, y, w, h} | null, radius, mini, full?: {w, h}}` in CSS pixels. Minimized, the view keeps its full
+   * `{tab?, url?, rect: {x, y, w, h} | null, radius, mini, full?: {w, h}}` in CSS pixels. Minimized, the view keeps its full
    * size and is drawn scaled into the small rectangle: laid out small, a shop asked to rotate the phone (9 Dec).
    */
   fun place(json: String) {
     val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+    val tab = o.optString("tab", "").ifEmpty { "default" }
     val rect = o.optJSONObject("rect")
     val wasMini = mini
     mini = o.optBoolean("mini")
     val url = o.optString("url", "").takeIf { it.isNotEmpty() && !o.isNull("url") }
-    if (rect == null) { view?.animate()?.cancel(); view?.visibility = View.GONE; return }
-    val v = view ?: make().also { view = it }
+    if (rect == null) {
+      views.values.forEach { it.animate().cancel(); it.visibility = View.GONE }
+      return
+    }
+    activeTab = tab
+    val v = views.getOrPut(tab) { make(tab) }
+    views.forEach { (k, other) -> if (k != tab) { other.animate().cancel(); other.visibility = View.GONE } }
+    currentUrl = v.url
     val d = activity.resources.displayMetrics.density
     val full = o.optJSONObject("full")
     val size = full ?: rect
@@ -162,9 +171,8 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
         dragging = false
         v.elevation = 16f * d
-        val vx: Float; val vy: Float
+        var vx = 0f; var vy = 0f
         tracker?.let { it.addMovement(e); it.computeCurrentVelocity(1000); vx = it.xVelocity; vy = it.yVelocity; it.recycle() }
-          ?: run { vx = 0f; vy = 0f }
         tracker = null
         if (!moved) {
           p.evaluateJavascript("window.blankViewMini && blankViewMini()", null)
@@ -204,12 +212,21 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
   }
 
   fun act(what: String) {
+    if (what.startsWith("closeTab:")) {
+      val id = what.removePrefix("closeTab:")
+      loadings.remove(id)
+      views.remove(id)?.let { root.removeView(it); it.destroy() }
+      return
+    }
+    if (what == "close") {
+      views.values.forEach { it.animate().cancel(); it.visibility = View.GONE }
+      return
+    }
     val v = view ?: return
     when (what) {
       "back" -> if (v.canGoBack()) v.goBack()
       "forward" -> if (v.canGoForward()) v.goForward()
       "reload" -> v.reload()
-      "close" -> { v.visibility = View.GONE; v.loadUrl("about:blank"); v.clearHistory() }
     }
     tell(v)
   }
@@ -283,19 +300,20 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
 
   fun pause() { CookieManager.getInstance().flush() }
 
-  fun destroy() { view?.let { root.removeView(it); it.destroy() }; view = null }
+  fun destroy() { views.values.forEach { root.removeView(it); it.destroy() }; views.clear() }
 
-  private var loading = false
-  private fun tell(v: WebView) {
+  private val loadings = HashMap<String, Boolean>()
+  private fun tell(v: WebView, tab: String = activeTab) {
+    if (tab != activeTab) return
     val p = page() ?: return
     val state = JSONObject()
       .put("url", v.url ?: "").put("title", v.title ?: "")
-      .put("canBack", v.canGoBack()).put("canForward", v.canGoForward()).put("loading", loading)
+      .put("canBack", v.canGoBack()).put("canForward", v.canGoForward()).put("loading", loadings[tab] == true)
     p.evaluateJavascript("window.blankView && window.blankView($state)", null)
   }
 
   @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-  private fun make(): WebView {
+  private fun make(tab: String): WebView {
     val v = WebView(activity)
     // Its own cookies, apart from the page's, where this WebView can (version 121 and later).
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) runCatching { WebViewCompat.setProfile(v, "panel") }
@@ -317,9 +335,9 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     v.clipToOutline = true
     v.setOnTouchListener { view, e -> drag(view, e) }
     v.webViewClient = object : WebViewClient() {
-      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { currentUrl = url; loading = true; tell(view) }
-      override fun onPageFinished(view: WebView, url: String) { currentUrl = url; loading = false; tell(view) }
-      override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = tell(view)
+      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (tab == activeTab) currentUrl = url; loadings[tab] = true; tell(view, tab) }
+      override fun onPageFinished(view: WebView, url: String) { if (tab == activeTab) currentUrl = url; loadings[tab] = false; tell(view, tab) }
+      override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = tell(view, tab)
       // Links the web can't open (blank://pair, intent:, mailto:, an app's own link) go to the phone, as in a browser.
       override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
         if (request.url.scheme in setOf("http", "https", "about", "data", "blob", "javascript")) return false
@@ -328,13 +346,13 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
       }
       override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
         val was = view.url
-        destroy()
-        page()?.evaluateJavascript("window.blankView && window.blankView({url:${JSONObject.quote(was ?: "")},title:'',canBack:false,canForward:false,loading:false,gone:true})", null)
+        views.remove(tab)?.let { root.removeView(it); it.destroy() }
+        if (tab == activeTab) page()?.evaluateJavascript("window.blankView && window.blankView({url:${JSONObject.quote(was ?: "")},title:'',canBack:false,canForward:false,loading:false,gone:true})", null)
         return true
       }
     }
     v.webChromeClient = object : WebChromeClient() {
-      override fun onReceivedTitle(view: WebView, title: String?) = tell(view)
+      override fun onReceivedTitle(view: WebView, title: String?) = tell(view, tab)
       override fun onPermissionRequest(request: android.webkit.PermissionRequest) =
         activity.runOnUiThread { activity.mediaAsked(request) }
       override fun onShowFileChooser(w: WebView, cb: android.webkit.ValueCallback<Array<android.net.Uri>>, p: FileChooserParams) =

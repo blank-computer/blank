@@ -133,6 +133,7 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
   <section id="panel" hidden>
     <header><span id="panel-nav" hidden><button class="icon back" id="web-back" aria-label="Back"></button><button class="icon forward" id="web-fwd" aria-label="Forward"></button><button class="icon reload" id="web-reload" aria-label="Reload"></button></span>
       <form id="web-go" hidden><input id="web-url" placeholder="Address or words" enterkeyhint="go" spellcheck="false" autocapitalize="off"></form><span class="name" id="panel-name"></span><span id="panel-agent" hidden>an agent is using this</span><a class="link" id="panel-tab" target="_blank" rel="noopener">New tab</a><a class="icon download" id="panel-down" aria-label="Download"></a><button class="icon minimize" id="panel-mini" aria-label="Minimize" hidden></button><button class="icon expand" id="panel-full" aria-label="Full screen" hidden></button><button class="icon close" id="panel-close" aria-label="Close"></button></header>
+    <div id="web-tabs" hidden><div id="web-tabs-list" role="tablist" aria-label="Browser tabs"></div><button type="button" class="icon plus" id="web-new-tab" aria-label="New tab"></button></div>
     <div id="panel-body"></div>
     <div id="panel-grip" hidden></div>
   </section>

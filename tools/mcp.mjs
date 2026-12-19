@@ -20,16 +20,19 @@ const TOOLS = [
   { name: 'notify', description: 'Reach the person\'s phone with a short notification. Rarely: only what they asked to hear about, or what needs them soon.',
     inputSchema: { type: 'object', required: ['title', 'body'], properties: { title: { type: 'string' }, body: { type: 'string' } } } },
   { name: 'browser', description: 'Work the browser in the person\'s own blank window, signed in where they are. '
-      + 'Runs quietly in the background when the browser panel is closed; pass `show: true` (or use `action: "show"`) ONLY when the person needs to see or act on the page (such as signing in, a security check, or something they asked to watch). '
+      + 'Runs quietly in the background when the browser panel is closed; pass `show: true` (or use `action: "show"`) ONLY when the person needs to see or act on the page (such as signing in, a security check, or reviewing filled-out tabs). '
       + '`open` an address (or plain words, for a Google search) and get what `look` gives: the page\'s address, title and text, with a numbered ref on everything that can be pressed or typed into. '
+      + 'Pass `newTab: true` on `open` to spawn a new tab while keeping existing tabs live; use `tabs` to list open tabs, `tab` (id) on any action to target a specific tab, and `close` to close a tab. '
       + '`see` gives a picture of what the browser shows (its pictures, a preview, the layout), or of one element with `ref`. '
       + 'Refs hold only for that page: look again after it changes. `type` replaces what is in the field (`submit` presses Enter after). '
       + '`upload` puts files from this computer (`path`, or `paths` for several) into the page\'s file field, no picker: `ref` is the field or the button that would open the picker. '
       + 'If the person named a browser (desk/PC, laptop, or phone), pass it as `window`; otherwise leave it out (always prefers the local PC desk when open, then laptop, then phone). '
       + 'Ask the person before sending, buying, posting or deleting anything. If no blank window is open it says so: tell them.',
     inputSchema: { type: 'object', required: ['action'], properties: {
-      action: { type: 'string', enum: ['open', 'look', 'see', 'click', 'type', 'key', 'scroll', 'back', 'forward', 'upload', 'show'] },
-      show: { type: 'boolean', description: 'bring the browser into view in front of the person (only when they need to see or act on it, e.g. sign-in); leave out to work quietly in the background' },
+      action: { type: 'string', enum: ['open', 'look', 'see', 'click', 'type', 'key', 'scroll', 'back', 'forward', 'upload', 'show', 'tabs', 'close'] },
+      show: { type: 'boolean', description: 'bring the browser into view in front of the person (only when they need to see or act on it, e.g. sign-in or reviewing tabs); leave out to work quietly in the background' },
+      newTab: { type: 'boolean', description: 'open: open the URL in a new tab instead of replacing the current tab' },
+      tab: { type: 'number', description: 'tab id (from tabs or open) to switch to and target' },
       window: { type: 'string', enum: ['desk', 'laptop', 'phone'], description: 'only when the person named which browser (desk=PC, laptop=remote desk, phone)' },
       url: { type: 'string', description: 'open: an address, or words to search for' }, ref: { type: 'number', description: 'click, type, upload, see: the number look gave it' },
       path: { type: 'string', description: 'upload: a file' }, paths: { type: 'array', items: { type: 'string' }, description: 'upload: several files' },

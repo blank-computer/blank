@@ -983,10 +983,12 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
     : null;
   if (home()) closeDock(true);
   web.bg = false; syncBg();
+  const mainEl = Array.isArray(body) ? web.el : body;
   $('panel').classList.toggle('chromeless', app);
   $('panel').classList.toggle('is-browser', browser);
-  $('settings').classList.toggle('on', body?.classList.contains('settings') ?? false);
+  $('settings').classList.toggle('on', mainEl?.classList?.contains('settings') ?? false);
   $('panel-nav').hidden = $('web-go').hidden = !browser;
+  $('web-tabs').hidden = !browser;
   $('panel-name').hidden = browser;
   $('panel-name').textContent = name;
   $('panel-tab').hidden = !tab;
@@ -995,12 +997,15 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   $('panel-down').href = down ?? '';
   $('panel-down').download = name;
   $('browser').classList.toggle('in', browser);
-  $('panel-body').replaceChildren(...(body ? [body] : []));
+  if (!browser) for (const t of web.tabs) if (t.el && !t.el.isConnected) t.el = null;
+  if (!browser && shell?.kind !== 'android') for (const t of web.tabs) if (t.el?.parentElement === $('panel-body')) { t.el._ro?.disconnect(); t.el = null; }
+  const nodes = Array.isArray(body) ? body : body ? [body] : [];
+  $('panel-body').replaceChildren(...nodes);
   // On the phone it covers the dashboard or thread: back closes it.
   if (wasHidden && !wide()) history.pushState({ ...history.state, panel: true }, '');
   $('panel').hidden = false;
   $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
-  $('panel-mini').hidden = !(shell && body?.matches('webview, .native'));
+  $('panel-mini').hidden = !(shell && mainEl?.matches?.('webview, .native'));
   unmini();
   setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
@@ -1039,14 +1044,16 @@ function closePanel(popped) {
   web.fromShown = false;
   web.bg = false; syncBg();
   unmini();
-  // Keep a live browser view alive across quick toggles on desktop/web so reopening does not reload the page.
-  if (shell?.kind !== 'android' && $('browser').classList.contains('in') && web.el && !web.el.key) web.saved = web.el;
-  web.el?._ro?.disconnect();
+  const closingBrowser = $('browser').classList.contains('in') && !web.el?.key;
+  if (!closingBrowser) {
+    web.el?._ro?.disconnect();
+    $('panel-body').replaceChildren();
+  }
   $('panel').hidden = true;
   $('panel').classList.remove('is-browser');
+  $('web-tabs').hidden = true;
   $('settings').classList.remove('on');
   setPanelFull(false);
-  $('panel-body').replaceChildren();
   $('browser').classList.remove('in');
   $('app').classList.remove('with-panel');
   place();
@@ -1147,9 +1154,9 @@ $('panel-grip').onpointerdown = e => {
 // The phone: its shell drags its own view with native spring + momentum and reports the resting corner, or tap to restore.
 globalThis.blankViewMini = at => at ? moveMini(at.x, at.y, false) : restore();
 
-// The browser: an address line, back, forward, reload. Its page comes from webView() alone: a frame here,
-// Electron's <webview> in the desk shell, a placeholder the phone shell lays its own web view over.
-const shell = globalThis.blankShell, web = { el: null, list: [], at: -1, bg: false };
+// The browser: tabs, an address line, back, forward, reload. Each tab owns its own webView() so forms and state stay live.
+const shell = globalThis.blankShell, web = { el: null, list: [], at: -1, bg: false, tabs: [], activeTab: null };
+let nextTabId = 1;
 if (shell?.kind === 'android') $('app').classList.add('android');
 function syncBg() {
   const bg = Boolean(web.bg);
@@ -1157,12 +1164,20 @@ function syncBg() {
   for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('has-bg', bg);
   if ($('bar-browser')) $('bar-browser').hidden = !bg;
 }
-function webView(src) {
+function webView(src, tab = null) {
   if (shell?.kind === 'electron') {
     const v = document.createElement('webview');
     v.setAttribute('partition', 'persist:blank');
     v.setAttribute('allowpopups', '');
-    const said = () => v.ready && globalThis.blankView({ url: v.getURL(), title: v.getTitle(), canBack: v.canGoBack(), canForward: v.canGoForward(), loading: v.isLoading() });
+    const said = () => {
+      if (!v.ready) return;
+      const info = { url: v.getURL(), title: v.getTitle(), canBack: v.canGoBack(), canForward: v.canGoForward(), loading: v.isLoading() };
+      if (tab) {
+        Object.assign(tab, info);
+        if (web.activeTab === tab) globalThis.blankView(info);
+        else renderTabs();
+      } else globalThis.blankView(info);
+    };
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) v.addEventListener(e, said);
     v.src = src || 'about:blank';
     // Its methods throw until the guest's first dom-ready: an address typed before it waits for it.
@@ -1173,13 +1188,14 @@ function webView(src) {
   }
   if (shell?.kind === 'android') {
     const p = h('div', 'native');
-    p.url = src; p.load = Boolean(src);   // load: the view is to load p.url at its next placing; a move alone never reloads
+    p.url = src || ''; p.load = Boolean(src);   // load: the view is to load p.url at its next placing; a move alone never reloads
+    p.tabId = tab ? `tab:${tab.id}` : 'app';
     p._ro = new ResizeObserver(() => place());
     p._ro.observe(p);
     p.nav = { back: () => shell.viewDo('back'), forward: () => shell.viewDo('forward'), reload: () => shell.viewDo('reload'), load: u => { p.url = u; p.load = true; place(); } };
     return p;
   }
-  return src ? frame(src) : h('div');
+  return src ? frame(src) : h('div', 'web-blank');
 }
 // Android: where the native view goes, or null while the panel is closed or the page draws over it.
 let placed = null;
@@ -1194,18 +1210,29 @@ function place() {
   // The address goes with a placing only when a load is wanted. Sent with every move, it took him back to the page
   // he started from the moment the keyboard opened and the rectangle changed (3 Dec).
   const url = open && p.load ? p.url : undefined;
+  const tab = p?.tabId || p?.key || 'default';
   const radius = web.bg || document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14;
-  const said = JSON.stringify({ url, rect, there, radius, mini: Boolean(web.mini), bg: Boolean(web.bg) });
+  const said = JSON.stringify({ tab, url, rect, there, radius, mini: Boolean(web.mini), bg: Boolean(web.bg) });
   if (said === placed) return;
   placed = said;
   if (!there) { shell.viewDo('close'); if (p?.url) p.load = true; }   // closed for real: it comes back where it was
   if (url) p.load = false;
   // Minimized, the view keeps its full size (full) and is drawn at the small rectangle's scale.
-  shell.view(JSON.stringify({ ...(url ? { url } : {}), rect, radius, mini: Boolean(web.mini), ...(web.mini && { full: { w: web.mini.w, h: web.mini.h } }) }));
+  shell.view(JSON.stringify({ tab, ...(url ? { url } : {}), rect, radius, mini: Boolean(web.mini), ...(web.mini && { full: { w: web.mini.w, h: web.mini.h } }) }));
 }
 // What the shell's web view says: the address line and the three icons follow it.
 globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
   Object.assign(web, { url, title, loading: Boolean(loading) });
+  if (web.activeTab && !web.el?.key) {
+    Object.assign(web.activeTab, {
+      ...(url && url !== 'about:blank' ? { url } : {}),
+      ...(title != null ? { title } : {}),
+      canBack: Boolean(canBack),
+      canForward: Boolean(canForward),
+      loading: Boolean(loading),
+    });
+    renderTabs();
+  }
   // (The browser fills the window on the phone; on the desk it floats beside the chat, his word 4 Dec.)
   // Only the browser's own page is remembered as the browser's last; an app's address stays the app's (4 Dec).
   if (url && url !== 'about:blank' && web.fromShown && $('panel-agent').hidden && $('browser').classList.contains('in')) {
@@ -1213,8 +1240,9 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
     if (app) {
       web.fromShown = false;
       if (web.el) web.el.key = `app:${app.name}`;
-      $('panel-nav').hidden = $('web-go').hidden = true;
+      $('panel-nav').hidden = $('web-go').hidden = $('web-tabs').hidden = true;
       $('panel').classList.add('chromeless');
+      $('panel').classList.remove('is-browser');
       $('browser').classList.remove('in');
       if (app.full && wide() && shell?.kind !== 'android') { setPanelFull(true); place(); }
     }
@@ -1231,6 +1259,103 @@ function formatHost(u) {
     return p.hostname.replace(/^www\./, '') + (p.port ? `:${p.port}` : '');
   } catch { return u; }
 }
+function tabLabel(t) {
+  const title = String(t?.title || '').trim();
+  if (title && title !== 'about:blank') return title;
+  return formatHost(t?.url) || 'New tab';
+}
+function renderTabs() {
+  const bar = $('web-tabs'), list = $('web-tabs-list');
+  if (!bar || !list) return;
+  bar.hidden = !$('panel').classList.contains('is-browser');
+  list.replaceChildren(...web.tabs.map(t => {
+    const active = t === web.activeTab;
+    const btn = h('button', active ? 'web-tab active' : 'web-tab');
+    btn.type = 'button';
+    btn.role = 'tab';
+    btn.setAttribute('aria-selected', String(active));
+    btn.title = t.title ? `${t.title}${t.url ? ` — ${t.url}` : ''}` : (t.url || 'New tab');
+    btn.onclick = () => activateTab(t.id);
+    const label = h('span', 'web-tab-title', tabLabel(t));
+    const x = h('span', 'web-tab-close', '×');
+    x.setAttribute('role', 'button');
+    x.setAttribute('aria-label', `Close ${tabLabel(t)}`);
+    x.onclick = e => { e.stopPropagation(); closeTab(t.id); };
+    btn.append(label, x);
+    return btn;
+  }));
+}
+function mountTabs() {
+  const body = $('panel-body');
+  const els = web.tabs.map(t => {
+    if (!t.el) t.el = webView(t.url, t);
+    t.el.classList.toggle('tab-inactive', t !== web.activeTab);
+    return t.el;
+  });
+  const alreadyMounted = els.length > 0 && els.every(el => el.parentElement === body) && body.children.length === els.length;
+  if (!alreadyMounted) body.replaceChildren(...els);
+  return els;
+}
+function syncActiveTab(tab) {
+  web.activeTab = tab ?? null;
+  web.el = tab?.el ?? null;
+  web.url = tab?.url ?? '';
+  web.title = tab?.title ?? '';
+  web.loading = Boolean(tab?.loading);
+  web.list = tab?.list ?? [];
+  web.at = tab?.at ?? -1;
+  for (const t of web.tabs) t.el?.classList.toggle('tab-inactive', t !== web.activeTab);
+  const u = tab?.url || '';
+  setUrlBar(u);
+  $('panel-tab').href = u;
+  $('panel-tab').hidden = Boolean(shell) || !u;
+  $('web-back').disabled = !tab?.canBack;
+  $('web-fwd').disabled = !tab?.canForward;
+  $('web-reload').classList.toggle('loading', Boolean(tab?.loading));
+  if (u && u !== 'about:blank') store.set('browser', u);
+  renderTabs();
+  place();
+}
+function createTab(src = '', { activate = true, focusUrl = false } = {}) {
+  const u = src || '';
+  const tab = { id: nextTabId++, url: u, title: '', loading: Boolean(u), canBack: false, canForward: false, list: u ? [u] : [], at: u ? 0 : -1, el: null };
+  tab.el = webView(u, tab);
+  tab.el.classList.toggle('tab-inactive', !activate);
+  web.tabs.push(tab);
+  if ($('browser').classList.contains('in')) $('panel-body').append(tab.el);
+  if (activate) syncActiveTab(tab);
+  else renderTabs();
+  if (focusUrl) requestAnimationFrame(() => $('web-url')?.focus());
+  return tab;
+}
+function activateTab(id) {
+  const tab = web.tabs.find(t => t.id === Number(id));
+  if (!tab) return null;
+  if ($('browser').classList.contains('in')) {
+    if (!tab.el) tab.el = webView(tab.url, tab);
+    if (tab.el.parentElement !== $('panel-body')) mountTabs();
+  }
+  syncActiveTab(tab);
+  return tab;
+}
+function closeTab(id) {
+  const i = web.tabs.findIndex(t => t.id === Number(id));
+  if (i < 0) return false;
+  const [tab] = web.tabs.splice(i, 1);
+  tab.el?._ro?.disconnect();
+  tab.el?.remove();
+  if (shell?.kind === 'android') shell.viewDo(`closeTab:tab:${tab.id}`);
+  if (!web.tabs.length) {
+    createTab('', { activate: true, focusUrl: !$('panel').hidden && !web.bg });
+    return true;
+  }
+  if (web.activeTab === tab) syncActiveTab(web.tabs[Math.min(i, web.tabs.length - 1)]);
+  else renderTabs();
+  return true;
+}
+function listTabs() {
+  return web.tabs.map(t => ({ id: t.id, active: t === web.activeTab, title: t.title || '', url: t.url || '' }));
+}
 function setUrlBar(u) {
   const input = $('web-url');
   if (!input) return;
@@ -1246,46 +1371,55 @@ function address(words) {
 }
 // A frame keeps its own list of addresses (a frame of another site cannot be asked for its history).
 function go(src, step) {
-  if (web.el?.nav) return step == null ? web.el.nav.load(src) : web.el.nav[['back', 'reload', 'forward'][step + 1]]();
+  const tab = web.activeTab;
+  if (web.el?.nav) {
+    if (step == null && src && tab) { tab.url = src; tab.loading = true; renderTabs(); }
+    return step == null ? web.el.nav.load(src) : web.el.nav[['back', 'reload', 'forward'][step + 1]]();
+  }
   if (step == null) { web.list.splice(web.at + 1, Infinity, src); web.at = web.list.length - 1; }
+  if (tab) { tab.list = web.list; tab.at = web.at; tab.url = src; tab.title = ''; }
   store.set('browser', src);
   setUrlBar(src);
   $('panel-tab').hidden = Boolean(shell);
   $('panel-tab').href = src;
-  const view = webView(src);
+  const view = webView(src, tab);
   web.el?.replaceWith(view);
   web.el = view;
+  if (tab) tab.el = view;
+  renderTabs();
 }
-function openBackgroundBrowser(src) {
+function openBackgroundBrowser(src, { newTab = false } = {}) {
   web.fromShown = false;
-  const last = store.get('browser', null), initial = src ?? last;
-  if (web.at < 0 && initial) { web.list = [initial]; web.at = 0; }
-  web.el?._ro?.disconnect();
-  const reused = shell?.kind !== 'android' && web.saved;
-  web.el = reused ? web.saved : webView(shell ? initial : web.list[web.at]);
-  web.saved = null;
+  const last = store.get('browser', null), initial = src ?? last ?? '';
+  let navigated = false;
+  if (!web.tabs.length) { createTab(initial, { activate: true }); navigated = Boolean(initial); }
+  else if (newTab) { createTab(src ?? '', { activate: true }); navigated = Boolean(src); }
   $('app').classList.remove('app-full', 'with-panel');
   $('panel').classList.remove('chromeless');
+  $('panel').classList.add('is-browser');
   $('settings').classList.remove('on');
   $('panel-nav').hidden = $('web-go').hidden = false;
+  $('web-tabs').hidden = false;
   $('panel-name').hidden = true;
-  $('panel-tab').hidden = Boolean(shell) || !initial;
-  $('panel-tab').href = initial ?? '';
+  $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url || initial);
+  $('panel-tab').href = web.activeTab?.url || initial;
   $('panel-down').hidden = true;
   $('browser').classList.add('in');
-  $('panel-body').replaceChildren(web.el);
+  mountTabs();
+  syncActiveTab(web.activeTab ?? web.tabs[0]);
   $('panel').hidden = false;
   unmini();
   web.bg = true; syncBg();
   place();
-  if (reused && src) go(src);
+  if (src && !navigated) go(src);
   setUrlBar(src ?? web.url ?? web.list[web.at] ?? last ?? '');
 }
-function openBrowser(src) {
+function openBrowser(src, { newTab = false } = {}) {
   web.fromShown = false;
   if (web.mini && $('browser').classList.contains('in')) {
     restore();
-    if (src) go(src);
+    if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
+    else if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
@@ -1297,30 +1431,60 @@ function openBrowser(src) {
     if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
     $('panel').classList.add('is-browser');
+    $('web-tabs').hidden = false;
     $('app').classList.add('with-panel');
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
     if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
+    if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
+    else if (src) go(src);
+    renderTabs();
     place();
-    if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
-  if (!src && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
+  if (!src && !newTab && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
   const last = store.get('browser', null);
-  if (web.at < 0 && last) { web.list = [last]; web.at = 0; }
+  let navigated = false;
+  if (!web.tabs.length) { createTab(src ?? last ?? '', { activate: true }); navigated = Boolean(src ?? last); }
+  else if (newTab) { createTab(src ?? '', { activate: true }); navigated = Boolean(src); }
   if (!$('browser').classList.contains('in')) {
-    web.el?._ro?.disconnect();
-    web.el = (shell?.kind !== 'android' && web.saved) ? web.saved : webView(shell ? last : web.list[web.at]);
-    web.saved = null;
-    fill(web.el, { browser: true, tab: last });
-    if (shell?.kind === 'android') { $('app').classList.add('app-full'); place(); }
+    const body = $('panel-body');
+    const els = web.tabs.map(t => { if (!t.el) t.el = webView(t.url, t); t.el.classList.toggle('tab-inactive', t !== web.activeTab); return t.el; });
+    const sameNodes = els.length > 0 && els.every(el => el.parentElement === body) && body.children.length === els.length;
+    if (sameNodes) {
+      // Already mounted in #panel-body from before closePanel(): reveal without detaching live webviews.
+      if (home()) closeDock(true);
+      web.bg = false; syncBg();
+      $('panel').classList.remove('chromeless');
+      $('panel').classList.add('is-browser');
+      $('settings').classList.remove('on');
+      $('panel-nav').hidden = $('web-go').hidden = $('web-tabs').hidden = false;
+      $('panel-name').hidden = true;
+      $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url);
+      $('panel-tab').href = web.activeTab?.url ?? '';
+      $('panel-down').hidden = true;
+      $('browser').classList.add('in');
+      if (!wide()) history.pushState({ ...history.state, panel: true }, '');
+      $('panel').hidden = false;
+      $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
+      $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
+      unmini();
+      $('app').classList.add('with-panel');
+      if (shell?.kind === 'android') $('app').classList.add('app-full');
+      syncActiveTab(web.activeTab ?? web.tabs[0]);
+    } else {
+      fill(els, { browser: true, tab: shell ? null : (web.activeTab?.url || last) });
+      if (shell?.kind === 'android') $('app').classList.add('app-full');
+      syncActiveTab(web.activeTab ?? web.tabs[0]);
+    }
   }
-  if (src) go(src);
+  if (src && !navigated) go(src);
   setUrlBar(src ?? web.url ?? web.list[web.at] ?? last ?? '');
-  if (!last && !src) $('web-url').focus();
+  if (!web.activeTab?.url && !src) $('web-url').focus();
 }
+$('web-new-tab').onclick = () => createTab('', { activate: true, focusUrl: true });
 $('browser').onclick = $('dash-browser').onclick = () => openBrowser();
 if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
 $('web-url').addEventListener('focus', () => {
@@ -1342,7 +1506,7 @@ $('web-reload').onclick = () => {
   web.el?.nav ? go(null, 0) : web.list[web.at] && go(web.list[web.at], 0);
 };
 
-const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go });
+const browse = makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go, createTab, activateTab, closeTab, listTabs });
 
 // ---- sheets and the two settings: the thread's (its ⋯) and the window's (the dock) ----
 function scrim() { $('scrim').hidden = $('sheet').hidden; place(); }

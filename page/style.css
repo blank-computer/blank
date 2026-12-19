@@ -620,6 +620,23 @@ button.live-chip:hover { filter: brightness(1.03); }
 #panel a.icon { color: inherit; }
 #panel-body { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; }
 #panel-body > :is(iframe, webview, .native) { width: 100%; height: 100%; border: 0; }
+#panel.is-browser #panel-body { position: relative; display: block; overflow: hidden; }
+#panel.is-browser #panel-body > :is(iframe, webview, .native, .web-blank) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#panel.is-browser #panel-body > .tab-inactive { visibility: hidden; pointer-events: none; z-index: 0; }
+#panel.is-browser #panel-body > :not(.tab-inactive) { visibility: visible; z-index: 1; }
+#web-tabs { display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); margin: -2px auto 8px; padding: 0 2px; flex: none; }
+#web-tabs[hidden] { display: none; }
+#web-tabs-list { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#web-tabs-list::-webkit-scrollbar { display: none; }
+.web-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; min-width: 68px; max-width: 196px; padding: 0 6px 0 12px; border-radius: var(--r-pill); background: rgb(255 255 255 / 0.42); color: var(--muted); font: 500 12.5px/1 var(--ui); cursor: pointer; flex: none; transition: background-color 0.16s, color 0.16s, box-shadow 0.16s; }
+.web-tab:hover { background: rgb(255 255 255 / 0.68); color: var(--ink); }
+.web-tab.active { background: var(--frost-solid); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.08); }
+.web-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.web-tab-close { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); font-size: 14px; line-height: 1; color: var(--muted); opacity: 0.55; flex: none; }
+.web-tab-close:hover { opacity: 1; background: var(--fill); color: var(--ink); }
+#web-new-tab { width: 30px; height: 30px; flex: none; border-radius: var(--r-round); background: rgb(255 255 255 / 0.42); color: var(--muted); }
+#web-new-tab::before { width: 15px; height: 15px; }
+#web-new-tab:hover { background: var(--frost-solid); color: var(--ink); }
 #panel-body > iframe { background: #fff; }
 #panel-body > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
 #panel-body > :is(audio, .shown) { width: calc(100% - 32px); margin: 16px; }
@@ -904,7 +921,7 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .minimize { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='5' width='16' height='14' rx='2'/><rect x='12' y='12' width='6' height='5' rx='1'/></svg>"); }
 #app.mini #panel { position: fixed; z-index: 50; grid-column: auto; inset: auto; padding: 0 !important; background: transparent; border-radius: var(--c); box-shadow: 0 14px 36px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.08); right: 14px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 96px); width: calc(var(--mini-w) * var(--mini-k)); height: calc(var(--mini-h) * var(--mini-k)); margin: 0; animation: none; overflow: hidden; transition: left 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), top 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), transform 0.24s var(--ease-fluid); }
 #app.mini #panel.dragging { transition: none; transform: scale(1.025); box-shadow: 0 20px 44px rgb(0 0 0 / 0.24), 0 4px 12px rgb(0 0 0 / 0.1); }
-#app.mini #panel > header { display: none; }
+#app.mini #panel > header, #app.mini #web-tabs { display: none; }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 #app.mini #panel.dragging #panel-grip { cursor: grabbing; }
@@ -914,7 +931,7 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 /* Background browser: an agent is driving the web view without opening the panel over the screen. Kept full-size
    inside #app behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */
 #app.bg-browser #panel { position: absolute; inset: 0; margin: 0; border-radius: 0; z-index: -1; pointer-events: none; animation: none; background: none; box-shadow: none; }
-#app.bg-browser #panel > header { display: none; }
+#app.bg-browser #panel > header, #app.bg-browser #web-tabs { display: none; }
 #app.bg-browser :is(#main, #dock) { position: relative; z-index: 1; background: var(--ground); }
 .sites.has-bg { color: var(--ink) !important; }
 @keyframes browser-glimmer {

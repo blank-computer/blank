@@ -148,7 +148,7 @@ function hand(a) {
 
 const EKEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' };
 
-export function makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go }) {
+export function makeBrowser({ $, shell, web, store, send, address, openBrowser, openBackgroundBrowser, go, createTab, activateTab, closeTab, listTabs }) {
   // The server hands a request to the kind of window the agent named, else desk when open, else phone (used last within a kind).
   let usedAt = 0;
   for (const e of ['pointerdown', 'keydown', 'focus']) addEventListener(e, () => { if (shell && (e === 'focus' || Date.now() - usedAt > 3000) && send({ op: 'used' })) usedAt = Date.now(); }, true);
@@ -185,7 +185,15 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
     web.el.sendInputEvent({ type: 'keyUp', keyCode: code });
     await pause(50); was?.focus?.();
   }
-  const at = () => `Now at ${web.title ? `"${web.title}" ` : ''}${web.url}.`;
+  const formatTabs = () => {
+    const all = listTabs ? listTabs() : [];
+    if (!all.length) return 'No tabs open.';
+    return `Open tabs (${all.length}):\n` + all.map(t => `[${t.id}]${t.active ? ' (active)' : ''} ${t.title ? `"${t.title}" — ` : ''}${t.url || 'about:blank'}`).join('\n');
+  };
+  const at = () => {
+    const tabNote = web.activeTab ? ` [tab ${web.activeTab.id}${web.tabs?.length > 1 ? ` of ${web.tabs.length}` : ''}]` : '';
+    return `Now at ${web.title ? `"${web.title}" ` : ''}${web.url}.${tabNote}`;
+  };
   async function typeTrusted(a) {
     const f = await inView({ action: 'focus', ref: a.ref });
     if (f.error || f.ok === 'select') return inView(a);
@@ -256,17 +264,28 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
   return async function browse({ id, op, ...a }) {
     setAgentBusy(++agents > 0);
     try {
+      if (a.action === 'tabs') { send({ op: 'browsed', id, result: formatTabs() }); return; }
+      if (a.action === 'close') {
+        const target = a.tab ?? web.activeTab?.id;
+        if (target == null || !closeTab?.(target)) throw new Error(`No tab ${target ?? ''}. ${formatTabs()}`);
+        send({ op: 'browsed', id, result: `Closed tab [${target}].\n${formatTabs()}` });
+        return;
+      }
+      if (a.tab != null && !activateTab?.(a.tab)) throw new Error(`No tab ${a.tab}.\n${formatTabs()}`);
       if (a.action === 'open' && !String(a.url ?? '').trim()) throw new Error('open needs a url');
       const src = a.action === 'open' ? address(String(a.url)) : undefined, moves = ['open', 'back', 'forward'].includes(a.action);
+      const newTab = a.action === 'open' && Boolean(a.newTab);
       if (src) { web.loading = true; web.url = null; store.set('browser', src); } // until the view says it loaded something: it may not have begun yet
       const wantVisible = a.action === 'show' || Boolean(a.show);
       if (wantVisible) {
-        if ($('panel').hidden || web.bg || web.mini || !$('browser').classList.contains('in')) openBrowser(src);
+        if ($('panel').hidden || web.bg || web.mini || !$('browser').classList.contains('in')) openBrowser(src, { newTab });
+        else if (newTab) createTab?.(src, { activate: true });
         else if (src) go(src);
-      } else if ($('panel').hidden) openBackgroundBrowser(src);
-      else if (!$('browser').classList.contains('in')) openBrowser(src);
+      } else if ($('panel').hidden) openBackgroundBrowser(src, { newTab });
+      else if (!$('browser').classList.contains('in')) openBrowser(src, { newTab });
+      else if (newTab) createTab?.(src, { activate: true });
       else if (src) go(src);
-      if (a.action === 'show') { send({ op: 'browsed', id, result: `Brought the browser into view. ${at()}` }); return; }
+      if (a.action === 'show') { send({ op: 'browsed', id, result: `Brought the browser into view. ${at()}\n${formatTabs()}` }); return; }
       if (moves && a.action !== 'open') go(null, a.action === 'back' ? -1 : 1);
       await (moves ? settled() : (async () => { for (let n = 0; n < 40 && shell.kind === 'electron' && !web.el?.ready; n++) await pause(250); })());
       if (a.action === 'upload') { // the files go in a megabyte at a time; only their names and lengths with the upload itself
@@ -277,6 +296,7 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
         : a.action === 'key' && trusted() ? (await shellKey(String(a.key || 'Enter')), { ok: `Pressed ${a.key || 'Enter'}. ${at()}` }) : await inView(moves ? { action: 'look' } : a);
       if (r.error) throw new Error(r.error);
       if (['click', 'type', 'key', 'upload'].includes(a.action)) { await settled(); r.ok = r.ok.replace(/Now at .*$/, `${at()} Look again before using refs.`); }
+      if (a.action === 'open' && typeof r.ok === 'string' && web.activeTab) r.ok = `Tab: [${web.activeTab.id}] (${web.tabs?.length ?? 1} open)\n` + r.ok;
       send({ op: 'browsed', id, result: r.ok });
     } catch (e) { send({ op: 'browsed', id, error: e.message || String(e) }); }
     finally { setAgentBusy(--agents > 0); }

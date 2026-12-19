@@ -1,0 +1,136 @@
+/* Diagrams (diagram.js): a drawing in a reply. It takes the one look from style.css's tokens (the ground, the ink, the
+   cobalt) and adds none of its own: a frost card like anything else that is shown, white shapes with a hairline of ink,
+   the blue for what flows. All motion is here, so the page's reduced-motion rule stills it: flows stand as dots on
+   their lines, scenes wait to be stepped. */
+.diagram {
+  --dg-ink: var(--ink, #121212); --dg-muted: var(--muted, #3D3B3B); --dg-accent: var(--accent, #6480FA); --dg-mark: var(--accent-mark, #1929A2);
+  --dg-ground: var(--frost-solid, #F2F1F0); --dg-face: #FEFEFD;
+  --dg-line: color-mix(in srgb, var(--dg-ink) 74%, transparent); --dg-hair: color-mix(in srgb, var(--dg-ink) 14%, transparent);
+  --dg-ease: var(--ease-fluid, cubic-bezier(0.22, 1, 0.36, 1));
+  display: block; position: relative; margin: 0.9em 0; padding: 14px; border-radius: var(--c, 20px); corner-shape: var(--corner, round);
+  background: var(--dg-ground); box-shadow: var(--frost-shadow, 0 0 0 1px rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 18px 54px rgb(30 26 27 / 0.14));
+  font-family: var(--ui, system-ui, sans-serif); line-height: 1.4; overflow-wrap: normal;
+}
+.dg-wait { color: var(--dg-muted); font-size: 13.5px; }
+.dg-title { margin: 0 0 8px; font: 500 15px/1.3 var(--title, var(--ui, system-ui, sans-serif)); }
+.dg-svg { display: block; max-width: 100%; height: auto; margin: 0 auto; overflow: visible; cursor: zoom-in; -webkit-user-select: none; user-select: none; }
+.dg-svg text { font-family: var(--ui, system-ui, sans-serif); fill: var(--dg-ink); text-anchor: middle; }
+.dg-label { font-size: 13px; font-weight: 500; }
+.dg-sub { font-size: 11.5px; } .dg-svg .dg-sub, .dg-svg .dg-note { fill: var(--dg-muted); }
+.dg-note { font-size: 12.5px; }
+.dg-svg .dg-start { text-anchor: start; } .dg-svg .dg-end { text-anchor: end; }
+/* Words outside a shape keep a rim of the ground, so a line passing behind never runs through them. */
+.dg-text > text, .dg-elabel text { paint-order: stroke; stroke: var(--dg-ground); stroke-width: 4px; stroke-linejoin: round; }
+
+/* Nodes. A scene dims what it does not speak of and hides what has not arrived yet. */
+.dg-node, .dg-edge, .dg-group { transition: opacity 0.6s var(--dg-ease), transform 0.6s var(--dg-ease); }
+.dg-edge.dg-ghost, .dg-group.dg-ghost, .dg-node.dg-ghost > :not(.dg-badge) { opacity: 0.5; }
+.dg-node > * { transition: opacity 0.6s var(--dg-ease); }
+.dg-dim { opacity: 0.3; }
+.dg-off { opacity: 0; pointer-events: none; }
+.dg-node.dg-off { transform: translateY(5px); }
+.dg-face { fill: var(--dg-face); stroke: var(--dg-line); stroke-width: 1.2; transition: fill 0.5s, stroke 0.5s; }
+.dg-shadow { fill: rgb(30 26 27 / 0.07); }
+.dg-core { fill: var(--dg-ink); transition: fill 0.5s; transform-box: fill-box; transform-origin: center; }
+.dg-back { fill: var(--dg-face); stroke: var(--dg-line); stroke-width: 1.2; opacity: 0.5; }
+.dg-depth { fill: rgb(30 26 27 / 0.08); }
+.dg-plane .dg-face { fill: color-mix(in srgb, var(--dg-face) 86%, transparent); }
+.dg-accent .dg-face { stroke: var(--dg-mark); fill: color-mix(in srgb, var(--dg-accent) 14%, var(--dg-face)); }
+.dg-accent .dg-core { fill: var(--dg-accent); }
+.dg-solid .dg-face { fill: var(--dg-ink); stroke: var(--dg-ink); }
+.dg-solid.dg-accent .dg-face { fill: var(--dg-accent); stroke: var(--dg-accent); }
+.dg-svg .dg-solid .dg-in text { fill: #fff; }
+.dg-svg .dg-solid.dg-accent .dg-in text { fill: #000; }
+.dg-dashed .dg-face { stroke-dasharray: 4 3.5; }
+.dg-item { fill: color-mix(in srgb, var(--dg-ink) 30%, transparent); transition: opacity 0.7s var(--dg-ease), fill 0.5s; }
+.dg-item.dg-hot { fill: var(--dg-accent); }
+.dg-item.dg-gone { opacity: 0; }
+
+/* A meter: how full. A bar in a card, a pill or a plane; an arc round a dot or a ring. */
+.dg-meter { opacity: 0; transition: opacity 0.4s; }
+.dg-m .dg-meter { opacity: 1; }
+.dg-track { fill: var(--dg-hair); }
+.dg-fill { fill: var(--dg-accent); transform-box: fill-box; transform-origin: 0 50%; transform: scaleX(var(--m, 0)); transition: transform 0.9s var(--dg-ease); }
+.dg-arc-track, .dg-arc { fill: none; stroke: var(--dg-hair); stroke-width: 2.5; }
+.dg-arc { stroke: var(--dg-accent); stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--m, 0)); transition: stroke-dashoffset 0.9s var(--dg-ease); }
+.dg-badge-bg { fill: var(--dg-ink); }
+.dg-accent .dg-badge-bg { fill: var(--dg-mark); }
+.dg-svg .dg-badge-t { fill: #fff; font-size: 10.5px; font-weight: 500; }
+.dg-badge > * { animation: dg-in 0.5s var(--dg-ease) both; }
+@keyframes dg-in { from { opacity: 0; } }
+
+/* Breathing: a slow ring leaves what is alive, and a dot beats once with it. */
+.dg-halo { fill: none; stroke: var(--dg-ink); stroke-width: 1; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.dg-accent .dg-halo { stroke: var(--dg-accent); }
+.dg-breathe .dg-halo { animation: dg-halo 3.6s var(--dg-ease) infinite; }
+.dg-breathe .dg-halo.dg-wide { animation-name: dg-halo-wide; }
+.dg-breathe .dg-core { animation: dg-beat 3.6s ease-in-out infinite; }
+@keyframes dg-halo { from { opacity: 0.55; transform: scale(1); } 75%, to { opacity: 0; transform: scale(2.7); } }
+@keyframes dg-halo-wide { from { opacity: 0.5; transform: scale(1); } 75%, to { opacity: 0; transform: scale(1.12, 1.3); } }
+@keyframes dg-beat { 0%, 32%, 100% { transform: scale(1); } 10% { transform: scale(1.16); } }
+
+/* Groups and edges. */
+.dg-region { fill: color-mix(in srgb, var(--dg-ink) 3.5%, transparent); stroke: var(--dg-hair); stroke-width: 1; }
+.dg-group.dg-dashed .dg-region { stroke-dasharray: 4 3.5; }
+.dg-svg .dg-glabel { font-size: 11.5px; font-weight: 500; fill: var(--dg-muted); text-anchor: start; }
+.dg-line, .dg-head { fill: none; stroke: var(--dg-line); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.5s; }
+.dg-edge.dg-dashed .dg-line { stroke-dasharray: 0.5 4.5; stroke-width: 1.5; }
+.dg-edge.dg-accent :is(.dg-line, .dg-head) { stroke: var(--dg-mark); }
+.dg-svg .dg-elabel text { font-size: 11.5px; fill: var(--dg-muted); stroke-width: 5px; }
+.dg-elabel text { animation: dg-in 0.5s var(--dg-ease) both; }
+
+/* A flow: packets along the edge. Each is a round-capped dash of no length (a dot) with a short fainter dash behind
+   it; one path length is one packet's spacing, so a single keyframe carries every flow at one pace. */
+.dg-pk { opacity: 0; transition: opacity 0.5s; fill: none; stroke: var(--dg-accent); stroke-linecap: round; }
+.dg-f > .dg-pk-f, .dg-b > .dg-pk-b { opacity: 1; }
+.dg-pk-dot { stroke-width: 5.5; stroke-dasharray: 0 1; animation: dg-run 1.5s linear infinite paused; }
+.dg-pk-tail { stroke-width: 2.2; stroke-dasharray: 0.2 0.8; stroke-dashoffset: 0.2; opacity: 0.42; animation: dg-tail 1.5s linear infinite paused; }
+.dg-f > .dg-pk-f > *, .dg-b > .dg-pk-b > * { animation-play-state: running; }
+.dg-fast .dg-pk > * { animation-duration: 0.9s; } .dg-slow .dg-pk > * { animation-duration: 2.6s; }
+@keyframes dg-run { to { stroke-dashoffset: -1; } }
+@keyframes dg-tail { to { stroke-dashoffset: -0.8; } }
+.dg-g0, .dg-g1 { stop-color: var(--dg-accent); } .dg-g0 { stop-opacity: 0; }
+/* Out of view, nothing runs. */
+.diagram.dg-idle :is(.dg-pk > *, .dg-halo, .dg-core) { animation-play-state: paused; }
+
+/* Under the drawing: the scene's words (all of them stacked in one cell, so the card never changes height and one
+   fades into the next), and the quiet controls. The step in view fills as its scene plays. */
+.dg-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; }
+.dg-caps { flex: 1 1 260px; display: grid; align-items: center; }
+.dg-cap { grid-area: 1 / 1; margin: 0; font-size: 14px; line-height: 1.4; opacity: 0; transition: opacity 0.5s var(--dg-ease); }
+.dg-cap.dg-on { opacity: 1; }
+.dg-ctl { display: flex; align-items: center; margin: -4px -6px -6px auto; color: var(--dg-muted); }
+.dg-btn { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; color: var(--dg-muted); }
+.dg-btn::before { content: ''; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+@media (hover: hover) { .dg-btn:hover { background: color-mix(in srgb, var(--dg-ink) 6%, transparent); color: var(--dg-ink); } }
+.dg-btn:active { opacity: 0.6; }
+.dg-play { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><path d='M8 5.5v13l10.5-6.5z'/></svg>"); }
+.dg-play.dg-on { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><path d='M8.5 6v12M15.5 6v12'/></svg>"); }
+.dg-prev { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M14.5 5.5 8 12l6.5 6.5'/></svg>"); }
+.dg-next { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 5.5 16 12l-6.5 6.5'/></svg>"); }
+.dg-close { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M6 6l12 12M18 6 6 18'/></svg>"); }
+.dg-copy { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='11' height='11' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"); }
+.dg-copy.dg-done { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 13l4 4L19 7'/></svg>"); }
+.dg-steps { display: flex; align-items: center; }
+.dg-step { display: grid; place-items: center; width: 13px; height: 32px; transition: width 0.35s var(--dg-ease); }
+.dg-step i { position: relative; display: block; width: 5px; height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--dg-ink) 22%, transparent); transition: width 0.35s var(--dg-ease); }
+.dg-step.dg-on { width: 30px; }
+.dg-step.dg-on i { width: 22px; }
+.dg-step.dg-on i::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--dg-ink); transform-origin: 0 50%; animation: dg-step var(--dur, 4s) linear both; }
+.dg-held .dg-step.dg-on i::after { animation: none; }
+@keyframes dg-step { from { transform: scaleX(0); } }
+.dg-skip { margin-top: 8px; font-size: 12px; color: var(--dg-muted); }
+.dg-skip summary { cursor: pointer; }
+.dg-skip code { display: block; margin-top: 4px; font: 12px var(--mono, monospace); background: none; padding: 0; white-space: pre-wrap; }
+
+/* Opened large: over the page on its own ground, the drawing as big as the window lets it be. */
+.dg-modal { border: 0; margin: 0; padding: 16px; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: transparent; overflow: auto; }
+.dg-modal[open] { display: grid; place-items: center; }
+.dg-modal::backdrop { background: color-mix(in srgb, var(--ground, #E6E5E5) 80%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.dg-modal:focus-visible { outline: 0; }
+.dg-modal .diagram { margin: 0; width: fit-content; max-width: 100%; padding: 18px; }
+.dg-modal .dg-svg { cursor: default; }
+.dg-modal .dg-title { font-size: 17px; }
+.dg-modal-bar { position: fixed; top: calc(12px + var(--shell-top, 0px)); right: 12px; display: flex; gap: 6px; }
+.dg-modal-bar .dg-btn { width: 44px; height: 44px; color: var(--dg-ink, #121212); background: var(--frost-solid, #F2F1F0); box-shadow: var(--frost-shadow, 0 0 0 1px rgb(255 255 255 / 0.65)); }
+.dg-modal-bar .dg-btn::before { width: 20px; height: 20px; }

@@ -1,13 +1,15 @@
 // Markdown, as a page to read (workbench-open.js): headings, paragraphs,
 // emphasis, code, lists (nested, numbered, tasks), quotes, rules, tables,
-// links and images. Everything in the text is escaped; HTML in it is shown
-// as written, never run. Links go only to http(s), mailto, places in the
+// links and images, and diagrams (a ```diagram block, drawn by diagram.js). Everything in the text is escaped; HTML
+// in it is shown as written, never run. Links go only to http(s), mailto, places in the
 // page, or files beside it, which ctx names:
 //
 //   renderMarkdown(text, { file(href) -> path | null, raw(path) -> url })
 //
 // A link to a file becomes <a data-path="/its/path">, for the viewer to open;
 // an image beside the page is shown through raw(path).
+
+import { renderDiagram, WAITING } from './diagram.js';
 
 const esc = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const slug = text => text.toLowerCase().replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
@@ -147,8 +149,12 @@ function blocks(lines, ctx) {
       const code = [];
       i += 1;
       while (i < lines.length && !close.test(lines[i])) code.push(lines[i++]);
+      // A diagram block is drawn (diagram.js). In a live reply (ctx.live) one not yet closed is still being written:
+      // it waits as a quiet card, never half a drawing; a block that draws nothing is shown as the code it is.
+      const writing = ctx.live && i >= lines.length, lang = m[2].toLowerCase();
       i += 1;
-      out += `<pre><code${m[2] ? ` class="language-${esc(m[2])}"` : ''}>${esc(code.join('\n'))}</code></pre>`;
+      const drawing = lang === 'diagram' ? (writing ? WAITING : renderDiagram(code.join('\n'))) : writing && lang && !code.length && 'diagram'.startsWith(lang) ? WAITING : null;
+      out += drawing ?? `<pre><code${m[2] ? ` class="language-${esc(m[2])}"` : ''}>${esc(code.join('\n'))}</code></pre>`;
       continue;
     }
     if (para.length && (m = /^ {0,3}(=+|-+)[ \t]*$/.exec(line))) {

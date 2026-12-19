@@ -179,7 +179,8 @@ plugins.mjs      loads your plugins (PLUGINS.md; tools/plugins.mjs lists, reload
 outside.mjs      blank as an MCP server (/mcp), for agents elsewhere
 search.mjs       ground-truth memory CLI: keyword search, --thread <id>, --since/--until
 prompt.md        what every agent is told
-page/            the web UI, plain ES modules, no build step (browse.js handles the agent's browser)
+page/            the web UI, plain ES modules, no build step (browse.js handles the agent's browser;
+                 diagram.js draws a reply's ```diagram blocks, see DIAGRAMS.md)
 voice/           optional local speech to text (Parakeet via sherpa-onnx)
 shell/desk       the desk app (Electron)
 shell/android    the Android app; its APK is on each release

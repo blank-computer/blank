@@ -17,6 +17,7 @@ export function openingPrompt() {
     .replaceAll('{memory}', root)
     .replaceAll('{search}', join(code, 'search.mjs'))
     .replaceAll('{plugins}', join(code, 'PLUGINS.md'))
+    .replaceAll('{diagrams}', join(code, 'DIAGRAMS.md'))
     .replaceAll('{tidy}', join(code, 'tools', 'tidy.mjs')) + mergeNote() + setupNote();
 }
 

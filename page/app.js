@@ -523,7 +523,7 @@ function clearLive() {
 function drawLive() {
   liveFrame = 0;
   if (!liveText || !streamOn() || !state.view?.ready) return clearLive();
-  $('live').innerHTML = renderMarkdown(liveText);
+  $('live').innerHTML = renderMarkdown(liveText, { live: true });
   $('live').hidden = false;
   settle();
 }

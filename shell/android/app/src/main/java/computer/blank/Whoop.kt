@@ -10,11 +10,19 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -92,7 +100,8 @@ object Whoop {
 
   fun hasPermission(ctx: Context): Boolean {
     if (Build.VERSION.SDK_INT < 31) return true
-    return ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    return ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+      ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
   }
 
   private fun adapter(ctx: Context): BluetoothAdapter? =
@@ -128,6 +137,126 @@ object Whoop {
       .put("lastBuzzAt", if (lastBuzzMs > 0) lastBuzzMs else JSONObject.NULL)
       .put("lastError", lastError ?: JSONObject.NULL)
       .toString()
+  }
+
+  /** Scan for a WHOOP 5.0 strap in pairing mode and trigger Android BLE bonding directly. */
+  @SuppressLint("MissingPermission")
+  fun pairAsync(ctx: Context, onDone: ((JSONObject) -> Unit)? = null) {
+    val appCtx = ctx.applicationContext
+    if (!hasPermission(appCtx)) {
+      onDone?.invoke(JSONObject().put("ok", false).put("error", "Bluetooth permission not granted"))
+      return
+    }
+    val existing = bondedStrap(appCtx)
+    if (existing != null) {
+      onDone?.invoke(JSONObject().put("ok", true).put("name", existing.name ?: "WHOOP").put("address", existing.address).put("alreadyBonded", true))
+      return
+    }
+    val ad = adapter(appCtx)?.takeIf { it.isEnabled }
+    val scanner = ad?.bluetoothLeScanner
+    if (ad == null || scanner == null) {
+      onDone?.invoke(JSONObject().put("ok", false).put("error", "Bluetooth is turned off"))
+      return
+    }
+    if (!busy.compareAndSet(false, true)) {
+      onDone?.invoke(JSONObject().put("ok", false).put("error", "WHOOP Bluetooth operation already running"))
+      return
+    }
+
+    val finished = AtomicBoolean(false)
+    var scanCb: ScanCallback? = null
+    var bondRx: BroadcastReceiver? = null
+    var target: BluetoothDevice? = null
+
+    fun finish(ok: Boolean, name: String? = null, address: String? = null, error: String? = null) {
+      if (!finished.compareAndSet(false, true)) return
+      main.removeCallbacksAndMessages(finished)
+      scanCb?.let { runCatching { scanner.stopScan(it) } }
+      bondRx?.let { runCatching { appCtx.unregisterReceiver(it) } }
+      lastError = error
+      busy.set(false)
+      val res = JSONObject()
+        .put("ok", ok)
+        .put("name", name ?: JSONObject.NULL)
+        .put("address", address ?: JSONObject.NULL)
+        .put("error", error ?: JSONObject.NULL)
+      if (onDone != null) main.post { onDone(res) }
+    }
+
+    val rx = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+        @Suppress("DEPRECATION")
+        val dev = if (Build.VERSION.SDK_INT >= 33) {
+          intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+          intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        } ?: return
+        val t = target ?: return
+        if (dev.address != t.address) return
+        val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+        if (state == BluetoothDevice.BOND_BONDED) {
+          finish(true, name = dev.name ?: "WHOOP", address = dev.address)
+        } else if (state == BluetoothDevice.BOND_NONE) {
+          finish(false, error = "Pairing cancelled or rejected — make sure LED is pulsing blue")
+        }
+      }
+    }
+    bondRx = rx
+    if (Build.VERSION.SDK_INT >= 33) {
+      appCtx.registerReceiver(rx, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), Context.RECEIVER_EXPORTED)
+    } else {
+      @Suppress("UnspecifiedRegisterReceiverFlag")
+      appCtx.registerReceiver(rx, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+    }
+
+    val cb = object : ScanCallback() {
+      override fun onScanResult(callbackType: Int, result: ScanResult) {
+        if (finished.get() || target != null) return
+        val dev = result.device ?: return
+        val name = runCatching { dev.name }.getOrNull() ?: result.scanRecord?.deviceName ?: ""
+        val hasSvc = result.scanRecord?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true
+        if (!hasSvc && !name.startsWith("WHOOP", ignoreCase = true)) return
+        target = dev
+        runCatching { scanner.stopScan(this) }
+        if (dev.bondState == BluetoothDevice.BOND_BONDED) {
+          finish(true, name = name.ifEmpty { "WHOOP" }, address = dev.address)
+          return
+        }
+        val started = runCatching { dev.createBond() }.getOrDefault(false)
+        if (!started) {
+          finish(false, error = "Android could not start bonding with $name")
+        } else {
+          // Give the user up to 25s to tap Pair on the system dialog
+          main.removeCallbacksAndMessages(finished)
+          main.postDelayed({
+            if (dev.bondState == BluetoothDevice.BOND_BONDED) {
+              finish(true, name = name.ifEmpty { "WHOOP" }, address = dev.address)
+            } else {
+              finish(false, error = "Pairing timed out — put strap in blue pulse mode and try again")
+            }
+          }, finished, 25_000L)
+        }
+      }
+
+      override fun onScanFailed(errorCode: Int) {
+        finish(false, error = "BLE scan failed ($errorCode)")
+      }
+    }
+    scanCb = cb
+
+    main.post {
+      try {
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        // Scan without restrictive filter (some firmwares advertise name without service UUID in adv packet)
+        scanner.startScan(null, settings, cb)
+        main.postDelayed({
+          if (target == null) finish(false, error = "No WHOOP found nearby — make sure the side LED is pulsing blue")
+        }, finished, 14_000L)
+      } catch (e: Exception) {
+        finish(false, error = "Scan error: ${e.message}")
+      }
+    }
   }
 
   /** Non-blocking wrist buzz (safe to call from Watch.kt on any notification). */

@@ -94,6 +94,9 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     @android.webkit.JavascriptInterface fun openBluetoothSettings() = activity.runOnUiThread {
       if (onBlankOrigin()) activity.openBluetoothSettings()
     }
+    @android.webkit.JavascriptInterface fun pair() = activity.runOnUiThread {
+      if (onBlankOrigin()) Whoop.pairAsync(activity) { activity.pushWhoopEvent("pair", it) }
+    }
     @android.webkit.JavascriptInterface fun sync() = activity.runOnUiThread {
       if (onBlankOrigin()) Whoop.syncAsync(activity) { activity.pushWhoopEvent("sync", it) }
     }

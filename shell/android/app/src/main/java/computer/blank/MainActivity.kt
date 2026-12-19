@@ -444,14 +444,14 @@ class MainActivity : AppCompatActivity() {
       askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
   }
 
-  private val askBluetooth = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    pushWhoopEvent("permission", JSONObject().put("granted", granted))
+  private val askBluetooth = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+    val ok = Whoop.hasPermission(this)
+    pushWhoopEvent("permission", JSONObject().put("granted", ok))
   }
 
   internal fun askBluetoothPermission() {
-    if (Build.VERSION.SDK_INT >= 31 &&
-      ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-      askBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    if (Build.VERSION.SDK_INT >= 31 && !Whoop.hasPermission(this)) {
+      askBluetooth.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
     } else {
       pushWhoopEvent("permission", JSONObject().put("granted", true))
     }

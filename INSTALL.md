@@ -1,6 +1,6 @@
 # Assemble blank (agent setup guide)
 
-Hand this file to any coding agent you already use (Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode).
+Hand this file to any coding agent you already use (Claude Code, Codex, Antigravity, Cursor, or OpenCode).
 It assembles blank as a private local desktop app on your computer and opens it straight into blank's built-in onboarding.
 
 ## Instructions for the agent
@@ -9,7 +9,7 @@ Keep your replies warm, plain, and human — avoid sysadmin jargon (ports, syste
 
 ### Before running anything
 Do **not** change anything on the person's computer yet. Read `README.md` and `install.sh`, then explain in 3–4 short plain lines:
-- **What blank is:** a free, open-source personal operating system you run privately on your own computer — one calm, malleable window over the AI agents you already use (Claude Code, Codex, Antigravity, Pi), with one local memory you own. Nothing runs on our servers and nothing is exposed to the internet.
+- **What blank is:** a free, open-source personal operating system you run privately on your own computer — one calm, malleable window over the AI agents you already use (Claude Code, Codex, Antigravity), with one local memory you own. Nothing runs on our servers and nothing is exposed to the internet.
 - **What this installs:** clones the code into `~/blank`, creates your private data folder `~/.blank/`, starts the local background server at login (`127.0.0.1` only), installs the **Blank** desktop app into your app launcher, and opens the window.
 - End by asking: **Are you ready to install?**
 

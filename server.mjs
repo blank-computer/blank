@@ -937,6 +937,7 @@ const http = createServer(async (req, res) => {
       if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
       if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
       if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
+      if (h === 'antigravity') { const m = await import('./harness/antigravity.mjs').then(x => x.models()).catch(() => []); if (m.length) return json(res, 200, m); }
       const list = await threads();
       const found = list.find(t => t.harness === h && Array.isArray(t.models) && t.models.length)?.models ?? [];
       return json(res, 200, found);

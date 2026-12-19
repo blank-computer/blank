@@ -24,8 +24,9 @@ export function signedIn(out) {
   try { a = JSON.parse(out); } catch { return { signedIn: /sign in|log ?in|authenticat/i.test(out) ? false : null, plan: null }; }
   return { signedIn: true, plan: planOf(a) };
 }
-let cachedPlan = null;
-async function fetchPlan(server = acpServer('Antigravity', 'agy', ['acp', '--disable-telemetry'])) {
+let cachedPlan = null, cachedModels = null;
+// One throwaway ACP session tells both the plan and the models this account can use.
+async function fetchMeta(server = acpServer('Antigravity', 'agy', ['acp', '--disable-telemetry'])) {
   let s, timer;
   try {
     s = server({ onMessage: () => {}, onExit: () => {} });
@@ -33,12 +34,21 @@ async function fetchPlan(server = acpServer('Antigravity', 'agy', ['acp', '--dis
       (async () => {
         await s.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
         const r = await s.request('session/new', { cwd: '/tmp', mcpServers: [] });
+        const opt = (r?.configOptions ?? []).find(o => o.id === 'model' || o.category === 'model');
+        const models = opt?.options?.length ? opt.options.map(v => [v.value, v.name ?? v.value])
+          : (r?.models?.availableModels ?? []).map(m => [m.modelId ?? m.id, m.name ?? m.modelId ?? m.id]).filter(m => m[0]);
+        if (models.length) cachedModels = models;
         return r?._meta?.antigravity?.tier?.name ?? null;
       })(),
       new Promise(r => { timer = setTimeout(() => r(null), 6000); timer.unref?.(); }),
     ]);
   } catch { return null; }
   finally { clearTimeout(timer); s?.close(); }
+}
+const fetchPlan = fetchMeta;
+export async function models({ server } = {}) {
+  if (!cachedModels) { const plan = await fetchMeta(server); if (plan) cachedPlan ||= plan; }
+  return cachedModels ?? [];
 }
 export async function account({ server } = {}) {
   const res = signedIn(await cli(['usage', '--json']));

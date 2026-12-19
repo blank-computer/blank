@@ -2131,17 +2131,6 @@ function harnessRow(box, x) {
 // them, the same rows as Settings, kept up to date; Continue once one is. Settings brings it back. A harness whose state
 // is not known does not bring it up by itself.
 async function welcome(asked) {
-  const starter = sessionStorage.getItem('blank.starterPrompt');
-  if (!asked && starter) {
-    sessionStorage.removeItem('blank.starterPrompt');
-    const chosen = sessionStorage.getItem('blank.starterHarness') || state.harnesses?.[0] || 'claude';
-    sessionStorage.removeItem('blank.starterHarness');
-    openFresh(chosen);
-    $('text').value = starter;
-    openField(false, false);
-    saveDraft();
-    return;
-  }
   if (!asked) {
     const ob = await fetch('/onboarding/state', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
     if (ob) {

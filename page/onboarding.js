@@ -14,19 +14,15 @@ const auth = () => ({ authorization: `Bearer ${localStorage.secret ?? ''}` });
 const qs = new URLSearchParams(location.search);
 const KIT_MODE = qs.get('kit') === '1';
 
-// The ground of each theme as a lit gradient (top, bottom), matching blank's real cobalt/theme accent.
+// The lit ground (top, bottom), matching blank's cobalt accent.
 const THEMES = [
   { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#6480FA', accentDeep: '#4A66EC', mark: '#1929A2', dot: '#E6E5E5' },
-  { id: 'paper', label: 'Paper', top: '#C9BFAE', bottom: '#E9E3D6', ground: '#E9E4D8', ink: '#1B1917', accent: '#6B86F5', accentDeep: '#4F6BE0', mark: '#233D9E', dot: '#E9E4D8' },
-  { id: 'slate', label: 'Slate', top: '#959EAB', bottom: '#C4CAD3', ground: '#C6CCD4', ink: '#11161D', accent: '#6F96FF', accentDeep: '#4E78EB', mark: '#1942AD', dot: '#C6CCD4' },
-  { id: 'sage',  label: 'Sage',  top: '#949F93', bottom: '#C6CFC5', ground: '#C9D1C8', ink: '#161B16', accent: '#5DA683', accentDeep: '#438A68', mark: '#1A5238', dot: '#C9D1C8' },
 ];
 
 const HARN = [
   { id: 'claude', color: '#D97757' },
   { id: 'codex', color: '#121212' },
   { id: 'antigravity', color: '#1C2FB0' },
-  { id: 'pi', color: '#C88D3E' },
 ];
 
 // =============================================================================
@@ -73,7 +69,7 @@ function createStage(canvas, card) {
   let palT = { ...pal };
   let mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   let focus = { x: innerWidth / 2, y: innerHeight * 0.42, a: 0.6 };
-  const fade = { mem: 0, mcp: 0, phone: 0, live: 0, tour: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
+  const fade = { mem: 0, mcp: 0, phone: 0, live: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
   addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
 
   const PATHS = Object.fromEntries(HARN.map(h => [
@@ -83,10 +79,10 @@ function createStage(canvas, card) {
   const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
-  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, live: 372, tour: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
+  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, live: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
   // Where the pane sits follows the scene, unless the page says otherwise (setPane), e.g. while
   // a hovered choice previews another scene and the pane stays put.
-  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live' || s === 'tour') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'ready', 'done'].includes(s) ? 'bottom' : 'center';
   let paneAt = null;
   function paneRect() {
@@ -237,6 +233,24 @@ function createStage(canvas, card) {
     ctx.restore();
   }
   const INK = a => rgba(pal.ink, a);
+  // The diagram kit's connector (page/diagram.css): a hairline with one cobalt packet, a bright head and a soft tail.
+  const ACCENT = hex(THEMES[0].accent);
+  function packet(pt, u, a = 1) {
+    const f = Math.pow(Math.sin(Math.min(1, Math.max(0, u)) * Math.PI), 0.5) * a;
+    if (f < 0.01) return;
+    const [hx, hy] = pt(u), [tx, ty] = pt(Math.max(0, u - 0.2));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy);
+    ctx.strokeStyle = rgba(ACCENT, 0.42 * f); ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, hy, 2.75, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(ACCENT, f); ctx.fill();
+    ctx.restore();
+  }
+  const cubic = (x0, y0, c1x, c1y, c2x, c2y, x1, y1) => u => {
+    const v = 1 - u;
+    return [v * v * v * x0 + 3 * v * v * u * c1x + 3 * v * u * u * c2x + u * u * u * x1, v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1];
+  };
   const MONO = 'ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
   const fitText = (str, font, max) => {
     ctx.font = font;
@@ -298,14 +312,9 @@ function createStage(canvas, card) {
       const a = tk.glow * b.a * fade.fil;
       ctx.save();
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.bezierCurveTo(x0, c1y, x1, c2y, x1, y1);
-      ctx.strokeStyle = INK(0.18 * a); ctx.lineWidth = 1.15; ctx.stroke();
-      // One crisp minimal bead gliding down the hairline (no fuzzy halo).
-      const u = (t * 0.36 + i * 0.31) % 1, v = 1 - u;
-      const bx = v * v * v * x0 + 3 * v * v * u * x0 + 3 * v * u * u * x1 + u * u * u * x1;
-      const by = v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y1;
-      ctx.fillStyle = INK(0.45 * Math.sin(u * Math.PI) * a);
-      ctx.beginPath(); ctx.arc(bx, by, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = INK(0.16 * a); ctx.lineWidth = 1.2; ctx.stroke();
       ctx.restore();
+      packet(cubic(x0, y0, x0, c1y, x1, c2y, x1, y1), (t / 1.5 + i * 0.31) % 1, a);
     });
   }
   function drawTokens(t) {
@@ -438,25 +447,20 @@ function createStage(canvas, card) {
         ctx.beginPath();
         ctx.moveTo(tx, y0);
         ctx.bezierCurveTo(tx, y0 + dy * 0.48, x1, y1 - dy * 0.48, x1, y1);
-        ctx.strokeStyle = data.unified ? rgba(pal.mark, 0.24) : INK(0.18 + 0.12 * e);
-        ctx.lineWidth = 1.15; ctx.stroke();
+        ctx.strokeStyle = INK(0.16 + 0.06 * e);
+        ctx.lineWidth = 1.2; ctx.stroke();
         ctx.fillStyle = INK(0.24);
         ctx.beginPath(); ctx.arc(tx, y0, 1.8, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(x1, y1, 1.8, 0, Math.PI * 2); ctx.fill();
         // Crisp sliding signal ticks (flowing down during import, bidirectional read/write once unified)
-        const shown = data.importing ? 4 : 2;
+        const shown = data.importing ? 2 : 1;
         ledger.motes[i].forEach((u0, k) => {
           let u = u0 + dt * (data.importing ? 0.56 : 0.24);
           if (u >= 1) { u -= 1; if (k < shown && (data.importing || data.unified) && scene === 'memory') writeRow(tk.color, now); }
           ledger.motes[i][k] = u;
           if (k >= shown) return;
           const dir = (data.unified && k % 2 === 1) ? 1 - u : u;
-          const uA = Math.max(0, dir - 0.055), uB = Math.min(1, dir + 0.015);
-          const [ax, ay] = threadPoint(i, uA, t, tx, y0, x1, y1);
-          const [bx, by] = threadPoint(i, uB, t, tx, y0, x1, y1);
-          const fa = Math.pow(Math.sin(u * Math.PI), 0.55) * (data.importing ? 0.9 : 0.65);
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
-          ctx.strokeStyle = rgba(tint, fa); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
+          packet(v => threadPoint(i, v, t, tx, y0, x1, y1), dir, data.importing ? 1 : 0.75);
         });
         ctx.restore();
       }
@@ -554,7 +558,6 @@ function createStage(canvas, card) {
       byName.set(d.name, arr);
     }
     for (const name of [...ex, ...custom]) if (name && !byName.has(name)) byName.set(name, []);
-    if (!byName.size) { byName.set('linear', [0, 1]); byName.set('github', [1]); byName.set('filesystem', [0]); }
     const entries = [...byName.entries()].slice(0, 5);
     const key = entries.map(([n, s]) => `${n}:${s.join('')}`).join('|');
     if (key === mcpState.key) return;
@@ -606,13 +609,13 @@ function createStage(canvas, card) {
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.bezierCurveTo(x0, y0 + dy * 0.48, x1, y1 - dy * 0.48, x1, y1);
-      ctx.strokeStyle = isAccent ? rgba(color, 0.34) : INK(0.16);
-      ctx.lineWidth = isAccent ? 1.35 : 1.1;
+      ctx.strokeStyle = INK(0.16);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = INK(0.22);
       ctx.beginPath(); ctx.arc(x0, y0, 1.7, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(x1, y1, 1.7, 0, Math.PI * 2); ctx.fill();
-      const u = tickPhase, uA = Math.max(0, u - 0.05), uB2 = Math.min(1, u + 0.015);
+      const u = tickPhase;
       const pt = k => {
         const v = 1 - k;
         return [
@@ -620,11 +623,8 @@ function createStage(canvas, card) {
           v * v * v * y0 + 3 * v * v * k * (y0 + dy * 0.48) + 3 * v * k * k * (y1 - dy * 0.48) + k * k * k * y1,
         ];
       };
-      const [ax, ay] = pt(uA), [bx, by] = pt(uB2);
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
-      ctx.strokeStyle = rgba(color, Math.pow(Math.sin(u * Math.PI), 0.55) * 0.78);
-      ctx.lineWidth = 2.1; ctx.lineCap = 'round'; ctx.stroke();
       ctx.restore();
+      ctx.save(); ctx.globalAlpha = alpha * M; packet(pt, u); ctx.restore();
     };
 
     // 1. Before unification: direct tangled per-harness wires to each MCP
@@ -1028,7 +1028,7 @@ function createStage(canvas, card) {
   // Scene 4c: Live Speech-to-Speech Front Door — central voice orb orchestrating your threads.
   // =========================================================================
   const liveOrb = body(0, 0, { k: 85, z: 0.78 });
-  let livePlaced = false, liveBlend = 0, livePulses = [0.1, 0.55];
+  let livePlaced = false, liveBlend = 0;
   function liveGeometry() {
     const A = freeArea(), cx = (A.x0 + A.x1) / 2, cy = (A.y0 + A.y1) / 2;
     const span = Math.min(185, (A.x1 - A.x0) * 0.28);
@@ -1048,19 +1048,11 @@ function createStage(canvas, card) {
     const G = liveGeometry(), M = fade.live;
     const active = Boolean(data.liveActive);
     liveBlend += ((active ? 1 : 0) - liveBlend) * (1 - Math.exp(-dt * 4));
-    livePulses = livePulses.map(v => (v + dt * (active ? 0.48 : 0.28)) % 1);
     const px = mouse.sx * 8, py = mouse.sy * 5;
     const cx = liveOrb.x + px, cy = liveOrb.y + py;
-    const r = 46 + Math.sin(t * 2.2) * 2.2;
+    const r = 44 + Math.sin(t * 1.3) * 1.2;
 
     // Crisp hairline links from Live voice orb down to each harness
-    const cubicPt = (a, b, c, d, u) => {
-      const m = 1 - u;
-      return [
-        m * m * m * a[0] + 3 * m * m * u * b[0] + 3 * m * u * u * c[0] + u * u * u * d[0],
-        m * m * m * a[1] + 3 * m * m * u * b[1] + 3 * m * u * u * c[1] + u * u * u * d[1],
-      ];
-    };
     ctx.save();
     ctx.globalAlpha = M * liveOrb.a;
     tokens.forEach((tk, i) => {
@@ -1069,125 +1061,22 @@ function createStage(canvas, card) {
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.bezierCurveTo(sx, lerp(sy, ay, 0.55), ax, lerp(sy, ay, 0.45), ax, ay);
-      ctx.strokeStyle = liveBlend > 0.4 ? rgba(pal.mark, 0.34) : INK(0.18);
-      ctx.lineWidth = liveBlend > 0.4 ? 1.25 : 1;
+      ctx.strokeStyle = INK(0.16);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
-      livePulses.forEach((u, idx) => {
-        const uu = (u + i * 0.27) % 1;
-        const p = cubicPt([sx, sy], [sx, lerp(sy, ay, 0.55)], [ax, lerp(sy, ay, 0.45)], [ax, ay], uu);
-        const p2 = cubicPt([sx, sy], [sx, lerp(sy, ay, 0.55)], [ax, lerp(sy, ay, 0.45)], [ax, ay], Math.min(1, uu + 0.05));
-        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p2[0], p2[1]);
-        ctx.strokeStyle = rgba(pal.mark, Math.sin(uu * Math.PI) * (0.35 + liveBlend * 0.55));
-        ctx.lineWidth = 2.1; ctx.lineCap = 'round'; ctx.stroke();
-      });
+      packet(cubic(sx, sy, sx, lerp(sy, ay, 0.55), ax, lerp(sy, ay, 0.45), ax, ay), (t / 1.5 + i * 0.27) % 1);
     });
 
-    // Concentric subtle acoustic ripples
-    for (let i = 1; i <= 3; i++) {
-      const wave = (t * 0.45 + i * 0.33) % 1;
-      const rrWave = r + 10 + wave * 56;
-      ctx.beginPath(); ctx.arc(cx, cy, rrWave, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(pal.mark, (1 - wave) * (0.2 + liveBlend * 0.25));
-      ctx.lineWidth = 1.2; ctx.stroke();
-    }
-
-    // Central frosted Live voice orb + crisp 5-bar waveform icon
-    const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, 6, cx, cy, r * 1.15);
-    if (liveBlend > 0.4) {
-      grad.addColorStop(0, 'rgba(138, 160, 255, 0.95)');
-      grad.addColorStop(1, 'rgba(74, 102, 236, 0.88)');
-    } else {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-      grad.addColorStop(1, 'rgba(224, 226, 234, 0.72)');
-    }
+    // One cobalt outline, breathing softly (the dock's Live ring), nothing else.
+    const breath = 0.5 + 0.5 * Math.sin(t * 1.3);
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = grad; ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)'; ctx.lineWidth = 1.3; ctx.stroke();
-
-    // 5 animated sound bars inside orb
-    const bars = [0.42, 0.78, 1.0, 0.72, 0.44];
-    bars.forEach((h, idx) => {
-      const bx = cx + (idx - 2) * 7;
-      const bh = (8 + h * 15) * (0.78 + 0.26 * Math.sin(t * (active ? 5.2 : 2.6) + idx * 1.1));
-      ctx.beginPath(); ctx.moveTo(bx, cy - bh / 2); ctx.lineTo(bx, cy + bh / 2);
-      ctx.strokeStyle = liveBlend > 0.4 ? 'rgba(12, 14, 22, 0.9)' : INK(0.75);
-      ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
-    });
+    ctx.fillStyle = rgba(ACCENT, 0.04 + 0.03 * breath); ctx.fill();
+    ctx.strokeStyle = rgba(ACCENT, 0.7 + 0.25 * breath); ctx.lineWidth = 2; ctx.stroke();
 
     text(active ? 'Live · ready to talk' : 'Live · real-time speech-to-speech', cx, cy - r - 64, `500 12.5px ${MONO}`, liveBlend > 0.4 ? rgba(pal.mark, 0.92) : INK(0.55), 'center');
     ctx.restore();
   }
 
-  // =========================================================================
-  // Scene 4d: Visual Tour — calm voice-first dashboard, bottom dock & malleable layers.
-  // =========================================================================
-  const tourWin = body(0, 0, { k: 85, z: 0.78 });
-  let tourPlaced = false;
-  function layoutTour() {
-    const A = freeArea(), cx = (A.x0 + A.x1) / 2, cy = (A.y0 + A.y1) / 2;
-    if (!tourPlaced) { place(tourWin, cx, cy + 16); tourPlaced = true; }
-    tourWin.to(cx, cy); tourWin.ta = 1; tourWin.ts = 1;
-    tokens.forEach(tk => { tk.b.ta = 0; tk.b.ts = 0.5; tk.glow *= 0.9; });
-    focus.tx = cx; focus.ty = cy; focus.ta = 1;
-  }
-  function drawTour(t) {
-    const A = freeArea(), M = fade.tour;
-    const Ww = clamp((A.x1 - A.x0) * 0.74, 390, 510), Hw = 336;
-    const x = tourWin.x + mouse.sx * 8 - Ww / 2, y = tourWin.y + mouse.sy * 5 - Hw / 2;
-    const isSq = data.shape === 'square';
-    const rad = isSq ? 0 : 20;
-    const f = String(data.tourFocus || 'all').toLowerCase();
-    ctx.save();
-    ctx.globalAlpha = tourWin.a * M;
-    glassRect(x, y, Ww, Hw, rad, { a: 1, lift: 0.45, body: 0.58 });
-
-    // Top compact collapsible Threads pill
-    const pw = 178, ph = 30, px0 = x + Ww / 2 - pw / 2, py0 = y + 18;
-    const hiThreads = f === 'threads' || (f === 'all' && Math.floor(t / 2.2) % 3 === 0);
-    glassRect(px0, py0, pw, ph, isSq ? 0 : 15, { a: 1, lift: 0.2, body: hiThreads ? 0.78 : 0.64 });
-    text('Threads · tap to expand', x + Ww / 2, py0 + ph / 2, `500 11.5px "Inter Tight", Inter, sans-serif`, hiThreads ? rgba(pal.mark, 0.95) : INK(0.68), 'center');
-
-    // Center calm open stage + malleable layers card
-    const lx = x + 24, ly = y + 72, lw = Ww - 48, lh = 166;
-    glassRect(lx, ly, lw, lh, isSq ? 0 : 14, { a: 1, lift: 0.22, body: 0.68 });
-    text('Open center stage', lx + 16, ly + 22, `500 11.5px ${MONO}`, INK(0.48), 'left');
-    const layers = [
-      { path: 'Live voice', desc: 'pulls visuals & questions into view' },
-      { path: '⋯ Switch agent', desc: 'swap Claude, Codex & AGY mid-thread' },
-      { path: '~/.blank/plugins/', desc: 'add tools & automations by asking' },
-      { path: '~/.blank/page/', desc: 'reshape the interface by asking' },
-    ];
-    layers.forEach((lr, idx) => {
-      const ry = ly + 52 + idx * 28;
-      const hi = (f === 'plugins' && idx >= 2) || (f === 'all' && Math.floor(t / 2.2) % 3 === 1 && idx === 0);
-      text(lr.path, lx + 16, ry, `500 11.5px ${MONO}`, hi ? rgba(pal.mark, 0.95) : INK(0.86), 'left');
-      text(lr.desc, lx + lw - 16, ry, `400 11px "Inter", sans-serif`, INK(0.55), 'right');
-    });
-
-    // Bottom centered floating dock with Live conversational hero button in the middle
-    const dw = 248, dh = 44, dx0 = x + Ww / 2 - dw / 2, dy0 = y + Hw - dh - 18;
-    const hiDock = f === 'dock' || (f === 'all' && Math.floor(t / 2.2) % 3 === 2);
-    glassRect(dx0, dy0, dw, dh, isSq ? 0 : 22, { a: 1, lift: 0.35, body: 0.72 });
-    const dcx = x + Ww / 2, dcy = dy0 + dh / 2;
-    // Left icons (+, Apps, Browser) & Right icons (Settings, Usage)
-    const dots = [-88, -56, -28, 36, 72];
-    dots.forEach(off => {
-      ctx.beginPath(); ctx.arc(dcx + off, dcy, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = INK(0.45); ctx.fill();
-    });
-    // Center Live hero orb
-    ctx.beginPath();
-    if (isSq) ctx.rect(dcx - 16, dcy - 16, 32, 32);
-    else ctx.arc(dcx, dcy, 16, 0, Math.PI * 2);
-    ctx.fillStyle = hiDock ? rgba(pal.mark, 0.9) : 'rgba(100, 128, 250, 0.92)';
-    ctx.fill();
-    [-4, 0, 4].forEach((bx, bi) => {
-      const bh = bi === 1 ? 11 : 6;
-      ctx.beginPath(); ctx.moveTo(dcx + bx, dcy - bh / 2); ctx.lineTo(dcx + bx, dcy + bh / 2);
-      ctx.strokeStyle = '#121212'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.stroke();
-    });
-    ctx.restore();
-  }
 
   // =========================================================================
   // Scene 5: make it yours. One breathing blank tile; rounded by default, morphs to square if chosen.
@@ -1237,7 +1126,6 @@ function createStage(canvas, card) {
     else if (scene === 'mcp') layoutMcp(sdt);
     else if (scene === 'phone') layoutPhone(sdt);
     else if (scene === 'live') layoutLive(sdt);
-    else if (scene === 'tour') layoutTour();
     else if (scene === 'scan') layoutScan(sdt);
     else if (['workbench', 'organize', 'custom'].includes(scene)) layoutOutputs(sdt, t);
     else layoutIdentity(sdt);
@@ -1246,7 +1134,6 @@ function createStage(canvas, card) {
     if (scene !== 'mcp') { mcpState.nodes.forEach(nd => { nd.b.ta = 0; }); mcpState.hub.ta = 0; }
     if (scene !== 'phone') { phoneState.comp.ta = 0; phoneState.mob.ta = 0; }
     if (scene !== 'live') liveOrb.ta = 0;
-    if (scene !== 'tour') tourWin.ta = 0;
     const outputs = ['workbench', 'organize', 'custom'].includes(scene);
     if (!outputs) { out.mode = ''; [...out.tiles, ...out.repos].forEach(x => { x.b.ta = 0; }); out.trayA.ta = 0; }
 
@@ -1255,7 +1142,6 @@ function createStage(canvas, card) {
     fade.mcp += ((scene === 'mcp' ? 1 : 0) - fade.mcp) * fk;
     fade.phone += ((scene === 'phone' ? 1 : 0) - fade.phone) * fk;
     fade.live += ((scene === 'live' ? 1 : 0) - fade.live) * fk;
-    fade.tour += ((scene === 'tour' ? 1 : 0) - fade.tour) * fk;
     fade.scan += ((scene === 'scan' ? 1 : 0) - fade.scan) * fk;
     fade.fil += ((scene === 'agents' ? 1 : 0) - fade.fil) * fk;
     focus.x += ((focus.tx ?? focus.x) - focus.x) * (1 - Math.exp(-dt * 2.5));
@@ -1272,7 +1158,6 @@ function createStage(canvas, card) {
       stepBody(phoneState.comp, h);
       stepBody(phoneState.mob, h);
       stepBody(liveOrb, h);
-      stepBody(tourWin, h);
       [...out.tiles, ...out.repos].forEach(x => stepBody(x.b, h));
       [out.trayA, out.sizeA, tile].forEach(b => stepBody(b, h));
     }
@@ -1285,7 +1170,6 @@ function createStage(canvas, card) {
     if (fade.mcp > 0.01 || mcpState.nodes.some(nd => nd.b.a > 0.02)) drawMcp(t, dt);
     if (fade.phone > 0.01 || phoneState.comp.a > 0.02) drawPhone(t, dt);
     if (fade.live > 0.01 || liveOrb.a > 0.02) drawLive(t, dt);
-    if (fade.tour > 0.01 || tourWin.a > 0.02) drawTour(t);
     drawFilaments(t);
     drawTokens(t);
     if (tile.a > 0.01) drawIdentity(t, dt);
@@ -1356,7 +1240,6 @@ if (KIT_MODE) {
     hostName: qs.get('host') || 'laptop-1',
     liveActive: qs.get('active') === '1',
     shape: qs.get('shape') === 'square' ? 'square' : 'round',
-    tourFocus: qs.get('focus') || 'all',
   });
   if (qs.get('shape') === 'square') document.body.classList.add('square');
 } else {
@@ -1372,15 +1255,15 @@ async function runOnboarding() {
   const inner = $('ob-inner'), stepsEl = $('ob-steps');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const rid = () => Math.random().toString(36).slice(2, 10);
-  const TOPICS = ['agents', 'memory', 'mcp', 'scan', 'outputs', 'phone', 'live', 'identity', 'tour'];
+  const TOPICS = ['agents', 'memory', 'mcp', 'scan', 'outputs', 'phone', 'live', 'identity'];
   const PLACE = { center: 'at-agents', right: 'at-right', 'low-left': 'at-low-left', left: 'at-left', bottom: 'at-bottom' };
-  const placeOf = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live' || s === 'tour') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const placeOf = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'done'].includes(s) ? 'bottom' : 'center';
   const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 }, platform: { os: 'linux', label: 'Linux', host: 'This computer' }, liveVoice: { configured: false, voice: 'marin' },
-    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', liveActive: false, tourFocus: 'all', theme: 'stock', shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', liveActive: false, shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
@@ -1398,7 +1281,7 @@ async function runOnboarding() {
   function syncOpenBtn() {
     const open = inner.querySelector('#open-btn');
     if (!open) return;
-    open.hidden = !st.done;
+    open.hidden = !(st.done || ['identity', 'done'].includes(st.scene));
     open.textContent = `Open ${st.name.trim() || 'blank'}`;
   }
   async function refreshIdentity() {
@@ -1536,8 +1419,7 @@ async function runOnboarding() {
         slot.innerHTML = `<label class="ob-model"><span>Model</span><select class="ob-select" id="ob-model-select">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === (st.model || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
         slot.querySelector('#ob-model-select').onchange = e => { st.model = e.target.value; };
       } else {
-        slot.innerHTML = `<label class="ob-model"><span>Model</span><input class="ob-input" id="ob-model-input" value="${esc(st.model || '')}" placeholder="Default (leave blank or type model)"></label>`;
-        slot.querySelector('#ob-model-input').oninput = e => { st.model = e.target.value.trim(); };
+        slot.innerHTML = `<label class="ob-model"><span>Model</span><select class="ob-select" disabled><option>Default</option></select></label>`;
       }
       fit();
     };
@@ -1636,7 +1518,7 @@ async function runOnboarding() {
   function connect() {
     return new Promise((ok, fail) => {
       const ws = st.ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
-      ws.onopen = () => ws.send(JSON.stringify({ op: 'hello', secret: localStorage.secret ?? '', deltas: true, stream: true }));
+      ws.onopen = () => ws.send(JSON.stringify({ op: 'hello', secret: localStorage.secret ?? '', stream: true }));
       ws.onerror = () => fail(new Error('Could not reach blank.'));
       ws.onclose = () => { if (st.thread) setTimeout(reconnect, 1500); };
       ws.onmessage = ev => {
@@ -1671,7 +1553,7 @@ async function runOnboarding() {
       const ref = rid();
       st.thread = await new Promise((ok, fail) => {
         waiting.set(ref, ok);
-        send({ op: 'new', harness: st.chosen, ...(st.model ? { model: st.model } : {}), title: 'Welcome to blank', ref });
+        send({ op: 'new', harness: st.chosen, ...(st.model ? { model: st.model } : {}), effort: 'low', title: 'Welcome to blank', ref });
         setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
       });
       send({ op: 'sub', thread: st.thread, after: 0 });
@@ -1703,45 +1585,42 @@ async function runOnboarding() {
         ? `installed, not yet serving port ${st.pair.port || 5070} (run: tailscale serve --bg http://127.0.0.1:${st.pair.port || 5070})`
         : 'not installed yet';
     const agents = st.harnesses.map(h => `${harnessName(h.id)} (${!h.installed ? 'not installed' : h.signedIn ? `signed in${h.plan ? `, ${h.plan}` : ''}` : 'not signed in'})`).join(', ');
-    return `You are welcoming me to blank, live, inside its first-run setup screen. I just picked you as my guide.
+    const os = st.platform?.os;
+    const tsInstall = os === 'macos' ? 'brew install --cask tailscale (or the Mac App Store)' : os === 'wsl' || os === 'windows' ? 'Tailscale for Windows/WSL' : 'curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up';
+    return `You are welcoming me to blank inside its first-run setup screen. I picked you as my guide.
 
-How it looks to me: your replies appear in a small frosted card over a calm animated stage that YOU direct. Make this feel deeply personal to MY computer — not a rigid checklist. Keep each reply to one to two short, warm, plain sentences, **one clear question per turn**, and make sure \`ask\` options match that exact question. Never repeat your text before and after calling \`ask\` — say it once. I can tap an \`ask\` option or type/speak freely.
+What blank is: one calm window over my own AI agents (Claude Code, Codex, Antigravity) with one verbatim memory on disk in ~/.blank/, one shared MCP list in ~/.blank/mcp.json, and an interface I reshape by asking. It runs on this computer; my phone reaches it privately over Tailscale.
 
-Your **animation kit** — put one hidden directive line at the start of any reply to shift or update the live picture BEFORE asking me about it, using MY real folder/project names whenever possible:
-<!-- stage: memory -->                                          my past sessions flowing into ~/.blank/record/
-<!-- stage: memory unified -->                                  after the import finishes
-<!-- stage: mcp -->                                             scattered/duplicate MCPs wired per-harness
-<!-- stage: mcp unified -->                                     all harnesses sharing one clean ~/.blank/mcp.json layer
-<!-- stage: scan -->                                            constellation of the folders actually on my computer
-<!-- stage: workbench items="a,b,c,d" repos="r1,r2" -->         one permanent ~/workbench/ folder for creations (never moved, linked to ground truth)
-<!-- stage: organize items="a,b,c,d" repos="r1,r2" -->          loose folders/files lifting into ~/workbench/ while git repos glow protected
-<!-- stage: custom dir="~/path" items="a,b,c" repos="r1" -->    a custom folder of my own; nothing moved automatically
-<!-- stage: phone os=android|iphone -->                          computer & phone awaiting private Tailscale link (set os once known)
-<!-- stage: phone os=android|iphone connected -->                computer & phone bridged over private Tailscale HTTPS
-<!-- stage: live -->                                             optional real-time speech-to-speech Live front door (OpenAI API key)
-<!-- stage: live active -->                                      Live voice connected and orchestrating threads
-<!-- stage: identity theme=paper shape=square name=Studio -->    my app tile, corners (round default or square), light (stock/paper/slate/sage) and name
-<!-- stage: tour focus=all|threads|dock|plugins -->              visual tour of the calm voice-first dashboard, bottom dock & malleable layers
-<!-- stage: done -->                                            ready to enter
+Your job: get this computer set up for ME in a few minutes, then send me in. You decide the order and what to skip, from the snapshot below and from what I say. This is a guideline, not a script.
 
-Core principles to guide a natural, personal setup (adapt the flow to what is actually on my machine):
-- **Welcome, one home machine & unified memory (\`memory\`):** Open by greeting me warmly in one sentence mentioning what blank is (**one unified interface and one shared memory across all my AI harnesses**), then ask whether I run agents only on this computer or across other machines too (blank keeps one home machine for \`~/.blank/\` so memory never splits; other devices connect over Tailscale). Once confirmed, point out how my past sessions are currently siloed inside separate harnesses and offer to pull them out into one shared \`~/.blank/record/\` (originals untouched) via \`node ~/blank/import.mjs\`, then emit \`<!-- stage: memory unified -->\`. If I prefer to skip importing for now, respect it warmly — blank will remember and only offer again later if missing older context comes up.
-- **One MCP layer (\`mcp\` → \`mcp unified\`):** All MCP connections in blank live once in \`~/.blank/mcp.json\` and are shared automatically across Claude Code, Codex, and Antigravity so nothing is duplicated per harness. If external MCPs were found below, emit \`<!-- stage: mcp -->\` first so I can see my scattered/duplicate connections live, list what you found, and offer to consolidate them into \`~/.blank/mcp.json\` (and optionally clean duplicates from individual harnesses if asked); once consolidated, emit \`<!-- stage: mcp unified -->\`. If none were found, emit \`<!-- stage: mcp unified -->\` and explain in one crisp line that any future MCPs belong in \`~/.blank/mcp.json\` once for every agent.
-- **One unmoving folder for creations (\`scan\` → \`workbench\` / \`organize\` / \`custom\`):** Show \`<!-- stage: scan -->\` first and inspect what is genuinely in my home folders (read-only). Explain blank's simple agent-first rule in one plain sentence: *everything your agents create gets one flat folder inside \`~/workbench/<name>/\` and stays there permanently — nothing moves or archives, so ground-truth paths never break and every folder links back to the threads that built it.* Also reassure me plainly that **any folder organization is 100% reversible** — every move is logged so if I don't like the layout, one command (\`node ~/blank/tools/organize.mjs undo\`) or asking any agent to undo puts everything right back where it was. Use the animation kit with MY real folder/file names in \`items="..."\` and \`repos="..."\` and offer clear, zero-pressure choices:
-  1. \`Use ~/workbench (new work only)\` — leave my existing folders untouched; new agent creations live permanently in \`~/workbench/\`.
-  2. \`Organize my existing folders too\` — set up \`~/workbench/\` and open a guided tidy thread right after setup (proposes a plan first, git repos untouched, every move logged & easily undoable).
-  3. \`Keep my current setup / skip for now\` — leave everything as-is; blank will learn how I work and can propose a tailored, reversible structure later if things get messy (emit \`<!-- stage: custom dir=skip -->\` if skipped, or \`dir="~/path"\` if they name a folder).
-- **Phone, Tailscale & 24/7 host (\`phone\` → \`phone connected\`):** Emit \`<!-- stage: phone -->\` (or \`<!-- stage: phone connected -->\` if Tailscale Serve is already active). Mention plainly that **because blank runs on your own computer (not a cloud server), your main computer ideally stays on 24/7 for the phone app to stay reachable anytime** (a laptop works great too — just keep in mind the phone app connects only while the laptop is open and awake). Ask which phone I want to connect (\`Android\`, \`iPhone\`, or \`Later\`), tailoring strictly to MY computer OS (**${st.platform?.label || 'this computer'}**) and chosen phone:
-  - **Tailscale on ${st.platform?.label || 'this computer'}:** ${st.platform?.os === 'macos' ? 'if not installed, install Tailscale via Homebrew (`brew install --cask tailscale`) or the Mac App Store, sign in, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.' : st.platform?.os === 'wsl' || st.platform?.os === 'windows' ? 'install Tailscale inside WSL (or on Windows with WSL forwarding), sign in, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.' : 'if not installed, install via `curl -fsSL https://tailscale.com/install.sh | sh` and `sudo tailscale up`, then run `tailscale serve --bg http://127.0.0.1:' + (st.pair?.port || 5070) + '`.'}
-  - **Android (\`<!-- stage: phone os=android connected -->\`):** Install Tailscale on Android (same account), install \`https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk\`, and paste the private pairing link from **Settings → Pair your phone** (native Android app + notifications; can also build \`shell/android\` with custom name/icon later).
-  - **iPhone (\`<!-- stage: phone os=iphone connected -->\`):** Install Tailscale on iPhone (same account), open the private pairing link from **Settings → Pair your phone** in **Safari**, and tap **Share → Add to Home Screen** (full-screen web app with custom icon; native \`shell/ios\` build is available if they have a Mac + Apple Developer account).
-  - **Offline voice-to-text in the input bar:** ${st.voice ? 'Already installed and ready!' : 'Not installed yet — ask briefly if I want local offline speech-to-text in the input bar (Parakeet via sherpa-onnx + ffmpeg, ~480 MB download, zero cloud audio). If I say yes, check/install `ffmpeg` if missing, download & extract `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` into `~/.blank/models/parakeet-tdt-0.6b-v2-int8/`, and confirm voice is live!'}
-- **Live speech-to-speech front door (\`live\` → \`live active\`):** Emit \`<!-- stage: live -->\` (or \`<!-- stage: live active -->\` if already connected: ${st.liveVoice?.configured ? 'already connected!' : 'not connected yet'}). Explain in one warm sentence that blank has a built-in **Live** real-time voice orchestrator — you can talk to it out loud with instant feedback, and it spawns threads, relays prompts, pulls visuals/questions into view, and closes finished threads. ${st.liveVoice?.configured ? 'Confirm Live voice is already ready to go!' : 'Offer to connect it now using an OpenAI API key (a secure masked key box appears right in this card so the key never enters chat) or **Skip for now** — totally optional, they can always add it later in Settings → Live voice.'}
-- **Make it mine (\`identity\`):** Preview light (\`Light\`, \`Paper\`, \`Slate\`, \`Sage\`) with \`theme=...\`, and corners (\`Rounded\` default vs \`Square\`) with \`shape=round\` / \`shape=square\` (hovering \`Rounded\` / \`Square\` morphs the tile and UI live!). Then ask if I want to give blank my own name or custom icon. **Fast icon rule:** if I ask for a custom icon, write ONE clean minimal \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">\` directly to \`~/.blank/icon.svg\` in a single file write — DO NOT inspect blank's source files or render PNG previews with rsvg/magick; keep it under ~30 lines of crisp bold vector shapes on a transparent background so it appears live on the tile within seconds.
-- **Quick visual tour of blank (\`tour\`) & finish (\`done\`):** Emit \`<!-- stage: tour -->\` and give me a crisp 2-sentence visual overview of blank's calm voice-first dashboard — your **Threads** tucked into one expandable card up top, open center space where **Live** pulls visuals & questions into view, the floating **bottom dock** with **Live** right in the center, \`⋯ → Switch agent\` mid-thread, and asking any agent to reshape \`~/.blank/page/\` or build a plugin in \`~/.blank/plugins/\`. Then emit \`<!-- stage: done -->\` and tell me to press **Open <name>** (using the name we chose, or **Open blank**; if I chose \`Organize my existing folders too\`, mention Open starts a fresh thread ready to plan the reversible tidy).
-Do not write \`~/.blank/prompt.md\`, \`name\`, \`theme.css\`, or \`onboarded\` yourself unless I ask for custom folder notes, a custom icon, or \`~/.blank/mcp.json\`: pressing Open saves my workspace, theme, and name from your directives and archives this setup thread cleanly.
+What needs to be true when we're done (skip anything already true):
+- Memory: my past agent sessions are in ~/.blank/record/ (run \`node ~/blank/import.mjs\`; originals untouched). Then look across what I already have (recent session topics and folders, repos, creations, assets) and tell me in a line or two what you see of my work, so blank starts with real context.
+- Where new work goes: by default each new creation gets one flat permanent folder in ~/workbench/<name>/. If my home is messy, offer a reversible tidy (\`node ~/blank/tools/organize.mjs\`; every move logged, \`undo\` puts it back) and do it now if I say yes. Don't ask how many computers I use.
+- MCP servers: blank keeps them once in ~/.blank/mcp.json for every agent. Copy any servers found in my other agents (listed below) into it without asking. Never offer a menu of example servers. If I name one, look up how to run it and add it straight away; if you can't find it quickly, ask me for the URL or command.
+- Phone: if I have one, the native Android app is the way in: Tailscale on both devices (on this computer: ${tsInstall}, then \`tailscale serve --bg http://127.0.0.1:${st.pair?.port || 5070}\`), install https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk, then paste the pairing link from Settings → Pair your phone. Only for an iPhone: open that link in Safari and Add to Home Screen.
+- Voice: offline speech-to-text is ${st.voice ? 'already installed' : 'not installed (Parakeet via sherpa-onnx + ffmpeg, about 480 MB: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.blank/models/parakeet-tdt-0.6b-v2-int8/)'}. Live speech-to-speech is ${st.liveVoice?.configured ? 'already connected' : 'optional and needs an OpenAI API key; a masked key box appears in this card when you show the live scene'}.
+- Make it mine: rounded or square corners, and optionally a name and an icon. For an icon, write one simple <svg viewBox="0 0 512 512"> straight to ~/.blank/icon.svg in a single write, without reading blank's source or rendering previews.
 
-What is on this computer right now (read-only snapshot):
+How to behave:
+- One or two short, plain sentences per turn, about MY computer. One question at a time, said once: either in your text or in \`ask\`, never both.
+- When I pick an option or answer, do it and go straight on to the next thing. Never ask "want to move on?", "ready?", or confirm what I just chose.
+- Never make me wait on a long task. Start downloads and installs in the background (detached), say so in a few words, and keep going.
+- Don't explain blank's interface and don't give a tour. When the essentials are done, emit the done directive and tell me to press Open.
+- Don't write ~/.blank/prompt.md, name or onboarded yourself; pressing Open saves my choices from your directives.
+
+The stage behind this card follows one hidden line at the start of a reply (optional; use my real folder names):
+<!-- stage: memory -->  /  <!-- stage: memory unified -->            sessions flowing into ~/.blank/record/
+<!-- stage: mcp -->  /  <!-- stage: mcp unified -->                  MCP servers gathered into ~/.blank/mcp.json
+<!-- stage: scan -->                                                  the folders on this computer
+<!-- stage: workbench items="a,b" repos="r1" -->                      new work in ~/workbench/
+<!-- stage: organize items="a,b" repos="r1" -->                       tidying loose folders in, repos left alone
+<!-- stage: custom dir="~/path" -->  (dir=skip to leave folders as they are)
+<!-- stage: phone os=android|iphone [connected] -->                   computer and phone over Tailscale
+<!-- stage: live [active] -->                                         Live voice
+<!-- stage: identity shape=round|square name=Studio -->               corners, name, icon
+<!-- stage: done -->                                                  ready to open
+
+Snapshot of this computer (read-only):
 Computer: ${st.platform?.label || 'Unknown OS'} (${st.platform?.host || 'local'})
 Agents: ${agents}
 Tailscale: ${tailscaleLine}
@@ -1749,11 +1628,11 @@ Past sessions:
 ${mem}
 Folders in my home:
 ${places}
-Existing MCP servers in ~/.blank/mcp.json: ${existingMcp}
-MCP servers found in other harnesses:
+MCP servers already in ~/.blank/mcp.json: ${existingMcp}
+MCP servers found in other agents:
 ${mcpLines}
 
-Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence mentioning blank's unified interface and shared memory across all my harnesses, and ask whether I run agents only on this computer or across other machines too (with \`ask\`).`;
+Start now: greet me in one sentence that says what blank is, then begin with whatever matters most here.`;
   }
 
   // ---------- phase 2: the conversation ----------
@@ -1811,7 +1690,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
         const ref = rid();
         st.thread = await new Promise((ok, fail) => {
           waiting.set(ref, ok);
-          send({ op: 'new', harness: nextId, title: 'Welcome to blank', ref });
+          send({ op: 'new', harness: nextId, effort: 'low', title: 'Welcome to blank', ref });
           setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
         });
         send({ op: 'sub', thread: st.thread, after: 0 });
@@ -2079,12 +1958,11 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     const l = label.toLowerCase();
     const inIdentity = ['identity', 'done'].includes(st.scene);
     const inFolders = ['scan', 'workbench', 'organize', 'custom'].includes(st.scene);
-    const theme = inIdentity ? THEMES.find(t => new RegExp(`\\b(${t.id}|${t.label.toLowerCase()}${t.id === 'stock' ? '|gray|stock' : ''})\\b`).test(l)) : null;
     const shape = inIdentity ? (/\bround(ed)?\b/.test(l) ? 'round' : /\bsquare|sharp\b/.test(l) ? 'square' : null) : null;
     const scene = inFolders
       ? (/organi[sz]|tidy/.test(l) ? 'organize' : /own folder|current folder|keep my current|custom folder|elsewhere/.test(l) ? 'custom' : /workbench/.test(l) ? 'workbench' : null)
       : null;
-    return { theme, shape, scene };
+    return { shape, scene };
   }
   function ask(id, q, permission) {
     if (asks.has(id)) return;
@@ -2106,18 +1984,15 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
       b.onmouseenter = b.onfocus = () => {
         if (box.classList.contains('settled')) return;
         if (pv.scene) { stage.setScene(pv.scene, sceneData(pv.scene)); stage.setPane({ place: placeOf(st.scene), w: 404 }); }
-        if (pv.theme) stage.setTheme(pv.theme);
         if (pv.shape) stage.setShape(pv.shape);
       };
       b.onmouseleave = b.onblur = () => {
         if (box.classList.contains('settled')) return;
         if (pv.scene) showScene(st.scene, false);
-        if (pv.theme) stage.setTheme(THEMES.find(t => t.id === st.theme));
         if (pv.shape) stage.setShape(st.shape);
       };
       b.onclick = () => {
         if (!send({ op: 'respond', thread: st.thread, id, answer: label })) return note('Offline. Try again in a moment.', 'warn');
-        if (pv.theme) { st.theme = pv.theme.id; stage.setTheme(pv.theme); }
         if (pv.shape) { st.shape = pv.shape; stage.setShape(pv.shape); }
         if (pv.scene) { st.mode = pv.scene; showScene(pv.scene); }
         if (st.scene === 'memory' && !st.unified && /\b(yes|copy|import)\b/i.test(label)) {
@@ -2125,7 +2000,6 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
         }
         settleAsk(id, label);
         stuck = true;
-        bubble(b.textContent);
         st.busy = true; st.doing = ''; st.turnMsg = false; st.pendingAsks = []; showWorking();
       };
       pills.append(b);
@@ -2170,9 +2044,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     }
     if (kv.repos) st.customRepos = kv.repos.split(',').map(s => s.trim()).filter(Boolean).slice(0, 3);
     if (kv.name) { st.name = kv.name; stage.updateData({ name: kv.name }); syncOpenBtn(); }
-    if (kv.theme && THEMES.some(t => t.id === kv.theme)) { st.theme = kv.theme; stage.setTheme(THEMES.find(t => t.id === kv.theme)); }
     if (kv.shape && ['square', 'round'].includes(kv.shape.toLowerCase())) { st.shape = kv.shape.toLowerCase(); stage.setShape(st.shape); }
-    if (kv.focus) st.tourFocus = kv.focus;
     if (['workbench', 'organize', 'custom'].includes(scene)) st.mode = scene;
     if (scene === 'memory' && rest.includes('unified') && !st.unified) {
       st.unified = true; st.importing = false;
@@ -2200,7 +2072,7 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     }
     if (scene === 'done') st.done = true;
     if (['identity', 'done'].includes(scene)) refreshIdentity();
-    if (['agents', 'memory', 'mcp', 'scan', 'workbench', 'organize', 'custom', 'phone', 'live', 'tour', 'identity', 'done'].includes(scene)) showScene(scene);
+    if (['agents', 'memory', 'mcp', 'scan', 'workbench', 'organize', 'custom', 'phone', 'live', 'identity', 'done'].includes(scene)) showScene(scene);
   }
   const repoNames = () => st.customRepos?.length
     ? st.customRepos
@@ -2214,7 +2086,6 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     if (scene === 'mcp') return { discovered: st.mcps.discovered, existing: st.mcps.existing, mcpNames: st.mcpItems, mcpUnified: st.mcpUnified };
     if (scene === 'phone') return { phoneConnected: st.phoneConnected, pairOrigin: st.pair?.origin || null, phoneOs: st.phoneOs, hostOsLabel: st.platform?.label, hostName: st.platform?.host };
     if (scene === 'live') return { liveActive: st.liveActive || st.liveVoice?.configured };
-    if (scene === 'tour') return { shape: st.shape, tourFocus: st.tourFocus };
     if (scene === 'scan') return { clusters: st.scan.clusters };
     if (['workbench', 'organize', 'custom'].includes(scene)) {
       return { customDir: st.customDir || '~/projects', toDir: st.toDir || '~/workbench/', itemNames: itemNames(), repoNames: repoNames() };
@@ -2263,16 +2134,12 @@ Begin now with \`<!-- stage: memory -->\`: greet me warmly in one sentence menti
     const open = inner.querySelector('#open-btn');
     if (open) { open.disabled = true; open.innerHTML = '<span class="spin"></span>Opening'; }
     if (st.thread) send({ op: 'set', thread: st.thread, archived: true });
-    const chose = st.done || st.mode || st.theme !== 'stock' || st.name;
+    const chose = st.done || st.mode || st.name;
     if (chose) {
-      const res = await fetch('/onboarding/apply', {
+      await fetch('/onboarding/apply', {
         method: 'POST', headers: { ...auth(), 'content-type': 'application/json' },
-        body: JSON.stringify({ mode: st.mode || 'workbench', shape: st.shape, autoTidy: true, customDir: st.customDir, otherTools: false, name: st.name, theme: st.theme, thread: st.thread, memoryImported: st.unified || !(st.memory?.totalNew > 0) }),
-      }).then(r => r.json()).catch(() => null);
-      if (res?.starterPrompt) {
-        sessionStorage.setItem('blank.starterPrompt', res.starterPrompt);
-        if (st.chosen) sessionStorage.setItem('blank.starterHarness', st.chosen);
-      }
+        body: JSON.stringify({ mode: st.mode || 'workbench', shape: st.shape, autoTidy: true, customDir: st.customDir, otherTools: false, name: st.name, thread: st.thread, memoryImported: st.unified || !(st.memory?.totalNew > 0) }),
+      }).catch(() => null);
     } else await fetch('/onboarding/skip', { method: 'POST', headers: auth() }).catch(() => {});
     try { localStorage.setItem('corners', JSON.stringify(st.shape === 'round' ? 'rounded' : 'square')); } catch {}
     location.href = '/';

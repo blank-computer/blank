@@ -55,9 +55,9 @@ test('onboarding scans home read-only and applies workspace rules non-destructiv
     assert.ok(scan.clusters.some(c => c.name === 'Desktop' && c.files === 1));
 
     assert.equal(isOnboarded(root), false);
-    const res = applyOnboarding(root, home, { mode: 'organize', autoTidy: true, name: 'studio', theme: 'paper' });
+    const res = applyOnboarding(root, home, { mode: 'organize', autoTidy: true, name: 'studio' });
     assert.equal(res.ok, true);
-    assert.ok(res.starterPrompt && res.starterPrompt.includes('~/workbench/'));
+    assert.equal(res.starterPrompt, undefined);
     assert.equal(isOnboarded(root), true);
     assert.equal(existsSync(join(home, 'workbench')), true);
 
@@ -66,7 +66,7 @@ test('onboarding scans home read-only and applies workspace rules non-destructiv
     assert.ok(prompt.includes('~/workbench/<name>/'));
     assert.ok(prompt.includes('~/Projects'));
     assert.equal(readFileSync(join(root, 'name'), 'utf8').trim(), 'studio');
-    assert.ok(readFileSync(join(root, 'theme.css'), 'utf8').includes('#E9E4D8'));
+    assert.equal(existsSync(join(root, 'theme.css')), false);
 
     // Re-applying replaces only the workspace block cleanly without duplicating it.
     applyOnboarding(root, home, { mode: 'custom', customDir: '~/code' });

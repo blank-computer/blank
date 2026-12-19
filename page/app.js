@@ -1169,6 +1169,7 @@ function webView(src, tab = null) {
       } else globalThis.blankView(info);
     };
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) v.addEventListener(e, said);
+    v.addEventListener('did-fail-load', e => { if (e.isMainFrame && e.validatedURL) catchSigninRedirect(e.validatedURL); });
     v.src = src || 'about:blank';
     // Its methods throw until the guest's first dom-ready: an address typed before it waits for it.
     const load = u => v.loadURL(u).catch(() => {});
@@ -1211,7 +1212,44 @@ function place() {
   shell.view(JSON.stringify({ tab, ...(url ? { url } : {}), rect, radius, mini: Boolean(web.mini), ...(web.mini && { full: { w: web.mini.w, h: web.mini.h } }) }));
 }
 // What the shell's web view says: the address line and the three icons follow it.
+let pendingSignin = null;
+function signinRedirectPrefix(url) {
+  try {
+    const r = new URL(url).searchParams.get('redirect_uri');
+    if (r && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(r)) return r;
+  } catch {}
+  return null;
+}
+function catchSigninRedirect(url) {
+  const p = pendingSignin;
+  if (!p || !url) return false;
+  const matched = p.prefix
+    ? url.startsWith(p.prefix) && (url.includes('?') || url.includes('#'))
+    : /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/.*[?&#](?:code|error)=/i.test(url);
+  if (!matched) return false;
+  pendingSignin = null;
+  const tab = web.activeTab;
+  if (tab) closeTab(tab.id);
+  closePanel();
+  flash(`Finishing ${harnessName(p.harness)} sign-in…`);
+  fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: p.harness, op: 'code', code: url }) })
+    .then(r => r.json(), () => null)
+    .then(r => {
+      if (!r) return flash('Offline: try again once it is back.');
+      if (r.harnesses) {
+        settingsCache.harnesses = r.harnesses;
+        state.harnesses = r.harnesses.filter(x => x.installed).map(x => x.id);
+        state.signedIn = r.harnesses.filter(x => x.signedIn).map(x => x.id);
+        if (p.box?.isConnected) harnesses(p.box, r.harnesses);
+      }
+      if (r.error) return flash(r.error);
+      const err = r.harnesses?.find(x => x.id === p.harness)?.signin?.error;
+      flash(err || `Signed in to ${harnessName(p.harness)}.`);
+    });
+  return true;
+}
 globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
+  if (catchSigninRedirect(url)) return;
   Object.assign(web, { url, title, loading: Boolean(loading) });
   if (web.activeTab && !web.el?.key) {
     Object.assign(web.activeTab, {
@@ -2011,6 +2049,7 @@ function harnessRow(box, x) {
   const row = h('div', 'harness'), name = h('p', 'from'), s = x.signin, NAME = harnessName(x.id);
   let chosenProvider = x.providers?.[0]?.[0];
   const act = async (op, code) => {
+    if (op === 'cancel' && pendingSignin?.harness === x.id) pendingSignin = null;
     const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code, ...(op === 'start' && chosenProvider ? { provider: chosenProvider } : {}) }) })
       .then(r => r.json(), () => null);
     if (!r) return flash('Offline: try again once it is back.');
@@ -2030,7 +2069,12 @@ function harnessRow(box, x) {
   if (s && !s.error) {
     const open = h('a', 'link', shell ? 'Open in the browser' : 'Open the sign-in page'), copy = h('button', null, 'Copy link');
     Object.assign(open, { href: s.url, target: '_blank', rel: 'noopener' });
-    if (shell) open.onclick = e => { e.preventDefault(); closeSheet(); openBrowser(s.url); };
+    if (shell) open.onclick = e => {
+      e.preventDefault();
+      pendingSignin = s.paste ? { harness: x.id, prefix: signinRedirectPrefix(s.url), box } : null;
+      closeSheet();
+      openBrowser(s.url, { newTab: web.tabs.length > 0 });
+    };
     copy.onclick = () => navigator.clipboard?.writeText(s.url).then(() => { copy.textContent = 'Copied'; }, () => flash('Copy it by hand.'));
     row.append(h('p', 'hint', `Sign in to ${NAME} with your subscription on its own page (here, or on any device).`), pairOf(open, copy));
     if (s.code) row.append(h('p', 'hint', 'Then type this code there:'), pairOf(h('code', null, s.code)),

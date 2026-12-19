@@ -303,11 +303,11 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
   fun destroy() { views.values.forEach { root.removeView(it); it.destroy() }; views.clear() }
 
   private val loadings = HashMap<String, Boolean>()
-  private fun tell(v: WebView, tab: String = activeTab) {
+  private fun tell(v: WebView, tab: String = activeTab, url: String? = null) {
     if (tab != activeTab) return
     val p = page() ?: return
     val state = JSONObject()
-      .put("url", v.url ?: "").put("title", v.title ?: "")
+      .put("url", url ?: v.url ?: "").put("title", v.title ?: "")
       .put("canBack", v.canGoBack()).put("canForward", v.canGoForward()).put("loading", loadings[tab] == true)
     p.evaluateJavascript("window.blankView && window.blankView($state)", null)
   }
@@ -335,8 +335,8 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     v.clipToOutline = true
     v.setOnTouchListener { view, e -> drag(view, e) }
     v.webViewClient = object : WebViewClient() {
-      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (tab == activeTab) currentUrl = url; loadings[tab] = true; tell(view, tab) }
-      override fun onPageFinished(view: WebView, url: String) { if (tab == activeTab) currentUrl = url; loadings[tab] = false; tell(view, tab) }
+      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (tab == activeTab) currentUrl = url; loadings[tab] = true; tell(view, tab, url) }
+      override fun onPageFinished(view: WebView, url: String) { if (tab == activeTab) currentUrl = url; loadings[tab] = false; tell(view, tab, url) }
       override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = tell(view, tab)
       // Links the web can't open (blank://pair, intent:, mailto:, an app's own link) go to the phone, as in a browser.
       override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {

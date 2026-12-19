@@ -170,9 +170,10 @@ a { color: var(--accent-mark); }
   --clip: inset(calc(100% - var(--dock-h)) calc(50% - var(--pill-w) / 2) 0 round var(--pill-r));
   --clip-rim: inset(calc(100% - var(--dock-h) - 2px) calc(50% - var(--pill-w) / 2 - 1px) 0 round calc(var(--pill-r) + 1px)); }
 #dash-bar.dock-card { --clip: inset(0 round var(--card-r)); --clip-rim: inset(0 round calc(var(--card-r) + 1px)); }
-/* Coming home, the dock rises into place (and the input bar, entering a thread): a slide and a fade, nothing stretched. */
-.home #dash-bar, #app:not(.home) #composer { animation: barIn 0.36s var(--ease-fluid) backwards; }
-@keyframes barIn { from { opacity: 0; transform: translateY(12px); } }
+/* Switching between home dock and thread Dock twin: both sit at the exact same 248×58 pill coordinates (--dock-gap),
+   so the frosted capsule stays rock-steady (zero vertical jump) while only the inner controls cross-morph softly. */
+.home #dash-bar #dash-home .slot, #app:not(.home) #composer > :not(.plate, .sh-pill, .sh-card) { animation: slotSwap 0.28s var(--ease-fluid) backwards; }
+@keyframes slotSwap { from { opacity: 0; transform: scale(0.84); } }
 /* What the dock and the Threads card share: the solid surface under its clip; a 1px rim that follows the clip exactly
    (its own box is 1px larger all round, clipped by the same insets); and two still soft shadows, the pill's and the
    card's, that trade places by opacity. */

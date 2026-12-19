@@ -424,6 +424,7 @@ const home = () => $('app').classList.contains('home');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function enter(entry, pop) {
   closeDock(true);
+  $('text')?.blur();
   if (home()) state.dashTop = $('dash').scrollTop;
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
@@ -453,6 +454,8 @@ function openFresh(harness) {
 }
 function goHome(pop) {
   if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
+  $('text')?.blur();
+  openField(false, false);
   saveDraft();
   clearLive();
   state.view = null;
@@ -786,8 +789,16 @@ $('text').addEventListener('focus', () => openField(true));
 $('text').addEventListener('blur', () => { clearTimeout(resting); resting = setTimeout(() => openField(), 150); });
 $('type').onclick = () => { openField(true); $('text').focus(); };
 $('comp-more').onclick = () => $('more').onclick();
-// A tap on the open bar's own ground goes to its field.
+// A tap on the open bar's own ground goes to its field; tapping the chat log or header dismisses typing mode back to dock look.
 $('composer').addEventListener('click', e => { if (e.target === $('composer')) $('text').focus(); });
+for (const area of [$('log'), $('bar')]) {
+  area?.addEventListener('pointerdown', () => {
+    if ($('composer').classList.contains('open') && !$('text').value.trim() && !attachments.length) {
+      $('text').blur();
+      openField(false);
+    }
+  }, { passive: true });
+}
 // Sending keeps the keyboard up (the field keeps its focus); speaking lets it go.
 $('mic').addEventListener('mousedown', e => { if ($('composer').classList.contains('ready') && document.activeElement === $('text')) e.preventDefault(); });
 // On a keyboard, typing in a thread goes to its field when nothing else is taking the keys.
@@ -903,17 +914,60 @@ function frame(src) {
   f.src = src;
   return f;
 }
-// The browser's address pill rises from where the Threads pill was (and back): a slide and a fade, nothing resized.
-function morphPill(fromRect, targetEl) {
-  if (!fromRect?.width || !targetEl || reduced()) return;
-  const to = targetEl.getBoundingClientRect();
+// Phone-only smooth GPU clip-path morph between the top Threads pill and Browser's URL bar (exact same y=58, h=46).
+function morphThreadsToUrl(fromRect) {
+  if (wide() || !fromRect?.width || reduced()) return;
+  const panel = $('panel'), header = panel?.querySelector('header'), body = $('panel-body');
+  if (!header) return;
+  const to = header.getBoundingClientRect();
   if (!to.width) return;
-  targetEl.animate([{ transform: `translateY(${Math.round(fromRect.top - to.top)}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-    { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const insetX = Math.max(0, (to.width - fromRect.width) / 2);
+  const dy = Math.round(fromRect.top - to.top);
+  const r = Math.round(to.height / 2);
+  header.animate([
+    { clipPath: `inset(0 ${insetX}px 0 ${insetX}px round ${r}px)`, transform: dy ? `translateY(${dy}px)` : 'none' },
+    { clipPath: `inset(0 0px 0 0px round ${r}px)`, transform: 'none' },
+  ], { duration: 420, easing });
+  for (const ch of header.children) {
+    ch.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 70, fill: 'backwards', easing: 'ease-out' });
+  }
+  body?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+}
+function morphUrlToThreads(fromRect) {
+  if (wide() || !fromRect?.width || reduced()) return;
+  const stack = $('threads-stack');
+  if (!stack || state.drawerMode) return;
+  const surface = stack.querySelector('.surface'), rim = stack.querySelector('.rim'), sh = stack.querySelector('.sh-pill'), head = $('threads-head');
+  if (!surface || !sh) return;
+  const sRect = stack.getBoundingClientRect(), pRect = sh.getBoundingClientRect();
+  if (!sRect.width || !pRect.width) return;
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const r = Math.round(pRect.height / 2);
+  const bottomClip = Math.max(0, Math.round(sRect.height - pRect.height));
+  const fromInsetX = Math.max(0, (sRect.width - fromRect.width) / 2);
+  const toInsetX = Math.max(0, (sRect.width - pRect.width) / 2);
+  surface.animate([
+    { clipPath: `inset(0 ${fromInsetX}px ${bottomClip}px ${fromInsetX}px round ${r}px)` },
+    { clipPath: `inset(0 ${toInsetX}px ${bottomClip}px ${toInsetX}px round ${r}px)` },
+  ], { duration: 420, easing });
+  if (rim) {
+    rim.animate([
+      { clipPath: `inset(0 ${Math.max(0, fromInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, fromInsetX - 1)}px round ${r + 1}px)` },
+      { clipPath: `inset(0 ${Math.max(0, toInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, toInsetX - 1)}px round ${r + 1}px)` },
+    ], { duration: 420, easing });
+  }
+  sh.animate([
+    { transform: `scaleX(${(fromRect.width / pRect.width).toFixed(3)})` },
+    { transform: 'scaleX(1)' },
+  ], { duration: 420, easing });
+  head?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, fill: 'backwards', easing: 'ease-out' });
 }
 function fill(body, { name = '', tab, down, browser = false, app = false, full = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
-  const fromThreads = home() && wasHidden && browser ? $('threads-stack')?.getBoundingClientRect() : null;
+  const fromThreads = home() && !wide() && wasHidden && browser
+    ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
+    : null;
   if (home()) closeDock(true);
   web.bg = false; syncBg();
   $('panel').classList.toggle('chromeless', app);
@@ -937,7 +991,7 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   unmini();
   setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
-  if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header')));
+  if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
   place();
 }
 async function openItem(e) {
@@ -966,7 +1020,7 @@ async function openItem(e) {
 }
 function closePanel(popped) {
   if (!popped && !web.bg && history.state?.panel) return history.back();
-  const fromUrl = home() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser')
+  const fromUrl = home() && !wide() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser')
     ? $('panel').querySelector('header')?.getBoundingClientRect()
     : null;
   web.fromShown = false;
@@ -983,7 +1037,7 @@ function closePanel(popped) {
   $('browser').classList.remove('in');
   $('app').classList.remove('with-panel');
   place();
-  if (fromUrl?.width) morphPill(fromUrl, $('threads-stack'));
+  if (fromUrl?.width) morphUrlToThreads(fromUrl);
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
@@ -1183,7 +1237,9 @@ function openBrowser(src) {
     return;
   }
   if (web.bg && $('browser').classList.contains('in')) {
-    const fromThreads = home() ? $('threads-stack')?.getBoundingClientRect() : null;
+    const fromThreads = home() && !wide()
+      ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
+      : null;
     web.bg = false; syncBg();
     if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
@@ -1192,7 +1248,7 @@ function openBrowser(src) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
-    if (fromThreads?.width) requestAnimationFrame(() => morphPill(fromThreads, $('panel').querySelector('header')));
+    if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
     place();
     if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
@@ -2113,16 +2169,36 @@ $('usage').onclick = $('dash-usage').onclick = openUsage;
 const vv = globalThis.visualViewport;
 // Written only when it changed: the viewport's scroll fires on every frame of a scroll, and a write to the root
 // restyles the whole page.
-let viewport = '';
+let viewport = '', fullVvH = 0, kbWasOpen = false;
 const fitViewport = () => {
   const next = `${vv.height}/${vv.offsetTop}`;
   if (next === viewport) return;
   viewport = next;
+  if (vv.height > fullVvH) fullVvH = vv.height;
   document.documentElement.style.setProperty('--app-h', `${vv.height}px`);
   document.documentElement.style.setProperty('--app-top', `${vv.offsetTop}px`);
+  // On Android WebView, dismissing the soft keyboard restores visualViewport.height without always blurring #text.
+  // Detect that transition so the input bar smoothly collapses back into the dock-twin pill when empty.
+  if (!home() && $('composer').classList.contains('open')) {
+    if (fullVvH - vv.height > 120) kbWasOpen = true;
+    else if (kbWasOpen && fullVvH - vv.height < 80) {
+      kbWasOpen = false;
+      if (!$('text').value.trim() && !attachments.length) {
+        $('text').blur();
+        openField(false);
+      }
+    }
+  } else {
+    kbWasOpen = false;
+  }
   settle();
 };
-if (vv) { vv.addEventListener('resize', fitViewport); vv.addEventListener('scroll', fitViewport); fitViewport(); }
+if (vv) {
+  vv.addEventListener('resize', fitViewport);
+  vv.addEventListener('scroll', fitViewport);
+  addEventListener('orientationchange', () => { fullVvH = 0; kbWasOpen = false; });
+  fitViewport();
+}
 
 globalThis.blank = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
 // A tapped notification (the phone's shell) enters its thread or opens an app directly (app:<name>).

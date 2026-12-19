@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePi } from '../import.mjs';
 import { toHarnessMcps } from '../mcp-hub.mjs';
-import { account, open, parseModels, piEvents, signedIn } from '../harness/pi.mjs';
+import { account, open, parseModels, piEvents, signIn, signedIn } from '../harness/pi.mjs';
 
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -158,7 +158,16 @@ test('pi: signedIn, piEvents rate limits, MCP formatting, and Pi session import'
     ['anthropic/claude-sonnet-4-5', 'anthropic/claude-sonnet-4-5'],
     ['openai/gpt-5', 'openai/gpt-5'],
   ]);
-  assert.deepEqual(await account({ run: async () => 'provider   model\nanthropic  claude-sonnet-4-5\n' }), { signedIn: true, plan: null });
+  assert.deepEqual(await account({ run: async () => 'provider   model\nanthropic  claude-sonnet-4-5\n' }), { signedIn: true, plan: 'anthropic' });
+  const { EventEmitter } = await import('node:events');
+  const fakeChild = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: { write() {} }, kill() {} });
+  const flowP = signIn({ provider: 'openai-codex', start: () => fakeChild });
+  fakeChild.stdout.emit('data', 'Open https://auth.openai.com/codex/device and enter code: ABCD-1234\nWaiting...\n');
+  const flow = await flowP;
+  assert.equal(flow.url, 'https://auth.openai.com/codex/device');
+  assert.equal(flow.code, 'ABCD-1234');
+  fakeChild.emit('exit', 0);
+  await flow.done;
 
   const ctx = {};
   piEvents({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '429 rate limit exceeded', content: [] } }, ctx);

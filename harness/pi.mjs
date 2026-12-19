@@ -27,6 +27,15 @@ export async function detect() {
 const cli = args => new Promise(done => execFile('pi', args, { timeout: 15_000 }, (e, out, err) => done(`${out ?? ''}${err ?? ''}`)));
 
 // `pi --list-models` prints configured models without calling any provider API or reading credentials here.
+export const providers = [
+  ['openai-codex', 'ChatGPT / Codex'],
+  ['openai', 'OpenAI'],
+  ['github-copilot', 'GitHub Copilot'],
+  ['xai', 'xAI / Grok'],
+  ['kimi-coding', 'Kimi Code'],
+  ['meta', 'Meta'],
+];
+
 export function parseModels(out) {
   const text = String(out ?? '');
   if (!text.trim() || /no models available/i.test(text)) return [];
@@ -45,11 +54,73 @@ export function parseModels(out) {
 
 export function signedIn(out) {
   const list = parseModels(out);
-  return { signedIn: list.length > 0, plan: null };
+  const provs = [...new Set(list.map(([k]) => k.split('/')[0]).filter(Boolean))];
+  const plan = provs.length === 1 ? provs[0] : provs.length > 1 ? `${provs.length} providers` : null;
+  return { signedIn: list.length > 0, plan };
 }
 
 export async function account({ run = () => cli(['--list-models']) } = {}) {
   try { return signedIn(await run()); } catch { return { signedIn: false, plan: null }; }
+}
+
+const stripAnsi = s => String(s ?? '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '');
+
+// Sign in through Pi's own `pi auth login <provider> --no-browser` in a PTY (never reads or stores credentials here).
+export function signIn({ provider = 'openai-codex', start } = {}) {
+  const prov = String(provider || 'openai-codex').trim();
+  if (!/^[a-z0-9-]+$/i.test(prov)) return Promise.reject(new Error(`Unknown Pi provider: ${prov}`));
+  const spawnLogin = start ?? (() => {
+    const args = process.platform === 'darwin'
+      ? ['-q', '/dev/null', 'pi', 'auth', 'login', prov, '--no-browser']
+      : ['-qefc', `pi auth login ${prov} --no-browser`, '/dev/null'];
+    return spawn('script', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  });
+  const child = spawnLogin();
+  const close = () => { try { child.kill(); } catch {} };
+  let said = '', settled = false, answeredGhe = false;
+  let resolveDone, rejectDone;
+  const done = new Promise((ok, no) => { resolveDone = ok; rejectDone = no; });
+  done.catch(() => {});
+  const exited = new Promise(ok => child.on('exit', code => ok(code)));
+  exited.then(code => {
+    if (code === 0) resolveDone();
+    else rejectDone(new Error(stripAnsi(said).trim().split('\n').filter(Boolean).at(-1) || 'Pi sign-in did not complete.'));
+  });
+  const send = async code => {
+    child.stdin.write(`${String(code ?? '').trim()}\n`);
+    if (await exited !== 0) throw new Error(stripAnsi(said).trim().split('\n').filter(Boolean).at(-1) || 'Pi did not accept that response.');
+  };
+  return new Promise((ok, no) => {
+    const fail = e => { if (!settled) { settled = true; close(); no(e); } };
+    const timer = setTimeout(() => fail(new Error('Pi did not show a sign-in link in time.')), 15_000);
+    timer.unref?.();
+    const succeed = flow => { if (!settled) { settled = true; clearTimeout(timer); ok(flow); } };
+    child.on('error', fail);
+    exited.then(code => { if (!settled) fail(new Error(stripAnsi(said).trim().split('\n').filter(Boolean).at(-1) || `Pi sign-in stopped (${code}).`)); });
+    const onData = chunk => {
+      said += chunk;
+      const clean = stripAnsi(said);
+      if (!answeredGhe && /GitHub Enterprise URL\/domain/i.test(clean)) {
+        answeredGhe = true;
+        try { child.stdin.write('\n'); } catch {}
+        return;
+      }
+      const dev = /Open\s+(https:\/\/\S+)\s+and enter code:\s*([A-Z0-9-]{4,})/i.exec(clean);
+      if (dev) return succeed({ url: dev[1], code: dev[2], done, close });
+      const urlOnly = /Open this URL to sign in:\s*(https:\/\/\S+)/i.exec(clean);
+      if (urlOnly && /paste the final redirect URL|Complete (?:sign-in|login) in your browser/i.test(clean)) {
+        return succeed({ url: urlOnly[1], paste: true, send, done, close });
+      }
+    };
+    child.stdout?.on('data', onData);
+    child.stderr?.on('data', onData);
+  });
+}
+
+export async function signOut({ run = () => cli(['--list-models']), logout = p => cli(['auth', 'logout', p]) } = {}) {
+  const list = parseModels(await run().catch(() => ''));
+  const provs = [...new Set(list.map(([k]) => k.split('/')[0]).filter(Boolean))];
+  for (const p of provs) await logout(p).catch(() => {});
 }
 
 const textOf = content => {

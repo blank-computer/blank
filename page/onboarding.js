@@ -1619,7 +1619,7 @@ async function runOnboarding() {
     const r = await fetch('/signin', {
       method: 'POST',
       headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ harness: h.id, op: 'start' }),
+      body: JSON.stringify({ harness: h.id, op: 'start', ...(h.providers?.[0]?.[0] ? { provider: h.providers[0][0] } : {}) }),
     }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
     if (r?.harnesses) st.harnesses = r.harnesses;
     if (r?.error) {

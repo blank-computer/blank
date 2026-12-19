@@ -83,9 +83,9 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
   if (!detected.includes(id)) return { id, installed: false, install: m.install };
   const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
-  if (a.signedIn) endSignin(id);
+  if (a.signedIn && !m.providers) endSignin(id);
   const s = signins.get(id);
-  return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
+  return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
 const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
@@ -107,8 +107,8 @@ const usageFor = h => {
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
 function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
-async function signin({ harness: id, op, code }) {
-  harnessCache.clear(); harnessUsageCache.get(id)?.clear();
+async function signin({ harness: id, op, code, provider }) {
+  harnessCache.clear(); harnessUsageCache.get(id)?.clear(); piModelsCache.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await loadHarness(id, root);
   if (!m) throw new Error(`${id} is not installed here`);
@@ -117,7 +117,7 @@ async function signin({ harness: id, op, code }) {
   if (op === 'start') {
     if (typeof m.signIn !== 'function') throw new Error(`${id} does not use browser sign-in`);
     endSignin(id);
-    const flow = await m.signIn(), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
+    const flow = await m.signIn(provider ? { provider } : undefined), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
     s.timer = setTimeout(() => endSignin(id), 15 * 60_000);
     flow.done?.then(() => endSignin(id), e => { if (signins.get(id) === s) { s.error = e.message; s.flow = null; flow.close(); } });
     return void signins.set(id, s);

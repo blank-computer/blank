@@ -2077,8 +2077,9 @@ async function harnesses(box, list) {
 const pairOf = (...els) => { const p = h('div', 'pair'); p.append(...els); return p; };
 function harnessRow(box, x) {
   const row = h('div', 'harness'), name = h('p', 'from'), s = x.signin, NAME = harnessName(x.id);
+  let chosenProvider = x.providers?.[0]?.[0];
   const act = async (op, code) => {
-    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code }) })
+    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code, ...(op === 'start' && chosenProvider ? { provider: chosenProvider } : {}) }) })
       .then(r => r.json(), () => null);
     if (!r) return flash('Offline: try again once it is back.');
     if (r.error) flash(r.error);
@@ -2103,16 +2104,19 @@ function harnessRow(box, x) {
     if (s.code) row.append(h('p', 'hint', 'Then type this code there:'), pairOf(h('code', null, s.code)),
       h('p', 'hint', 'If it says this way of signing in is off, turn on device code sign-in in ChatGPT\'s security settings and press Sign in again.'));
     if (s.paste) {
-      const code = Object.assign(h('input'), { placeholder: 'The code its page shows', autocomplete: 'off', spellcheck: false });
+      const code = Object.assign(h('input'), { placeholder: 'Paste redirect URL or code', autocomplete: 'off', spellcheck: false });
       const go = h('button', 'wide', 'Send the code');
       go.onclick = () => { if (!code.value.trim()) return code.focus(); go.disabled = true; act('code', code.value); };
       code.onkeydown = e => { if (e.key === 'Enter') go.click(); };
-      row.append(h('p', 'hint', 'Then copy the code its page shows and paste it here:'), field('Code', code), go);
+      row.append(h('p', 'hint', 'If the page does not finish automatically, copy the code or redirect URL and paste it here:'), field('Code', code), go);
     }
     return row.append(button('Cancel', 'cancel', 'link')), row;
   }
   if (s?.error) row.append(h('p', 'needs', s.error));
-  if (x.signedIn !== true || s?.error) row.append(button(s?.error ? 'Sign in again' : 'Sign in', 'start'));
+  if (x.providers?.length) {
+    row.append(field('Provider', choice(x.providers, chosenProvider, v => { chosenProvider = v; })));
+  }
+  if (x.signedIn !== true || s?.error || x.providers?.length) row.append(button(s?.error ? 'Sign in again' : x.signedIn && x.providers?.length ? 'Add provider' : 'Sign in', 'start'));
   if (x.signedIn) {
     const out = h('button', 'link', 'Sign out');
     // Twice, so a stray tap does nothing.

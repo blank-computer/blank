@@ -14,97 +14,18 @@ window.blankEdges = e => { for (const k of ['top', 'right', 'bottom', 'left']) d
 try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/theme.css">
-<div id="app">
+<div id="app" class="home">
+  <nav id="dock" aria-label="Dock">
+    <!-- stage 2: one icon per web-app panel here; the dot says which fills the floating panel -->
+    <button class="icon apps" id="apps" aria-label="Apps"></button>
+    <button class="icon sites" id="browser" aria-label="Browser"></button>
+    <button class="icon cog" id="settings" aria-label="Settings"></button>
+    <button class="icon usage" id="usage" aria-label="Usage"></button>
+  </nav>
   <main id="main">
-    <!-- Full-bleed spatial Mind canvas (mounted automatically when the State plugin is active; calm paper otherwise). -->
-    <div id="mind-host" aria-label="Mind canvas"></div>
-
-    <!-- Whisper-quiet top-left context pill: active conversation title, live status, switcher popover, and ⋯ settings. -->
-    <header id="top-bar">
-      <div id="ctx-pill">
-        <button type="button" id="ctx-btn" aria-expanded="false" aria-label="Conversations">
-          <span id="bar-mark"></span>
-          <span id="ctx-titles">
-            <span id="title">blank</span>
-            <span id="model" hidden></span>
-          </span>
-          <span class="pulse" id="ctx-pulse" hidden></span>
-          <span class="count" id="ctx-badge" hidden></span>
-          <span class="ctx-chev" aria-hidden="true"></span>
-        </button>
-        <button type="button" class="icon more" id="more" aria-label="Conversation settings"></button>
-      </div>
-    </header>
-
-    <!-- Calm thread switcher popover: tucked under the top-left pill, only shown when tapped. -->
-    <div id="threads-popover" hidden role="region" aria-label="Conversations">
-      <div id="threads-pop-head">
-        <span class="pop-label">Conversations</span>
-        <button type="button" id="new" class="pop-new"><span class="icon plus" aria-hidden="true"></span><span>New</span></button>
-      </div>
-      <div id="threads-new" hidden></div>
-      <div id="threads-drawer">
-        <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
-        <section id="list">
-          <div id="threads"></div>
-          <p id="invite" hidden>Speak or type below to begin.</p>
-        </section>
-        <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
-      </div>
-    </div>
-
-    <!-- System notices & offline status (updates.js prepends notices into #dash). -->
-    <div id="dash">
-      <p id="offline" hidden></p>
-      <section id="feedback" class="feedback" hidden>
-        <p>One-time note after your first few conversations: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
-        <div class="feedback-actions">
-          <a class="fill" id="feedback-book" href="https://blank.computer/book" target="_blank" rel="noopener">Book a quick call</a>
-          <button class="ghost" id="feedback-dismiss" type="button">Never ask again</button>
-        </div>
-      </section>
-    </div>
-
-    <!-- Living Message Stage: floats calmly above the unified bottom island (mini pill, current exchange, or full history). -->
-    <section id="stage" data-stage="mini" hidden aria-label="Messages">
-      <button type="button" id="stage-pill" aria-label="Open messages">
-        <span class="pulse" id="stage-pill-pulse" hidden></span>
-        <span class="count" id="stage-pill-badge" hidden></span>
-        <span id="stage-pill-text"></span>
-        <span class="stage-pill-chev" aria-hidden="true"></span>
-      </button>
-      <div id="stage-card">
-        <header id="stage-head">
-          <div id="stage-nav">
-            <button type="button" class="stage-step" id="stage-prev" aria-label="Previous exchange" hidden>‹</button>
-            <span id="stage-pos" hidden></span>
-            <button type="button" class="stage-step" id="stage-next" aria-label="Next exchange" hidden>›</button>
-            <button type="button" id="stage-mode-btn" hidden>History</button>
-          </div>
-          <div id="stage-acts">
-            <button type="button" class="stage-act" id="stage-expand" aria-label="Expand history"></button>
-            <button type="button" class="stage-act" id="stage-min" aria-label="Collapse to pill"></button>
-          </div>
-        </header>
-        <div id="waiting" hidden>
-          <div id="waiting-cards"></div>
-        </div>
-        <div id="log">
-          <p id="older" hidden>Loading earlier turns…</p>
-          <div id="turns"></div>
-          <div id="cut"></div>
-          <div id="pending"></div>
-          <div id="live" class="md reply" hidden></div>
-          <div id="working" hidden><button id="working-what"></button><button class="ghost" id="stop">Stop</button></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- One unified bottom island: resting dock (Apps, Browser, Aa, Speak, Settings, Usage), typing composer,
-         voice recorder, Apps strip, and native morphing cards (Settings, Usage, plugin cards). -->
-    <nav id="dash-bar" aria-label="Dock and input">
-      <div id="tray" hidden></div>
-      <p id="flash" hidden></p>
+    <!-- The dock is the card: laid out at the card's size, it shows only the dock until Usage, Settings or Apps opens,
+         revealed by a clip that moves on the compositor (no width or height is ever animated). -->
+    <nav id="dash-bar" aria-label="Home dock">
       <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
       <div id="dash-surface" class="surface">
         <div id="dash-panel" hidden>
@@ -116,32 +37,94 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
         </div>
         <div id="dash-foot">
           <div id="dash-apps-strip" hidden></div>
-          <div id="recorder" hidden>
-            <button type="button" class="icon close" id="rec-cancel" aria-label="Cancel recording"></button>
-            <span class="rec-dot"></span><span id="rec-time">0:00</span>
-            <canvas id="rec-level"></canvas>
-            <button type="button" class="icon send" id="rec-send" aria-label="Send recording"></button>
-          </div>
-          <form id="composer" hidden>
-            <button type="button" class="icon plus" id="attach" aria-label="Attach files"></button>
-            <textarea id="text" rows="1" placeholder="Message" enterkeyhint="send"></textarea>
-            <button type="button" class="icon close" id="comp-close" aria-label="Close typing"></button>
-            <button type="button" class="hero" id="mic" aria-label="Speak"><span class="g mic-g" aria-hidden="true"></span><span class="g send-g" aria-hidden="true"></span></button>
-          </form>
           <div id="dash-home">
-            <span class="slot"><button type="button" class="icon apps" id="dash-apps" aria-label="Apps"></button></span>
-            <span class="slot"><button type="button" class="icon sites" id="dash-browser" aria-label="Browser"></button></span>
-            <span class="dock-div" aria-hidden="true"></span>
-            <span class="slot"><button type="button" id="type" aria-label="Type a message"><span class="aa" aria-hidden="true">Aa</span></button></span>
-            <span class="slot slot-hero"><button type="button" class="hero" id="dash-mic" aria-label="Speak"><span class="g mic-g" aria-hidden="true"></span></button></span>
-            <span class="dock-div" aria-hidden="true"></span>
-            <span class="slot"><button type="button" class="icon cog" id="dash-settings" aria-label="Settings"></button></span>
-            <span class="slot"><button type="button" class="icon usage" id="dash-usage" aria-label="Usage"></button></span>
+            <span class="slot"><button class="icon apps" id="dash-apps" aria-label="Apps"></button></span>
+            <span class="slot"><button class="icon sites" id="dash-browser" aria-label="Browser"></button></span>
+            <span class="slot"><button class="icon cog" id="dash-settings" aria-label="Settings"></button></span>
+            <span class="slot"><button class="icon usage" id="dash-usage" aria-label="Usage"></button></span>
           </div>
         </div>
       </div>
     </nav>
-
+    <header class="bar" id="bar">
+      <button class="icon back" id="back" aria-label="Back to the dashboard"><span class="badge" id="badge" hidden></span></button>
+      <span id="bar-mark"></span>
+      <div class="titles"><h1 id="title">New thread</h1><p id="model" hidden></p></div>
+      <button class="icon sites" id="bar-browser" aria-label="Browser" hidden></button>
+      <button class="icon more" id="more" aria-label="This thread's settings"></button>
+    </header>
+    <p id="offline" hidden></p>
+    <div id="dash">
+      <div id="home-top">
+        <!-- The same clip as the dock: the card is laid out whole and shows only its pill until it opens. -->
+        <div id="threads-stack">
+          <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
+          <div id="threads-body" class="surface">
+          <div id="threads-head">
+            <span id="threads-group">
+              <button type="button" id="threads-pill" aria-expanded="false">
+                <span id="threads-icons"></span>
+                <span id="threads-summary">Threads</span>
+                <span class="count" id="threads-pill-badge" hidden></span>
+              </button>
+              <button type="button" class="icon plus" id="new" aria-label="New thread"></button>
+              <button type="button" id="threads-toggle" aria-label="Expand threads" aria-expanded="false"><span class="threads-chev" aria-hidden="true"></span></button>
+            </span>
+          </div>
+          <div id="threads-new" hidden></div>
+          <div id="threads-drawer" hidden>
+            <section id="waiting" hidden>
+              <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
+              <div id="waiting-cards"></div>
+            </section>
+            <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
+            <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
+            <section id="list">
+              <h2 class="label">Threads</h2>
+              <div id="threads"></div>
+              <p id="invite" hidden>Nothing here yet. Press plus to start a thread.</p>
+            </section>
+          </div>
+          </div>
+        </div>
+      </div>
+      <section id="feedback" class="feedback" hidden>
+        <p>One-time note after your first few threads: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
+        <div class="feedback-actions">
+          <a class="fill" id="feedback-book" href="https://blank.computer/book" target="_blank" rel="noopener">Book a quick call</a>
+          <button class="ghost" id="feedback-dismiss" type="button">Never ask again</button>
+        </div>
+      </section>
+    </div>
+    <div id="log">
+      <p id="older" hidden>Loading earlier turns…</p>
+      <div id="turns"></div>
+      <div id="cut"></div>
+      <div id="pending"></div>
+      <div id="live" class="md reply" hidden></div>
+      <div id="working" hidden><button id="working-what"></button><button class="ghost" id="stop">Stop</button></div>
+    </div>
+    <footer id="foot">
+      <div id="tray" hidden></div>
+      <div id="recorder" hidden>
+        <button type="button" class="icon close" id="rec-cancel" aria-label="Cancel recording"></button>
+        <span class="rec-dot"></span><span id="rec-time">0:00</span>
+        <canvas id="rec-level"></canvas>
+        <button type="button" class="icon send" id="rec-send" aria-label="Send recording"></button>
+      </div>
+      <!-- The dock's twin: at rest back, attach, Speak, Aa and ⋯ in the dock's own beat; Aa (or typing) opens it into a
+           field. One cobalt button speaks while the field is empty and sends once there are words. -->
+      <form id="composer">
+        <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="plate" aria-hidden="true"></span>
+        <button type="button" class="icon back" id="comp-back" aria-label="Back to the dashboard"><span class="badge" id="comp-badge" hidden></span></button>
+        <button type="button" class="icon plus" id="attach" aria-label="Attach files"></button>
+        <textarea id="text" rows="1" placeholder="Message" enterkeyhint="send"></textarea>
+        <button type="button" class="hero" id="mic" aria-label="Speak"><span class="g mic-g" aria-hidden="true"></span><span class="g send-g" aria-hidden="true"></span></button>
+        <button type="button" class="rest-only" id="type" aria-label="Type a message"><span class="aa" aria-hidden="true">Aa</span></button>
+        <button type="button" class="icon more rest-only" id="comp-more" aria-label="This thread's settings"></button>
+      </form>
+      <p id="flash" hidden></p>
+    </footer>
     <div id="welcome" hidden></div>
   </main>
   <section id="panel" hidden>

@@ -547,8 +547,8 @@ a { color: var(--accent-mark); }
 /* Full-panel Chrome-style tab switcher grid (hides Android native WebView cleanly while open). */
 #web-switcher { position: absolute; inset: 0; bottom: calc(52px + max(0px, var(--shell-bottom, env(safe-area-inset-bottom, 0px)))); z-index: 5; display: flex; flex-direction: column; padding-top: max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)); background: var(--ground); }
 @media (max-width: 759px) {
-  #web-foot { width: calc(100% - 24px); height: var(--dock-h); margin: 10px auto var(--dock-gap); padding: 0 10px; border-top: 0; border-radius: var(--r-pill); background: var(--frost-solid); box-shadow: var(--frost-shadow); }
-  #web-switcher { bottom: calc(var(--dock-h) + var(--dock-gap) + 10px); }
+  #web-foot { width: 100%; height: calc(var(--dock-h) + var(--dock-gap)); margin: 0; padding: 0 12px var(--dock-gap); border-top: 1px solid var(--sep); border-radius: 0; background: var(--frost-solid); box-shadow: none; }
+  #web-switcher { bottom: calc(var(--dock-h) + var(--dock-gap)); }
 }
 #web-switcher[hidden] { display: none; }
 #web-switcher-head { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 12px 0 20px; flex: none; }

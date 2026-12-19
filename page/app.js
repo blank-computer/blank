@@ -971,12 +971,14 @@ function morphDockToFoot(fromRect) {
   const to = foot.getBoundingClientRect();
   if (!to.width) return;
   const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const insetX = Math.max(0, (to.width - fromRect.width) / 2);
-  const dy = Math.round(fromRect.top - to.top);
-  const r = Math.round(to.height / 2);
+  const top = Math.max(0, Math.round(fromRect.top - to.top));
+  const right = Math.max(0, Math.round(to.right - fromRect.right));
+  const bottom = Math.max(0, Math.round(to.bottom - fromRect.bottom));
+  const left = Math.max(0, Math.round(fromRect.left - to.left));
+  const r = Math.round(fromRect.height / 2);
   foot.animate([
-    { clipPath: `inset(0 ${insetX}px 0 ${insetX}px round ${r}px)`, transform: dy ? `translateY(${dy}px)` : 'none' },
-    { clipPath: `inset(0 0px 0 0px round ${r}px)`, transform: 'none' },
+    { clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round ${r}px)` },
+    { clipPath: 'inset(0px 0px 0px 0px round 0px)' },
   ], { duration: 420, easing });
   for (const ch of foot.children) {
     ch.animate([{ opacity: 0, transform: 'scale(0.84)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 70, fill: 'backwards', easing });
@@ -2338,7 +2340,7 @@ function usageValue(stats) {
   head.append(h('span', null, 'Value at API prices'), segRow);
   const paint = () => {
     if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
-    const rows = Object.entries(stats[usageRange] ?? {}).sort((a, b) => b[1].usd - a[1].usd);
+    const rows = Object.entries(stats[usageRange] ?? {}).filter(([harness]) => harness !== 'pi').sort((a, b) => b[1].usd - a[1].usd);
     let tokens = 0, usd = 0, exact = true;
     for (const [, s] of rows) { tokens += s.tokens; usd += s.usd; if (!s.exact && s.usd > 0) exact = false; }
     const sp = stats.spend, sb = sp?.[usageRange], paid = sb?.total > 0 ? sb.total : 0;
@@ -2378,7 +2380,7 @@ function usageValue(stats) {
   return wrap;
 }
 function usageDetail() {
-  const limits = limitsOf();
+  const limits = new Map([...limitsOf()].filter(([harness]) => harness !== 'pi'));
   const rings = h('div', 'rings');
   rings.append(...[...limits].map(([harness, live]) => usageRing(harness, live)));
   const legend = h('div', 'legend');

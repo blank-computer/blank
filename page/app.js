@@ -2435,9 +2435,13 @@ function appCardPanel(app) {
       if (target && typeof target[fn] === 'function') {
         try {
           if (btn) { btn.disabled = true; btn.textContent = act.busy || 'Working…'; }
-          if (act.bridgeEvent && !globalThis[act.bridgeEvent]) {
+          const reset = () => { if (btn) { btn.disabled = false; btn.textContent = act.label; } };
+          let fallback = setTimeout(() => { reset(); refresh(true); }, 15000);
+          if (act.bridgeEvent) {
             globalThis[act.bridgeEvent] = ev => {
               if (!ev) return;
+              clearTimeout(fallback);
+              reset();
               if (ev.result?.error) flash(ev.result.error);
               else if (ev.result?.ok && act.done) flash(act.done);
               refresh(true);
@@ -2446,7 +2450,6 @@ function appCardPanel(app) {
           const args = Array.isArray(act.bridgeArgs) ? act.bridgeArgs : [];
           target[fn](...args);
           flash(act.pending || 'Working…');
-          setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = act.label; } refresh(true); }, 3500);
           return;
         } catch {}
       }

@@ -75,6 +75,7 @@ class Watch : Service() {
   private var tries = 0
   private var stopped = false
   private val wasBusy = HashMap<String, Boolean>()
+  private val reconnect = Runnable { connect() }
   private val net = object : ConnectivityManager.NetworkCallback() {
     // A network came back: try now rather than wait out the growing pause.
     override fun onAvailable(network: Network) { main.post { if (!open) { tries = 0; connect() } } }
@@ -118,7 +119,7 @@ class Watch : Service() {
 
   private fun connect() {
     if (stopped) return
-    main.removeCallbacksAndMessages(null)
+    main.removeCallbacks(reconnect)
     socket?.cancel()
     val link = Pairing.load(this) ?: run { stopSelf(); return }
     val url = link.origin.replaceFirst("http", "ws") + "/ws"
@@ -150,7 +151,7 @@ class Watch : Service() {
     if (code == 4001) { stopSelf(); return }
     // A growing wait: 2 s, 4 s, … up to 5 minutes.
     val wait = minOf(300_000L, 2_000L shl minOf(tries++, 8))
-    main.postDelayed({ connect() }, wait)
+    main.postDelayed(reconnect, wait)
   }
 
   /** Each thread's newest seq already announced, kept so a restart announces nothing twice. */

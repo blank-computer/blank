@@ -2078,7 +2078,7 @@ function appFor(url) {
     return appsCache.find(a => {
       if (!a.url) return false;
       try {
-        const b = new URL(a.url), p = b.pathname.replace(/\/+$/, '');
+        const b = new URL(a.url, location.origin), p = b.pathname.replace(/\/+$/, '');
         return u.origin === b.origin && (!p || u.pathname === p || u.pathname.startsWith(`${p}/`));
       } catch { return false; }
     }) ?? null;
@@ -2133,16 +2133,17 @@ function appGrid() {
 // A plain browser tab has no web view of its own to give it (Gmail and the rest refuse to be framed): a new tab.
 function openApp(name, url, opts = {}) {
   const full = Boolean(opts?.full), useFrame = Boolean(opts?.frame);
+  const resolved = new URL(url, location.origin).href;
   if (useFrame && shell?.kind !== 'android') {
     const f = h('iframe');
     f.allow = 'pointer-lock; fullscreen; autoplay; gamepad; microphone';
-    f.src = url;
+    f.src = resolved;
     web.el = f;
     web.el.key = `app:${name}`;
     return fill(f, { app: true, full });
   }
-  if (!['electron', 'android'].includes(shell?.kind)) return window.open(url, '_blank', 'noopener');
-  web.el = webView(url);
+  if (!['electron', 'android'].includes(shell?.kind)) return window.open(resolved, '_blank', 'noopener');
+  web.el = webView(resolved);
   web.el.key = `app:${name}`;
   fill(web.el, { app: true, full });
 }

@@ -70,6 +70,8 @@
 #web-reload:is(.loading, .turning)::before { animation: turn 0.6s linear infinite; }
 .reload { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M19 12a7 7 0 1 1-2.05-4.95M19 4.5v3.5h-3.5'/></svg>"); }
 .more { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='5' cy='12' r='1.6'/><circle cx='12' cy='12' r='1.6'/><circle cx='19' cy='12' r='1.6'/></svg>"); }
+.more-v { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='5.5' r='1.6'/><circle cx='12' cy='12' r='1.6'/><circle cx='12' cy='18.5' r='1.6'/></svg>"); }
+.home-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1v-9.5Z'/></svg>"); }
 .plus, .mic.plus { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M12 5v14M5 12h14'/></svg>"); }
 .send { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 19V5m-6 6 6-6 6 6'/></svg>"); }
 .mic, .mic-icon { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M3 8.5v3M6.5 6v8M10 3v14M13.5 6v8M17 8.5v3'/></svg>"); }
@@ -588,7 +590,7 @@ button.live-chip:hover { filter: brightness(1.03); }
 .ghost, .wide { border: 1px solid var(--sep-strong); }
 
 /* The floating panel: respects --shell-top (Android status bar) everywhere; matches blank's calm frosted surfaces. */
-#panel { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: calc(var(--shell-top, 0px) + var(--gap)) var(--gap) var(--gap) 0; border-radius: var(--c-surface); overflow: hidden; animation: panelIn 0.28s var(--ease-fluid); }
+#panel { position: relative; grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: calc(var(--shell-top, 0px) + var(--gap)) var(--gap) var(--gap) 0; border-radius: var(--c-surface); overflow: hidden; animation: panelIn 0.28s var(--ease-fluid); }
 @keyframes panelIn { from { opacity: 0; transform: scale(0.97); } }
 #panel > header { display: flex; align-items: center; gap: 6px; height: 54px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--sep); }
 #panel > header .icon { width: 38px; height: 38px; color: var(--muted); }
@@ -625,19 +627,36 @@ button.live-chip:hover { filter: brightness(1.03); }
 #panel.is-browser #panel-body > :is(iframe, webview, .native, .web-blank) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #panel.is-browser #panel-body > .tab-inactive { visibility: hidden; pointer-events: none; z-index: 0; }
 #panel.is-browser #panel-body > :not(.tab-inactive) { visibility: visible; z-index: 1; }
-#web-tabs { display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); margin: -2px auto 8px; padding: 0 2px; flex: none; }
-#web-tabs[hidden] { display: none; }
-#web-tabs-list { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-#web-tabs-list::-webkit-scrollbar { display: none; }
-.web-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; min-width: 68px; max-width: 196px; padding: 0 6px 0 12px; border-radius: var(--r-pill); background: rgb(255 255 255 / 0.42); color: var(--muted); font: 500 12.5px/1 var(--ui); cursor: pointer; flex: none; transition: background-color 0.16s, color 0.16s, box-shadow 0.16s; }
-.web-tab:hover { background: rgb(255 255 255 / 0.68); color: var(--ink); }
-.web-tab.active { background: var(--frost-solid); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.08); }
-.web-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.web-tab-close { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); font-size: 14px; line-height: 1; color: var(--muted); opacity: 0.55; flex: none; }
-.web-tab-close:hover { opacity: 1; background: var(--fill); color: var(--ink); }
-#web-new-tab { width: 30px; height: 30px; flex: none; border-radius: var(--r-round); background: rgb(255 255 255 / 0.42); color: var(--muted); }
-#web-new-tab::before { width: 15px; height: 15px; }
-#web-new-tab:hover { background: var(--frost-solid); color: var(--ink); }
+/* Chrome-style bottom browser toolbar: Home, +, [N] tab switcher, ⋮ more — thumb-reachable and familiar. */
+#web-foot { display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; flex: none; height: calc(52px + max(0px, var(--shell-bottom, env(safe-area-inset-bottom, 0px)))); padding: 0 8px max(0px, var(--shell-bottom, env(safe-area-inset-bottom, 0px))); background: var(--frost-solid); border-top: 1px solid var(--sep); }
+#web-foot[hidden] { display: none; }
+.web-foot-btn { display: inline-grid; place-items: center; width: 100%; height: 48px; border-radius: var(--r-s); color: var(--ink); opacity: 0.82; transition: opacity 0.15s, background-color 0.15s, transform 0.14s var(--ease-fluid); }
+.web-foot-btn:hover { opacity: 1; background: var(--fill); }
+.web-foot-btn:active { transform: scale(0.92); opacity: 1; }
+.web-foot-btn::before { width: 21px; height: 21px; }
+.tab-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border: 1.8px solid currentColor; border-radius: 6px; font: 600 11.5px/1 var(--ui); font-variant-numeric: tabular-nums; }
+#web-switcher-btn.open .tab-count { background: var(--ink); color: var(--ground); }
+/* Full-panel Chrome-style tab switcher grid (hides Android native WebView cleanly while open). */
+#web-switcher { position: absolute; inset: 0; bottom: calc(52px + max(0px, var(--shell-bottom, env(safe-area-inset-bottom, 0px)))); z-index: 5; display: flex; flex-direction: column; padding-top: max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)); background: var(--ground); }
+#web-switcher[hidden] { display: none; }
+#web-switcher-head { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 12px 0 20px; flex: none; }
+#web-switcher-count { font: 600 15px/1.2 var(--title); color: var(--ink); }
+#web-switcher-actions { display: flex; align-items: center; gap: 4px; }
+#web-switcher-actions .icon { width: 38px; height: 38px; color: var(--ink); }
+#web-switcher-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px; padding: 6px 14px 20px; }
+.tab-card { display: flex; flex-direction: column; text-align: left; border-radius: var(--r); background: var(--frost-solid); border: 1.5px solid var(--sep); overflow: hidden; min-height: 148px; cursor: pointer; box-shadow: 0 2px 10px rgb(0 0 0 / 0.05); transition: border-color 0.16s, transform 0.14s var(--ease-fluid); }
+.tab-card:active { transform: scale(0.97); }
+.tab-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 16px rgb(100 128 250 / 0.16); }
+.tab-card-head { display: flex; align-items: center; gap: 6px; padding: 10px 8px 8px 12px; border-bottom: 1px solid var(--sep); }
+.tab-card-host { flex: 1; min-width: 0; font: 600 12.5px/1.2 var(--ui); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-card-close { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); font-size: 16px; line-height: 1; color: var(--muted); flex: none; }
+.tab-card-close:hover { background: var(--fill); color: var(--ink); }
+.tab-card-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 10px 12px 12px; }
+.tab-card-title { font: 500 13.5px/1.35 var(--ui); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.tab-card-url { font: 400 11.5px/1.3 var(--ui); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 759px) {
+  #panel.is-browser #panel-close, #panel.is-browser #web-fwd { display: none; }
+}
 #panel-body > iframe { background: #fff; }
 #panel-body > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
 #panel-body > :is(audio, .shown) { width: calc(100% - 32px); margin: 16px; }
@@ -922,7 +941,7 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .minimize { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='5' width='16' height='14' rx='2'/><rect x='12' y='12' width='6' height='5' rx='1'/></svg>"); }
 #app.mini #panel { position: fixed; z-index: 50; grid-column: auto; inset: auto; padding: 0 !important; background: transparent; border-radius: var(--c); box-shadow: 0 14px 36px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.08); right: 14px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 96px); width: calc(var(--mini-w) * var(--mini-k)); height: calc(var(--mini-h) * var(--mini-k)); margin: 0; animation: none; overflow: hidden; transition: left 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), top 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), transform 0.24s var(--ease-fluid); }
 #app.mini #panel.dragging { transition: none; transform: scale(1.025); box-shadow: 0 20px 44px rgb(0 0 0 / 0.24), 0 4px 12px rgb(0 0 0 / 0.1); }
-#app.mini #panel > header, #app.mini #web-tabs { display: none; }
+#app.mini #panel > header, #app.mini #web-foot, #app.mini #web-switcher { display: none; }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 #app.mini #panel.dragging #panel-grip { cursor: grabbing; }
@@ -932,7 +951,7 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 /* Background browser: an agent is driving the web view without opening the panel over the screen. Kept full-size
    inside #app behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */
 #app.bg-browser #panel { position: absolute; inset: 0; margin: 0; border-radius: 0; z-index: -1; pointer-events: none; animation: none; background: none; box-shadow: none; }
-#app.bg-browser #panel > header, #app.bg-browser #web-tabs { display: none; }
+#app.bg-browser #panel > header, #app.bg-browser #web-foot, #app.bg-browser #web-switcher { display: none; }
 #app.bg-browser :is(#main, #dock) { position: relative; z-index: 1; background: var(--ground); }
 .sites.has-bg { color: var(--ink) !important; }
 @keyframes browser-glimmer {

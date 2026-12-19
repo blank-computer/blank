@@ -988,7 +988,8 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   $('panel').classList.toggle('is-browser', browser);
   $('settings').classList.toggle('on', mainEl?.classList?.contains('settings') ?? false);
   $('panel-nav').hidden = $('web-go').hidden = !browser;
-  $('web-tabs').hidden = !browser;
+  $('web-foot').hidden = !browser;
+  if (!browser) closeTabSwitcher();
   $('panel-name').hidden = browser;
   $('panel-name').textContent = name;
   $('panel-tab').hidden = !tab;
@@ -1051,7 +1052,8 @@ function closePanel(popped) {
   }
   $('panel').hidden = true;
   $('panel').classList.remove('is-browser');
-  $('web-tabs').hidden = true;
+  $('web-foot').hidden = true;
+  closeTabSwitcher();
   $('settings').classList.remove('on');
   setPanelFull(false);
   $('browser').classList.remove('in');
@@ -1204,7 +1206,7 @@ function place() {
   // there: the panel shows the browser. open: and nothing of the page is drawn over it (a sheet or a menu only hides it).
   // In background mode (web.bg), the native view stays live off-screen at full size so agents can browse silently.
   const p = web.el, there = Boolean(p?.isConnected && !$('panel').hidden);
-  const open = there && (web.bg || $('sheet').hidden);
+  const open = there && (web.bg || ($('sheet').hidden && $('web-switcher').hidden));
   const r = open ? (web.bg ? { left: -10000, top: 0, width: Math.max(360, innerWidth), height: Math.max(640, innerHeight) } : $('panel-body').getBoundingClientRect()) : null;
   const rect = r && { x: r.left, y: r.top, w: r.width, h: r.height };
   // The address goes with a placing only when a load is wanted. Sent with every move, it took him back to the page
@@ -1240,7 +1242,8 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
     if (app) {
       web.fromShown = false;
       if (web.el) web.el.key = `app:${app.name}`;
-      $('panel-nav').hidden = $('web-go').hidden = $('web-tabs').hidden = true;
+      $('panel-nav').hidden = $('web-go').hidden = $('web-foot').hidden = true;
+      closeTabSwitcher();
       $('panel').classList.add('chromeless');
       $('panel').classList.remove('is-browser');
       $('browser').classList.remove('in');
@@ -1264,25 +1267,44 @@ function tabLabel(t) {
   if (title && title !== 'about:blank') return title;
   return formatHost(t?.url) || 'New tab';
 }
+function setTabSwitcher(open) {
+  const sw = $('web-switcher'), btn = $('web-switcher-btn');
+  if (!sw) return;
+  const on = Boolean(open);
+  sw.hidden = !on;
+  btn?.classList.toggle('open', on);
+  btn?.setAttribute('aria-expanded', String(on));
+  if (on) renderTabs();
+  place();
+}
+function closeTabSwitcher() { setTabSwitcher(false); }
 function renderTabs() {
-  const bar = $('web-tabs'), list = $('web-tabs-list');
-  if (!bar || !list) return;
-  bar.hidden = !$('panel').classList.contains('is-browser');
-  list.replaceChildren(...web.tabs.map(t => {
+  const foot = $('web-foot'), grid = $('web-switcher-grid'), count = $('web-tab-count'), headCount = $('web-switcher-count');
+  const isBrowser = $('panel').classList.contains('is-browser');
+  if (foot) foot.hidden = !isBrowser;
+  const n = Math.max(1, web.tabs.length);
+  if (count) count.textContent = n > 99 ? ':D' : String(n);
+  if (headCount) headCount.textContent = `${web.tabs.length} ${web.tabs.length === 1 ? 'tab' : 'tabs'}`;
+  if (!grid) return;
+  grid.replaceChildren(...web.tabs.map(t => {
     const active = t === web.activeTab;
-    const btn = h('button', active ? 'web-tab active' : 'web-tab');
-    btn.type = 'button';
-    btn.role = 'tab';
-    btn.setAttribute('aria-selected', String(active));
-    btn.title = t.title ? `${t.title}${t.url ? ` — ${t.url}` : ''}` : (t.url || 'New tab');
-    btn.onclick = () => activateTab(t.id);
-    const label = h('span', 'web-tab-title', tabLabel(t));
-    const x = h('span', 'web-tab-close', '×');
+    const card = h('button', active ? 'tab-card active' : 'tab-card');
+    card.type = 'button';
+    card.role = 'tab';
+    card.setAttribute('aria-selected', String(active));
+    card.onclick = () => { activateTab(t.id); closeTabSwitcher(); };
+    const head = h('div', 'tab-card-head');
+    head.append(h('span', 'tab-card-host', formatHost(t.url) || 'New tab'));
+    const x = h('span', 'tab-card-close', '×');
     x.setAttribute('role', 'button');
     x.setAttribute('aria-label', `Close ${tabLabel(t)}`);
     x.onclick = e => { e.stopPropagation(); closeTab(t.id); };
-    btn.append(label, x);
-    return btn;
+    head.append(x);
+    const body = h('div', 'tab-card-body');
+    const title = t.title && t.title !== 'about:blank' ? t.title : (formatHost(t.url) || 'Blank tab');
+    body.append(h('span', 'tab-card-title', title), h('span', 'tab-card-url', t.url || 'Type an address or search'));
+    card.append(head, body);
+    return card;
   }));
 }
 function mountTabs() {
@@ -1399,7 +1421,8 @@ function openBackgroundBrowser(src, { newTab = false } = {}) {
   $('panel').classList.add('is-browser');
   $('settings').classList.remove('on');
   $('panel-nav').hidden = $('web-go').hidden = false;
-  $('web-tabs').hidden = false;
+  $('web-foot').hidden = false;
+  closeTabSwitcher();
   $('panel-name').hidden = true;
   $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url || initial);
   $('panel-tab').href = web.activeTab?.url || initial;
@@ -1431,7 +1454,8 @@ function openBrowser(src, { newTab = false } = {}) {
     if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
     $('panel').classList.add('is-browser');
-    $('web-tabs').hidden = false;
+    $('web-foot').hidden = false;
+    closeTabSwitcher();
     $('app').classList.add('with-panel');
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
@@ -1460,7 +1484,8 @@ function openBrowser(src, { newTab = false } = {}) {
       $('panel').classList.remove('chromeless');
       $('panel').classList.add('is-browser');
       $('settings').classList.remove('on');
-      $('panel-nav').hidden = $('web-go').hidden = $('web-tabs').hidden = false;
+      $('panel-nav').hidden = $('web-go').hidden = $('web-foot').hidden = false;
+      closeTabSwitcher();
       $('panel-name').hidden = true;
       $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url);
       $('panel-tab').href = web.activeTab?.url ?? '';
@@ -1484,7 +1509,45 @@ function openBrowser(src, { newTab = false } = {}) {
   setUrlBar(src ?? web.url ?? web.list[web.at] ?? last ?? '');
   if (!web.activeTab?.url && !src) $('web-url').focus();
 }
-$('web-new-tab').onclick = () => createTab('', { activate: true, focusUrl: true });
+const spawnBlankTab = () => { closeTabSwitcher(); createTab('', { activate: true, focusUrl: true }); };
+$('web-new-tab').onclick = spawnBlankTab;
+$('web-switcher-new').onclick = spawnBlankTab;
+$('web-home').onclick = () => closePanel();
+$('web-switcher-btn').onclick = () => setTabSwitcher($('web-switcher').hidden);
+$('web-switcher-close').onclick = () => closeTabSwitcher();
+$('web-more').onclick = () => {
+  const items = [];
+  if (web.activeTab?.canForward || (!web.el?.nav && web.at < web.list.length - 1)) {
+    const b = h('button', 'wide', 'Forward');
+    b.onclick = () => { closeSheet(); $('web-fwd').click(); };
+    items.push(b);
+  }
+  const rel = h('button', 'wide', 'Reload page');
+  rel.onclick = () => { closeSheet(); $('web-reload').click(); };
+  items.push(rel);
+  if (shell && web.el?.matches?.('webview, .native')) {
+    const min = h('button', 'wide', 'Minimize window');
+    min.onclick = () => { closeSheet(); minimize(); };
+    items.push(min);
+  }
+  const url = web.activeTab?.url || web.url;
+  if (url && url !== 'about:blank') {
+    const cp = h('button', 'wide', 'Copy link');
+    cp.onclick = async () => { try { await navigator.clipboard.writeText(url); flash('Link copied.'); } catch {} closeSheet(); };
+    items.push(cp);
+  }
+  if (web.tabs.length > 1) {
+    const all = h('button', 'wide', `Close all ${web.tabs.length} tabs`);
+    all.onclick = () => {
+      closeSheet(); closeTabSwitcher();
+      for (const t of [...web.tabs]) { t.el?._ro?.disconnect(); t.el?.remove(); if (shell?.kind === 'android') shell.viewDo(`closeTab:tab:${t.id}`); }
+      web.tabs = [];
+      createTab('', { activate: true, focusUrl: true });
+    };
+    items.push(all);
+  }
+  sheet('Browser', items);
+};
 $('browser').onclick = $('dash-browser').onclick = () => openBrowser();
 if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
 $('web-url').addEventListener('focus', () => {

@@ -26,7 +26,7 @@ const HARN = [
   { id: 'claude', color: '#D97757' },
   { id: 'codex', color: '#121212' },
   { id: 'antigravity', color: '#1C2FB0' },
-  { id: 'pi', color: '#2E7D5B' },
+  { id: 'pi', color: '#C88D3E' },
 ];
 
 // =============================================================================

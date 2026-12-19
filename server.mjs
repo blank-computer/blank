@@ -731,8 +731,7 @@ const http = createServer(async (req, res) => {
         if (name === 'list_threads') {
           const all = await threads();
           const now = Date.now();
-          const isTucked = t => Boolean(t.parent && !t.busy && !t.asked?.length && !t.blocked && !t.interrupted);
-          const isDashboardActive = t => !t.archived && !isTucked(t) && (
+          const isDashboardActive = t => !t.parent && !t.archived && (
             t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
           );
           const list = all.filter(t => args.include_archived ? true : isDashboardActive(t)).slice(0, 25).map(t => ({

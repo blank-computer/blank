@@ -394,11 +394,6 @@ button.live-chip:hover { filter: brightness(1.03); }
 .row-line { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .stop { margin: -6px; }
 .row-line .tally { display: none; }
-.thread-group { display: flex; flex-direction: column; }
-.child-rows { margin: -2px 0 4px 22px; padding-left: 10px; border-left: 1.5px solid var(--sep-strong); display: flex; flex-direction: column; gap: 2px; }
-.child-row { min-height: 46px; padding: 5px 10px; gap: 10px; }
-.child-row .row-title { font-size: 13.5px; font-weight: 500; }
-.child-row .row-line { font-size: 12px; }
 .previews { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .ask .previews { margin: 0 0 12px; }
 .preview { position: relative; width: 52px; height: 52px; border-radius: var(--r-s); overflow: hidden; background: #1a1a1a; box-shadow: 0 0 0 1px var(--frost-edge); flex: none; }

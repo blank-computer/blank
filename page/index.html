@@ -110,10 +110,10 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <footer id="foot">
       <div id="tray" hidden></div>
       <div id="recorder" hidden>
-        <button class="ghost" id="rec-cancel">Cancel</button>
+        <button type="button" class="icon close" id="rec-cancel" aria-label="Cancel recording"></button>
         <span class="rec-dot"></span><span id="rec-time">0:00</span>
         <canvas id="rec-level"></canvas>
-        <button class="fill" id="rec-send">Send</button>
+        <button type="button" class="icon send" id="rec-send" aria-label="Send recording"></button>
       </div>
       <!-- The dock's twin: at rest back, attach, Speak, Aa and ⋯ in the dock's own beat; Aa (or typing) opens it into a
            field. One cobalt button speaks while the field is empty and sends once there are words. -->

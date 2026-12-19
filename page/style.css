@@ -475,7 +475,7 @@ button.live-chip:hover { filter: brightness(1.03); }
    or recording, it keeps an even 16px from the edges left, right and underneath (his word, 19 Dec). The change is not
    a transition: the bar slides by transform and its clip carries the rest (app.js, openField). */
 #foot { --fb: var(--dock-gap); position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 16px var(--fb); pointer-events: none; }
-#foot.open, #foot:has(> #recorder:not([hidden])) { --fb: max(16px, env(safe-area-inset-bottom)); }
+#foot.open { --fb: max(16px, env(safe-area-inset-bottom)); }
 /* Beside the floating panel the bar reaches into the dock's strip, as far from the window's edge as from the panel (his word, 4 Dec). */
 @media (min-width: 900px) { #app.with-panel #foot { left: calc(-1 * var(--dock-w)); } }
 #foot > * { width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; pointer-events: auto; }
@@ -569,11 +569,18 @@ button.live-chip:hover { filter: brightness(1.03); }
 :is(.mic, .mic-icon).opening::before { width: 16px; height: 16px; background: none; -webkit-mask: none; mask: none; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--r-round); animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 
-/* Recording, in the composer's place: the time and a level that moves. */
-#recorder { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 58px; padding: 8px 8px 8px 16px; border-radius: var(--r-surface); }
-.rec-dot { width: 10px; height: 10px; border-radius: var(--r-round); background: var(--record); animation: pulse 1.2s ease-in-out infinite; }
-#rec-time { font: 500 15px var(--ui); font-variant-numeric: tabular-nums; min-width: 3.2em; }
-#rec-level { flex: 1; min-width: 60px; height: 40px; color: var(--ink); }
+/* Recording, in the dock twin's own 248×58 pill right in place: × cancel, live dot + timer + level bars, cobalt ↑ send. */
+#foot > #recorder { width: var(--home-w); max-width: calc(100% - 8px); }
+#recorder { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; height: var(--dock-h); padding: 8px; border-radius: min(var(--r-pill), 29px); }
+#recorder .icon { width: 42px; height: 42px; flex: none; }
+#recorder .icon::before { width: 20px; height: 20px; }
+#rec-cancel { color: var(--muted); }
+#rec-cancel:hover { color: var(--ink); background: var(--fill); }
+#rec-send { background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--accent-edge); }
+#rec-send:active { background: var(--accent-press); }
+.rec-dot { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--record); animation: pulse 1.2s ease-in-out infinite; }
+#rec-time { flex: none; font: 500 13.5px var(--ui); font-variant-numeric: tabular-nums; min-width: 2.6em; color: var(--ink); }
+#rec-level { flex: 1 1 auto; min-width: 24px; height: 26px; color: var(--ink); opacity: 0.72; }
 .ghost, .wide { border: 1px solid var(--sep-strong); }
 
 /* The floating panel: respects --shell-top (Android status bar) everywhere; matches blank's calm frosted surfaces. */

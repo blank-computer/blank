@@ -964,10 +964,60 @@ function morphUrlToThreads(fromRect) {
   ], { duration: 420, easing });
   head?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, fill: 'backwards', easing: 'ease-out' });
 }
+function morphDockToFoot(fromRect) {
+  if (wide() || !fromRect?.width || reduced()) return;
+  const foot = $('web-foot');
+  if (!foot || foot.hidden) return;
+  const to = foot.getBoundingClientRect();
+  if (!to.width) return;
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const insetX = Math.max(0, (to.width - fromRect.width) / 2);
+  const dy = Math.round(fromRect.top - to.top);
+  const r = Math.round(to.height / 2);
+  foot.animate([
+    { clipPath: `inset(0 ${insetX}px 0 ${insetX}px round ${r}px)`, transform: dy ? `translateY(${dy}px)` : 'none' },
+    { clipPath: `inset(0 0px 0 0px round ${r}px)`, transform: 'none' },
+  ], { duration: 420, easing });
+  for (const ch of foot.children) {
+    ch.animate([{ opacity: 0, transform: 'scale(0.84)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 70, fill: 'backwards', easing });
+  }
+}
+function morphFootToDock(fromRect) {
+  if (wide() || !fromRect?.width || reduced()) return;
+  const bar = $('dash-bar');
+  if (!bar || dockMode) return;
+  const surface = bar.querySelector('.surface'), rim = bar.querySelector('.rim'), sh = bar.querySelector('.sh-pill'), row = $('dash-home');
+  if (!surface || !sh) return;
+  const sRect = bar.getBoundingClientRect(), pRect = sh.getBoundingClientRect();
+  if (!sRect.width || !pRect.width) return;
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const r = Math.round(pRect.height / 2);
+  const topClip = Math.max(0, Math.round(sRect.height - pRect.height));
+  const fromInsetX = Math.max(0, (sRect.width - fromRect.width) / 2);
+  const toInsetX = Math.max(0, (sRect.width - pRect.width) / 2);
+  surface.animate([
+    { clipPath: `inset(${topClip}px ${fromInsetX}px 0 ${fromInsetX}px round ${r}px)` },
+    { clipPath: `inset(${topClip}px ${toInsetX}px 0 ${toInsetX}px round ${r}px)` },
+  ], { duration: 420, easing });
+  if (rim) {
+    rim.animate([
+      { clipPath: `inset(${Math.max(0, topClip - 2)}px ${Math.max(0, fromInsetX - 1)}px 0 ${Math.max(0, fromInsetX - 1)}px round ${r + 1}px)` },
+      { clipPath: `inset(${Math.max(0, topClip - 2)}px ${Math.max(0, toInsetX - 1)}px 0 ${Math.max(0, toInsetX - 1)}px round ${r + 1}px)` },
+    ], { duration: 420, easing });
+  }
+  sh.animate([
+    { transform: `scaleX(${(fromRect.width / pRect.width).toFixed(3)})` },
+    { transform: 'scaleX(1)' },
+  ], { duration: 420, easing });
+  row?.animate([{ opacity: 0, transform: 'scale(0.88)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: 60, fill: 'backwards', easing });
+}
 function fill(body, { name = '', tab, down, browser = false, app = false, full = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
   const fromThreads = home() && !wide() && wasHidden && browser
     ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
+    : null;
+  const fromDock = home() && !wide() && wasHidden && browser
+    ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
     : null;
   if (home()) closeDock(true);
   web.bg = false; syncBg();
@@ -998,7 +1048,10 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   unmini();
   setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
-  if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
+  if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
+    if (fromThreads?.width) morphThreadsToUrl(fromThreads);
+    if (fromDock?.width) morphDockToFoot(fromDock);
+  });
   place();
 }
 async function openItem(e) {
@@ -1027,9 +1080,9 @@ async function openItem(e) {
 }
 function closePanel(popped) {
   if (!popped && !web.bg && history.state?.panel) return history.back();
-  const fromUrl = home() && !wide() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser')
-    ? $('panel').querySelector('header')?.getBoundingClientRect()
-    : null;
+  const closingBrowserToHome = home() && !wide() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser');
+  const fromUrl = closingBrowserToHome ? $('panel').querySelector('header')?.getBoundingClientRect() : null;
+  const fromFoot = closingBrowserToHome ? $('web-foot')?.getBoundingClientRect() : null;
   web.fromShown = false;
   web.bg = false; syncBg();
   unmini();
@@ -1048,6 +1101,7 @@ function closePanel(popped) {
   $('app').classList.remove('with-panel');
   place();
   if (fromUrl?.width) morphUrlToThreads(fromUrl);
+  if (fromFoot?.width) morphFootToDock(fromFoot);
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
@@ -1476,6 +1530,9 @@ function openBrowser(src, { newTab = false } = {}) {
     const fromThreads = home() && !wide()
       ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
       : null;
+    const fromDock = home() && !wide()
+      ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
+      : null;
     web.bg = false; syncBg();
     if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
@@ -1486,7 +1543,10 @@ function openBrowser(src, { newTab = false } = {}) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
-    if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
+    if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
+      if (fromThreads?.width) morphThreadsToUrl(fromThreads);
+      if (fromDock?.width) morphDockToFoot(fromDock);
+    });
     if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
     else if (src) go(src);
     renderTabs();
@@ -1505,6 +1565,12 @@ function openBrowser(src, { newTab = false } = {}) {
     const sameNodes = els.length > 0 && els.every(el => el.parentElement === body) && body.children.length === els.length;
     if (sameNodes) {
       // Already mounted in #panel-body from before closePanel(): reveal without detaching live webviews.
+      const fromThreads = home() && !wide()
+        ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
+        : null;
+      const fromDock = home() && !wide()
+        ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
+        : null;
       if (home()) closeDock(true);
       web.bg = false; syncBg();
       $('panel').classList.remove('chromeless');
@@ -1524,6 +1590,10 @@ function openBrowser(src, { newTab = false } = {}) {
       unmini();
       $('app').classList.add('with-panel');
       if (shell?.kind === 'android') $('app').classList.add('app-full');
+      if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
+        if (fromThreads?.width) morphThreadsToUrl(fromThreads);
+        if (fromDock?.width) morphDockToFoot(fromDock);
+      });
       syncActiveTab(web.activeTab ?? web.tabs[0]);
     } else {
       fill(els, { browser: true, tab: shell ? null : (web.activeTab?.url || last) });
@@ -2459,6 +2529,12 @@ function appCardPanel(app) {
       flash(act.copied || 'Copied.');
       return;
     }
+    if (act.open?.url) {
+      const target = new URL(act.open.url, location.origin).href;
+      closeSheet(); closeDock(true);
+      openApp(act.open.title || app.name, target, { frame: act.open.frame ?? app.frame, full: Boolean(act.open.full) });
+      return;
+    }
     if (act.href) {
       const target = new URL(act.href, location.origin).href;
       if (act.href.startsWith('sms:') || act.href.startsWith('mailto:')) { location.href = act.href; return; }
@@ -2625,18 +2701,38 @@ function appCardPanel(app) {
       } else {
         const list = h('div', 'app-list');
         for (const it of items) {
-          const row = h('article', `app-row${it.get ? ' tap' : ''}`);
-          if (it.get) {
+          const tapAction = it.open?.url ? { open: it.open } : it.get ? { get: it.get } : null;
+          const row = h('article', `app-row${tapAction ? ' tap' : ''}`);
+          if (tapAction) {
             row.tabIndex = 0;
-            row.onclick = e => { if (!e.target.closest('a,button,audio,input,textarea')) runAction({ get: it.get }, row); };
-            row.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); runAction({ get: it.get }, row); } };
+            row.onclick = e => { if (!e.target.closest('a,button,audio,input,textarea')) runAction(tapAction, row); };
+            row.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); runAction(tapAction, row); } };
           }
           const top = h('div', 'app-row-top');
           const titleEl = it.href ? Object.assign(h('a', 'app-row-title', it.title || ''), { href: it.href }) : h('span', 'app-row-title', it.title || '');
           top.append(titleEl);
           if (it.right) top.append(h('span', 'app-row-right', it.right));
-          row.append(top);
-          if (it.meta) row.append(h('div', 'app-row-meta', it.meta));
+          if (it.thumb) {
+            const media = h('div', 'app-row-media'), body = h('div', 'app-row-body');
+            media.append(Object.assign(h('img', 'app-row-thumb'), { src: it.thumb, alt: '', loading: 'lazy', decoding: 'async' }));
+            body.append(top);
+            if (it.meta) body.append(h('div', 'app-row-meta', it.meta));
+            media.append(body);
+            if (it.actions?.length) {
+              const acts = h('div', 'app-actions');
+              acts.append(...it.actions.map(makeBtn));
+              media.append(acts);
+            }
+            row.append(media);
+          } else {
+            row.append(top);
+            if (it.meta) row.append(h('div', 'app-row-meta', it.meta));
+            if (it.actions?.length) {
+              const acts = h('div', 'app-actions');
+              acts.append(...it.actions.map(makeBtn));
+              row.append(acts);
+            }
+          }
           if (it.pills?.length) {
             const ps = h('div', 'app-pills');
             for (const p of it.pills) ps.append(h('span', `app-pill${p.tone ? ` ${p.tone}` : ''}`, p.text || ''));

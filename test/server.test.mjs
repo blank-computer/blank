@@ -321,7 +321,7 @@ test('blank\'s own MCP (outside.mjs): only with the secret in the header; thread
   assert.equal((await tool('read', { thread: '../x' })).isError, true);
   assert.match((await tool('prompt', { thread: 'shown1', text: 'hello from outside' })).content[0].text, /^thread shown1\n\nheard: hello from outside$/);
   assert.match((await tool('read', { thread: 'shown1', after: 5 })).content[0].text, /an agent: hello from outside[\s\S]*agent: heard: hello from outside/);
-  assert.equal((await tool('prompt', { text: 'hi', harness: 'pi' })).isError, true);
+  assert.equal((await tool('prompt', { text: 'hi', harness: 'nonesuch' })).isError, true);
   // A new thread on a harness found here (the stand-in answers for any): its log does not exist until it is ready.
   if (list.harnesses.length) assert.match((await tool('prompt', { text: 'reply ok', cwd: home })).content[0].text, /^thread [0-9a-f]{8}\n\nheard: reply ok$/);
   assert.match((await tool('search', { words: 'hello outside' })).content[0].text, /threads\/shown1  agent:/);
@@ -335,7 +335,7 @@ test('Settings, Harnesses: sign-in needs the secret, and a harness it knows', as
   assert.match((await r.json()).error, /not installed/);
   // The first screen asks this: all four, each installed or not, and each installed one signed in, not, or not known.
   const list = await fetch(`http://${base}/harnesses`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity', 'pi']);
   assert.ok(list.every(x => x.installed === false ? x.install : [true, false, null].includes(x.signedIn)), JSON.stringify(list));
   assert.match(await fetch(`http://${base}/`).then(r => r.text()), /id="welcome"/);
 });

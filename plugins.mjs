@@ -37,8 +37,15 @@ const fail = (name, what, e) => {
 };
 const folders = () => { try { return readdirSync(dir).filter(n => /^[\w-]+$/.test(n) && existsSync(join(dir, n, 'plugin.mjs'))).sort(); } catch { return []; } };
 const off = name => existsSync(join(dir, name, 'disabled'));
-// Every plugin folder, for the person and their agents: on or off, running or why not.
-export const list = () => folders().map(name => ({ name, enabled: !off(name), loaded: plugins.some(p => p.name === name), error: failed.find(f => f.name === name)?.error ?? null }));
+// Every plugin folder, for the person and their agents: on or off, running or why not, plus any optional Settings panel.
+export const list = () => folders().map(name => {
+  const p = plugins.find(x => x.name === name);
+  const raw = p?.settings;
+  const settings = raw && typeof raw.path === 'string' && raw.path.startsWith('/')
+    ? { title: String(raw.title || name), path: raw.path, ...(raw.summary ? { summary: String(raw.summary) } : {}) }
+    : null;
+  return { name, enabled: !off(name), loaded: Boolean(p), error: failed.find(f => f.name === name)?.error ?? null, ...(settings ? { settings } : {}) };
+});
 
 // start and stop are a plugin's own (PLUGINS.md); neither may stop the rest.
 const hook = async (p, name, arg) => { try { await p[name]?.(arg); } catch (e) { fail(p.name, `failed in ${name}`, e); } };

@@ -8,7 +8,7 @@
 
 **Every harness. One malleable interface.**
 
-**blank is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) and [Antigravity](https://antigravity.google/docs/getting-started/), running on your own computer, used from your desk and your phone, with one memory across all of them.**
+**blank is an open-source meta harness: one malleable interface for [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [Antigravity](https://antigravity.google/docs/getting-started/) and [Pi](https://github.com/earendil-works/pi) (plus any custom ACP harness), running on your own computer, used from your desk and your phone, with one memory across all of them.**
 
 Most apps are set in concrete. You adapt to them. blank is made of clay. It adapts to you: every AI harness plugs in underneath, your own words sit in plain files on your disk, and you can reshape the interface or build new tools just by talking to it.
 
@@ -16,13 +16,14 @@ Most apps are set in concrete. You adapt to them. blank is made of clay. It adap
 curl -fsSL https://blank.computer/install.sh | sh
 ```
 
-Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex or Antigravity and let it assemble blank like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
+Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex, Antigravity or Pi and let it assemble blank like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
 
 Free, MIT licensed, no account, no cloud of ours, no frontend build step. Website: [blank.computer](https://blank.computer) · [What is a meta harness?](https://blank.computer/meta-harness)
 
 ## Why blank
 
-- **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.blank`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. Any agent, from any lab, searches it with one plain script (`node ~/blank/search.mjs`), and so can you. No summaries, no embeddings, no vendor's session store: switch labs, or stop using blank, and the memory stays readable.
+- **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.blank`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. A disposable SQLite FTS5 index accelerates keyword and chronological search (`node ~/blank/search.mjs` and the `memory_search` tool) and can be deleted and rebuilt from the JSONL files at any time. No summaries, no embeddings, no vendor's session store: switch labs, or stop using blank, and the memory stays readable.
+- **One shared MCP hub (`~/.blank/mcp.json`).** Configure an MCP server once and share it across Claude Code, Codex, Antigravity, Pi, and Live voice through `mcp-hub.mjs` instead of duplicating configs and processes per harness.
 - **Make it yours without forking.** Say what you want changed and the agent you are talking to writes it into your own files, outside the code, where updates never touch them:
   - the system's name and icon (`name`, `icon.png` or `icon.svg`)
   - a theme (`theme.css`, loaded after the built-in styles, so it can restyle any part of the interface)
@@ -32,8 +33,8 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
   - plugins (`plugins/`: your own server routes, tools for agents, and words for the threads you choose)
 
   You keep taking updates and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
-- **Phone and desk as equals.** The same threads and the same interface on both: a web page, a desk app and an Android app, all talking to the server on your computer, privately over Tailscale. Speak instead of type (optional offline speech-to-text), and get a notification only when an agent needs you.
-- **Each lab's own runtime, signed in with your own account.** blank drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol. You sign in through each harness's own flow; blank never reads or stores a credential.
+- **Phone, desk, and voice as equals.** The same threads and the same interface on both: a web page, an Electron desk app and an Android app, all talking to the server on your computer privately over Tailscale. Optional real-time speech-to-speech **Live** voice (`live.mjs`) acts as a calm front door that dispatches work to background threads and pulls visuals into view, alongside optional offline speech-to-text.
+- **Each lab's own runtime, signed in with your own account.** blank drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, Antigravity over the Agent Client Protocol, and Pi through its native `--mode rpc` protocol (with dynamic MCP registration via extension) — plus any declarative ACP CLI in `~/.blank/harnesses.json`. You sign in through each harness's own flow; blank never reads or stores a credential.
 - **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
 - **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives up to the latest 48,000 characters of the conversation and is told how to search the rest (see [what carries over](#switch-agents-in-a-thread)).
 - **A few tools, not a wall of logs.** Every agent gets `show` (put a file, picture, video or page in front of you), `ask` (leave a question and keep working), `notify` (reach your phone), `browser` (work a real browser window you can watch), `title`, and `thread_list` / `thread_read` / `thread_message` (coordinate across your threads).
@@ -54,7 +55,7 @@ What blank does not do yet: no native iPhone app (Safari works, with a home-scre
 The whole flat-pack checklist before you start. Only the first two lines are required; the rest depend on what you want to use.
 
 - **A computer:** macOS, Linux, or Windows inside WSL 2 (x64 or arm64; autostart on WSL needs systemd turned on). Your computer runs blank and has to stay awake while you use it from your phone.
-- **Your own AI subscription:** at least one of Claude Code, Codex or Antigravity, signed in by you.
+- **Your own AI subscription or provider:** at least one of Claude Code, Codex, Antigravity or Pi, signed in by you.
 - **Phone access (Android and iPhone):** a free [Tailscale](https://tailscale.com) account on both your computer and your phone, with HTTPS turned on (`tailscale serve`). See [Use it from your phone](#use-it-from-your-phone).
 - **Android:** use the prebuilt APK from [GitHub Releases](https://github.com/blank-computer/blank/releases/latest), or have your agent build `shell/android` with your own name and icon.
 - **iPhone:** works today in Safari over Tailscale (use Share, then **Add to Home Screen**; no background push notifications yet). Building a native iOS app from [shell/ios/README.md](shell/ios/README.md) requires a Mac with Xcode and a paid Apple Developer account (US$99/yr) for background notifications (APNs) and builds that do not expire every 7 days.
@@ -119,7 +120,7 @@ Sharing is the folder: put it in a git repository and anyone can `node ~/blank/t
 ## Getting started
 
 1. **Open blank** via the local link printed by `install.sh` (or run the Electron desk app with `cd ~/blank/shell/desk && npm install && npm start`).
-2. **Sign in to at least one agent** on the opening screen (Claude Code, Codex or Antigravity), using your own subscription.
+2. **Sign in to at least one agent** on the opening screen (Claude Code, Codex, Antigravity or Pi), using your own account or API key.
 3. **Press Continue.** Your first agent opens a **Welcome** thread, asks what to call your system, offers to help with its icon, and helps set up optional extras: offline speech-to-text (~480 MB downloaded into `~/.blank/models/`), the desk app, phone pairing, or additional harnesses.
 
 ### Switch agents in a thread
@@ -152,7 +153,7 @@ Hand-crafted memory systems (custom extraction pipelines, lossy summaries, propr
 blank keeps **ground truth**, verbatim, in `~/.blank`:
 
 - `threads/`: every thread's log, uploads, and kept `shown/` artifacts (copied in so they stay durable even if a working folder moves). Ephemeral tool-call exhaust is left out.
-- `record/`: optional imported conversation history (`node ~/blank/import.mjs --dry-run` previews local Claude Code, Codex, and Antigravity sessions; `node ~/blank/import.mjs` brings them in; `node ~/blank/import.mjs --help` shows the 3-line JSONL shape for importing any other harness such as Pi, OpenCode, or Cursor).
+- `record/`: optional imported conversation history (`node ~/blank/import.mjs --dry-run` previews local Claude Code, Codex, Antigravity, and Pi sessions; `node ~/blank/import.mjs` brings them in; `node ~/blank/import.mjs --help` shows the 3-line JSONL shape for importing any other harness such as OpenCode or Cursor).
 - `apps.json` and `prompt.md`: your Apps drawer entries and standing instructions appended to every agent.
 
 Every agent queries the record directly with `search.mjs`:
@@ -170,11 +171,14 @@ Small, plain ES modules, zero frontend build step:
 ```text
 server.mjs       serves the page and relays between windows and threads (127.0.0.1:5070)
 thread.mjs       one thread: runs a harness, writes its log, answers on a socket
-harness/         one adapter per harness, one contract (Antigravity speaks ACP through acp.mjs)
-tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title, thread_*
+harness/         one adapter per harness (claude, codex, antigravity/ACP, pi/RPC, custom ACP registry)
+live.mjs         optional real-time speech-to-speech voice front door (WebRTC Realtime)
+memory.mjs       disposable SQLite FTS5 cache over verbatim JSONL ground truth
+mcp-hub.mjs      shared MCP hub translating ~/.blank/mcp.json across every harness
+tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title, memory_search, thread_*
 plugins.mjs      loads your plugins (PLUGINS.md; tools/plugins.mjs lists, reloads, installs them)
 outside.mjs      blank as an MCP server (/mcp), for agents elsewhere
-search.mjs       ground-truth memory: keyword search, --thread <id>, --since/--until
+search.mjs       ground-truth memory CLI: keyword search, --thread <id>, --since/--until
 prompt.md        what every agent is told
 page/            the web UI, plain ES modules, no build step (browse.js handles the agent's browser)
 voice/           optional local speech to text (Parakeet via sherpa-onnx)
@@ -184,6 +188,10 @@ shell/ios        the iPhone app (planned)
 examples/        a whole plugin to copy (examples/plugins/hello)
 test/            npm test (fast offline tests, no live harness needed)
 ```
+
+## Built by
+
+Built by **Noah Fleming** ([@noahtheknown](https://github.com/noahtheknown)) in Melbourne, Australia — [blank.computer/noah](https://blank.computer/noah) · `noah@blank.computer`.
 
 ## Contributing
 

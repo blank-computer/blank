@@ -44,7 +44,7 @@ export const LIVE_TOOLS = [
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Clear, complete instruction for the agent.' },
-        harness: { type: 'string', description: 'Optional harness id to use (e.g. claude, codex, antigravity, or a custom ACP harness); omit to use the default installed harness.' },
+        harness: { type: 'string', description: 'Optional harness id to use (e.g. claude, codex, antigravity, pi, or a custom ACP harness); omit to use the default installed harness.' },
         title: { type: 'string', description: 'Short 3-6 word thread title.' },
         cwd: { type: 'string', description: 'Optional working directory path; defaults to the home folder.' },
       },
@@ -179,7 +179,7 @@ export const LIVE_TOOLS = [
       type: 'object',
       properties: {
         thread_id: { type: 'string', description: 'The thread id to switch.' },
-        harness: { type: 'string', description: 'Target harness id (e.g. claude, codex, antigravity).' },
+        harness: { type: 'string', description: 'Target harness id (e.g. claude, codex, antigravity, pi).' },
         prompt: { type: 'string', description: 'Optional prompt to send immediately after switching (e.g. "continue").' },
       },
       required: ['thread_id', 'harness'],
@@ -311,9 +311,9 @@ export function recentLiveTurns(root, limit = 12) {
 
 export function liveInstructions({ appName = 'blank', model = DEFAULT_LIVE_MODEL, harnesses = [], threads = [], root = null, mcps = [] } = {}) {
   const name = appName && appName.toLowerCase() !== 'blank' ? `${appName} (built on blank)` : 'blank';
-  const hList = harnesses.length ? harnesses.join(', ') : 'claude, codex, antigravity';
+  const hList = harnesses.length ? harnesses.join(', ') : 'claude, codex, antigravity, pi';
   const now = Date.now();
-  const isTucked = t => Boolean(t.parent && threads.some(p => p.id === t.parent && !p.archived));
+  const isTucked = t => Boolean(t.parent && !t.busy && !t.asked?.length && !t.blocked && !t.interrupted);
   const active = threads.filter(t => !t.archived && !isTucked(t) && (
     t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
   )).slice(0, 12);

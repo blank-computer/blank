@@ -127,6 +127,16 @@ export function toHarnessMcps(kind, kernelMcp, mcps = {}, { hubUrl = null, secre
     return all;
   }
 
+  if (kind === 'pi') {
+    const all = {};
+    for (const e of entries) {
+      if (e.url) all[e.name] = { url: e.url, ...(e.headers ? { headers: e.headers } : {}), exposure: 'direct' };
+      else all[e.name] = { command: e.command, args: e.args, ...(e.env ? { env: e.env } : {}), exposure: 'direct' };
+    }
+    if (kernelMcp) all.blank = { ...kernelMcp, exposure: 'direct', timeout: 24 * 3600 };
+    return all;
+  }
+
   // ACP (Antigravity + any custom ACP harness)
   const list = entries.map(e => e.url
     ? { name: e.name, type: e.transport === 'sse' ? 'sse' : 'http', url: e.url, headers: Object.entries(e.headers ?? {}).map(([name, value]) => ({ name, value: String(value) })) }

@@ -121,7 +121,7 @@ function receive(msg) {
     if (msg.identity) ownIdentity(msg.identity);
     if (msg.corners) { state.corners = msg.corners; corners(); }
     if (msg.live) state.live = msg.live;
-    retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); send({ op: 'threads' }); resume(); flush();
+    retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); syncDockSlots(); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') {
     if (msg.limits) for (const [h, l] of Object.entries(msg.limits)) if (l && !(state.limits[h]?.t >= l.t)) state.limits[h] = l;
@@ -129,7 +129,7 @@ function receive(msg) {
   }
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
-  else if (msg.op === 'live') state.live = msg.live;
+  else if (msg.op === 'live') { state.live = msg.live; syncDockSlots(); }
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
@@ -297,8 +297,8 @@ function swipeAway(el, t) {
 }
 let lastShelfSig = '';
 function drawDash() {
-  // Child threads stay tucked under their parent (reachable from This thread) unless they need attention or their parent is gone.
-  const tucked = t => Boolean(t.parent && state.threads.some(p => p.id === t.parent && !p.archived));
+  // Child threads stay tucked under their parent unless they are actively working or waiting on you.
+  const tucked = t => Boolean(t.parent && !t.busy && !t.asked?.length && !t.blocked && !t.interrupted);
   const busy = state.threads.filter(t => t.busy && state.online && !tucked(t));
   const rest = state.threads.filter(t => !busy.includes(t) && !tucked(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
   $('busy').hidden = !busy.length;
@@ -1334,7 +1334,7 @@ addEventListener('keydown', e => {
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
-const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'] };
+const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'], pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] };
 const MODELS = { claude: [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']] };
 function field(label, control) { const l = h('label', 'field'); l.append(h('span', null, label), control); return l; }
 function choice(values, current, onpick) {
@@ -1522,7 +1522,7 @@ function drawPair(wrap, info) {
   wrap.replaceChildren(...parts);
 }
 
-const settingsCache = { harnesses: null, instructions: null, pair: null, mcps: null };
+const settingsCache = { harnesses: null, instructions: null, pair: null, mcps: null, plugins: null };
 function drawInstructions(instBox, files) {
   if (!files.length) return instBox.replaceChildren(h('p', 'hint', 'No global AGENTS.md yet.'));
   instBox.replaceChildren(...files.map(f => {
@@ -1606,6 +1606,7 @@ function buildSettingsContent() {
       saveKey.disabled = false; saveKey.textContent = 'Save';
       if (!r?.ok) { errLine.textContent = r?.error || 'Rejected.'; errLine.hidden = false; return; }
       state.live = r;
+      syncDockSlots();
       drawLiveSettings(r);
       drawValues();
       flash('Live voice connected.');
@@ -1616,7 +1617,7 @@ function buildSettingsContent() {
       const rm = h('button', 'wide', 'Remove API key');
       rm.onclick = async () => {
         const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ remove: true }) }).then(x => x.json()).catch(() => null);
-        if (r?.ok) { state.live = r; drawLiveSettings(r); flash('Live voice key removed.'); }
+        if (r?.ok) { state.live = r; syncDockSlots(); drawLiveSettings(r); drawValues(); flash('Live voice key removed.'); }
       };
       parts.push(rm);
     }
@@ -1638,6 +1639,8 @@ function buildSettingsContent() {
   let calm = 0;
   const soon = fn => v => setTimeout(() => fn(v), Math.max(0, calm - Date.now()));
   const ask = path => fetch(path, { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
+  let pluginDraw = null;
+  const setPluginDraw = fn => { pluginDraw = fn; if (settingsCache.plugins) fn(settingsCache.plugins); };
   const hydrate = () => {
     calm = Date.now() + 550;
     ask('/harnesses').then(soon(list => harnesses(box, list ?? undefined).then(drawValues)));
@@ -1652,13 +1655,14 @@ function buildSettingsContent() {
     got('/instructions', 'instructions', files => drawInstructions(instBox, files));
     got('/pair', 'pair', d => drawPair(pairBox, d));
     got('/mcps', 'mcps', d => drawMcps(mcpBox, d));
+    got('/plugins', 'plugins', d => pluginDraw?.(d));
     ask('/voice').then(soon(d => {
       if (!d) return;
       state.voice = Boolean(d.available);
       drawValues();
     }));
   };
-  return { pages, look, ver, vals, drawValues, hydrate };
+  return { pages, look, ver, vals, drawValues, hydrate, setPluginDraw };
 }
 // The MCP servers every harness is given: blank's own (built in) and each one in ~/.blank/mcp.json, as /mcps says,
 // with how each stands in the shared hub (connected, waiting to be used, off, or its error).
@@ -1689,8 +1693,9 @@ function drawMcps(box, d) {
 }
 function settingsPanel() {
   if (settingsView) return settingsView;
-  const { pages, look, ver, vals, drawValues, hydrate } = buildSettingsContent();
+  const { pages, look, ver, vals, drawValues, hydrate, setPluginDraw } = buildSettingsContent();
   const el = h('div', 'settings-rise'), list = h('div', 'settings-list'), shown = {};
+  const pluginGroup = h('div', 'group'); pluginGroup.hidden = true;
   const group = (...rows) => { const g = h('div', 'group'); g.append(...rows); return g; };
   const back = () => {
     for (const p of Object.values(shown)) p.classList.remove('in');
@@ -1699,6 +1704,9 @@ function settingsPanel() {
   };
   const push = id => {
     const page = shown[id];
+    if (!page) return;
+    const frame = page.querySelector('iframe.settings-frame');
+    if (frame && frame.dataset.src && frame.getAttribute('src') !== frame.dataset.src) frame.src = frame.dataset.src;
     list.classList.add('away');
     list.inert = true;
     page.classList.add('in');
@@ -1714,7 +1722,7 @@ function settingsPanel() {
     vals[id] = val;
     return b;
   };
-  for (const [id, [title, els]] of Object.entries(pages)) {
+  const mountPage = (id, title, els) => {
     const page = h('div', 'settings-page'), head = h('div', 'page-head'), b = h('button', 'icon back');
     b.type = 'button';
     b.setAttribute('aria-label', 'Back to Settings');
@@ -1722,15 +1730,39 @@ function settingsPanel() {
     head.append(b, h('h3', null, title));
     page.append(head, ...els);
     shown[id] = page;
-  }
+    return page;
+  };
+  for (const [id, [title, els]] of Object.entries(pages)) mountPage(id, title, els);
   const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
   list.append(
     group(row('agents', 'agents-ico', 'Agents'), row('voice', 'voice-ico', 'Live voice'), row('mcp', 'plug', 'MCP servers')),
     group(...look.map(lookRow)),
     group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
+    pluginGroup,
     ver,
   );
   el.append(list, ...Object.values(shown));
+  setPluginDraw(items => {
+    const withPanel = (Array.isArray(items) ? items : []).filter(p => p?.loaded && p?.settings?.path);
+    pluginGroup.hidden = !withPanel.length;
+    const keep = new Set(withPanel.map(p => `plugin:${p.name}`));
+    for (const k of Object.keys(shown)) {
+      if (k.startsWith('plugin:') && !keep.has(k)) { shown[k].remove(); delete shown[k]; }
+    }
+    const rows = [];
+    for (const p of withPanel) {
+      const pid = `plugin:${p.name}`;
+      const r = row(pid, 'plug', p.settings.title || p.name);
+      vals[pid].textContent = p.settings.summary || '';
+      rows.push(r);
+      if (!shown[pid]) {
+        const frame = Object.assign(h('iframe', 'settings-frame'), { title: p.settings.title || p.name });
+        frame.dataset.src = p.settings.path;
+        el.append(mountPage(pid, p.settings.title || p.name, [frame]));
+      }
+    }
+    pluginGroup.replaceChildren(...rows);
+  });
   drawValues();
   // Each time it opens it starts at its list.
   settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); } };
@@ -2069,14 +2101,33 @@ async function launch(app) {
   const r = await fetch('/launch', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ app }) }).then(r => r.json(), () => null);
   flash(r?.error ?? (r ? 'Opening…' : 'Offline: try again once it is back.'));
 }
-let appsCache = store.get('apps', []);
+let appsCache = store.get('apps', []), appsLoaded = false;
 const appIconSrc = a => a.icon ? `/apps/${encodeURIComponent(a.icon)}` : '/blank-icon.svg';
+// Adaptive opening dock: only show Live when configured and Apps when at least one app exists,
+// sizing the pill cleanly around the visible slots with zero empty gaps.
+function syncDockSlots() {
+  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot'), liveBtn = $('home-live'), railApps = $('apps');
+  if (!bar) return;
+  const hasApps = appsLoaded ? visibleApps(appsCache).length > 0 : (appsCache.length > 0 || true);
+  const hasLive = state.live ? Boolean(state.live.configured) : true;
+  if (appsSlot) appsSlot.hidden = !hasApps;
+  if (railApps) railApps.hidden = !hasApps;
+  if (liveBtn) liveBtn.hidden = !hasLive;
+  bar.classList.toggle('no-apps', !hasApps);
+  const slots = (hasApps ? 1 : 0) + 3; // apps? + browser + settings + usage
+  const count = slots + (hasLive ? 1 : 0);
+  const w = slots * 44 + (hasLive ? 48 : 0) + Math.max(0, count - 1) * 2 + 16;
+  bar.style.setProperty('--home-w', `${w}px`);
+  if (!hasApps && dockMode === 'apps') closeDock(true);
+}
 async function loadApps() {
   const fresh = await fetch('/apps', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
-  if (!fresh) return appsCache;
+  appsLoaded = true;
+  if (!fresh) { syncDockSlots(); return appsCache; }
   appsCache = fresh;
   store.set('apps', fresh);
   for (const a of fresh) if (a.icon) new Image().src = appIconSrc(a);
+  syncDockSlots();
   return appsCache;
 }
 function appFor(url) {
@@ -2094,7 +2145,12 @@ function appFor(url) {
 loadApps();
 function visibleApps(list) {
   const here = shell?.kind === 'electron' && ['127.0.0.1', 'localhost'].includes(location.hostname);
-  return list.filter(a => a.url || (a.program && here));
+  return list.filter(a => a.card || a.url || (a.program && here));
+}
+function launchOrOpenApp(a) {
+  if (a.card) return openAppCard(a);
+  closeSheet(); closeDock(true);
+  return a.url ? openApp(a.name, a.url, a) : launch(a.name);
 }
 function renderAppGrid(list) {
   const apps = visibleApps(list);
@@ -2103,7 +2159,7 @@ function renderAppGrid(list) {
   grid.append(...apps.map(a => {
     const b = h('button');
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url, a) : launch(a.name); };
+    b.onclick = () => launchOrOpenApp(a);
     return b;
   }));
   return grid;
@@ -2121,9 +2177,231 @@ function renderDockApps(list) {
     const b = h('button', 'dock-app');
     b.title = a.name;
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url, a) : launch(a.name); };
+    b.onclick = () => launchOrOpenApp(a);
     return b;
   })] };
+}
+// Native app card renderer: fetches live JSON from a PC route (`app.card`) into blank's own morph container
+// (just like Usage and Settings) without opening a separate web page or iframe.
+const appCards = new Map();
+function appCardRing(r) {
+  const max = Number(r.max) || 100, val = r.value == null ? null : Math.max(0, Math.min(max, Number(r.value)));
+  const rad = 37, c = 2 * Math.PI * rad, pct = val == null ? 0 : val / max;
+  const tone = ['ok', 'warn', 'low', 'accent', 'deep', 'muted'].includes(r.tone) ? `tone-${r.tone}` : 'tone-accent';
+  const wrap = h('div', 'rg-wrap');
+  wrap.innerHTML = `<svg viewBox="0 0 88 88" aria-hidden="true"><circle class="tr" cx="44" cy="44" r="${rad}"${r.dashed ? ' stroke-dasharray="4 4"' : ''}/>${
+    val != null ? `<circle class="${tone}" cx="44" cy="44" r="${rad}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - pct)).toFixed(1)}"/>` : ''}</svg>`;
+  wrap.append(h('span', `app-ring-val${val == null ? ' muted' : ''}`, r.display ?? (val == null ? '—' : String(Math.round(val)))));
+  const el = h('div', 'rg');
+  el.append(wrap, h('span', 'rg-name', r.label || ''));
+  if (r.detail) el.append(h('span', 'rg-sub', r.detail));
+  if (r.sub) el.append(h('span', 'rg-sub', r.sub));
+  return el;
+}
+function appCardPanel(app) {
+  if (appCards.has(app.name)) return appCards.get(app.name);
+  const el = h('div', 'app-card');
+  let currentUrl = app.card, data = null, calm = 0, busy = false;
+  const runAction = async (act, btn) => {
+    if (act.copy) {
+      try { await navigator.clipboard.writeText(act.copy); } catch {}
+      flash(act.copied || 'Copied.');
+      return;
+    }
+    if (act.href) {
+      const target = new URL(act.href, location.origin).href;
+      if (act.href.startsWith('sms:') || act.href.startsWith('mailto:')) { location.href = act.href; return; }
+      window.open(target, '_blank', 'noopener');
+      return;
+    }
+    if (act.get) {
+      currentUrl = act.get;
+      await refresh(true);
+      return;
+    }
+    if (act.bridge) {
+      const [obj, fn] = String(act.bridge).split('.');
+      const target = globalThis[obj];
+      if (target && typeof target[fn] === 'function') {
+        try {
+          if (btn) { btn.disabled = true; btn.textContent = act.busy || 'Working…'; }
+          if (act.bridgeEvent && !globalThis[act.bridgeEvent]) {
+            globalThis[act.bridgeEvent] = ev => {
+              if (!ev) return;
+              if (ev.result?.error) flash(ev.result.error);
+              else if (ev.result?.ok && act.done) flash(act.done);
+              refresh(true);
+            };
+          }
+          const args = Array.isArray(act.bridgeArgs) ? act.bridgeArgs : [];
+          target[fn](...args);
+          flash(act.pending || 'Working…');
+          setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = act.label; } refresh(true); }, 3500);
+          return;
+        } catch {}
+      }
+    }
+    if (act.post) {
+      if (btn) { btn.disabled = true; btn.textContent = act.busy || 'Working…'; }
+      try {
+        const r = await fetch(act.post, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(act.body ?? {}) });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(out.error || `HTTP ${r.status}`);
+        if (out.card) { data = out.card; draw(); }
+        else await refresh(true);
+        if (out.message || act.done) flash(out.message || act.done);
+      } catch (e) { flash(e.message || 'Action failed.'); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = act.label; } }
+    }
+  };
+  const makeBtn = act => {
+    const b = h('button', `app-btn${act.primary ? ' primary' : ''}${act.active ? ' active' : ''}`, act.label || '');
+    b.type = 'button';
+    b.onclick = () => runAction(act, b);
+    return b;
+  };
+  const draw = () => {
+    if (!data) { el.replaceChildren(h('p', 'hint', 'Loading…')); return; }
+    if (data.error && !data.rings && !data.stats && !data.list) { el.replaceChildren(h('p', 'hint', data.error)); return; }
+    const nodes = [];
+    if (data.status || data.actions?.length) {
+      const top = h('div', 'app-card-top');
+      if (data.status) {
+        const st = h('span', 'app-status');
+        if (data.dot) st.append(h('span', `app-dot ${data.dot}`));
+        st.append(h('span', null, data.status));
+        top.append(st);
+      }
+      if (data.actions?.length) {
+        const acts = h('div', 'app-actions');
+        acts.append(...data.actions.map(makeBtn));
+        top.append(acts);
+      }
+      nodes.push(top);
+    }
+    if (data.banner) nodes.push(h('p', 'app-note warn', data.banner));
+    if (data.rings?.length) {
+      const rings = h('div', 'rings');
+      rings.append(...data.rings.map(appCardRing));
+      nodes.push(rings);
+    }
+    if (data.note) nodes.push(h('p', 'app-note', data.note));
+    if (data.stats?.length) {
+      const grid = h('div', `app-stats${data.stats.length === 3 ? ' cols-3' : ''}`);
+      for (const s of data.stats) {
+        const box = h('div', 'app-stat');
+        box.append(h('b', null, String(s.value ?? '—')), h('span', null, s.label || ''));
+        grid.append(box);
+      }
+      nodes.push(grid);
+    }
+    if (data.chips?.length) {
+      const strip = h('div', 'app-chips');
+      for (const ch of data.chips) {
+        const chip = ch.get || ch.post ? h('button', `app-chip${ch.active ? ' active' : ''}`) : h('span', `app-chip${ch.active ? ' active' : ''}`);
+        if (chip.tagName === 'BUTTON') { chip.type = 'button'; chip.onclick = () => runAction(ch, chip); }
+        if (ch.bold) chip.append(h('b', null, ch.bold));
+        if (ch.label) chip.append(document.createTextNode(ch.bold ? ` ${ch.label}` : ch.label));
+        strip.append(chip);
+      }
+      nodes.push(strip);
+    }
+    if (data.bars?.rows?.length) {
+      const sec = h('section', 'app-sec');
+      if (data.bars.title) sec.append(h('h3', 'app-sec-head', data.bars.title));
+      const bars = h('div', 'app-bars');
+      for (const row of data.bars.rows) {
+        const r = h('div', 'app-bar-row');
+        r.append(h('span', null, row.label || ''), h('span', 'app-row-right', row.value || ''));
+        const tr = h('div', 'app-bar-track'), fill = h('div', 'app-bar-fill');
+        fill.style.width = `${Math.max(0, Math.min(100, Number(row.pct) || 0))}%`;
+        tr.append(fill); r.append(tr); bars.append(r);
+      }
+      sec.append(bars); nodes.push(sec);
+    }
+    if (data.list) {
+      const sec = h('section', 'app-sec');
+      if (data.list.title) sec.append(h('h3', 'app-sec-head', data.list.title));
+      const items = data.list.items || [];
+      if (!items.length) {
+        sec.append(h('p', 'hint', data.list.empty || 'Nothing here yet.'));
+      } else {
+        const list = h('div', 'app-list');
+        for (const it of items) {
+          const row = h('article', 'app-row');
+          const top = h('div', 'app-row-top');
+          const titleEl = it.href ? Object.assign(h('a', 'app-row-title', it.title || ''), { href: it.href }) : h('span', 'app-row-title', it.title || '');
+          top.append(titleEl);
+          if (it.right) top.append(h('span', 'app-row-right', it.right));
+          row.append(top);
+          if (it.meta) row.append(h('div', 'app-row-meta', it.meta));
+          if (it.pills?.length) {
+            const ps = h('div', 'app-pills');
+            for (const p of it.pills) ps.append(h('span', `app-pill${p.tone ? ` ${p.tone}` : ''}`, p.text || ''));
+            row.append(ps);
+          }
+          if (it.callout) {
+            const c = h('div', `app-callout${it.callout.soon ? ' soon' : ''}`);
+            if (it.callout.title) c.append(h('div', 'app-callout-title', it.callout.title));
+            if (it.callout.sub) c.append(h('div', 'app-callout-sub', it.callout.sub));
+            if (it.callout.actions?.length) {
+              const a = h('div', 'app-actions');
+              a.append(...it.callout.actions.map(makeBtn));
+              c.append(a);
+            }
+            if (it.callout.audio?.length) {
+              for (const rec of it.callout.audio) {
+                const wrap = h('div', 'app-audio');
+                const au = Object.assign(h('audio'), { controls: true, preload: 'none', src: rec.src });
+                wrap.append(au);
+                if (rec.meta) wrap.append(h('span', null, rec.meta));
+                c.append(wrap);
+              }
+            }
+            row.append(c);
+          }
+          if (it.actions?.length) {
+            const a = h('div', 'app-actions');
+            a.append(...it.actions.map(makeBtn));
+            row.append(a);
+          }
+          list.append(row);
+        }
+        sec.append(list);
+      }
+      nodes.push(sec);
+    }
+    if (data.footer) nodes.push(h('p', 'app-foot', data.footer));
+    el.replaceChildren(...nodes);
+  };
+  const refresh = async (immediate = false) => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch(currentUrl, { headers: auth, cache: 'no-store' });
+      const next = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+      const apply = () => { data = next; draw(); };
+      const wait = immediate ? 0 : Math.max(0, calm - Date.now());
+      if (wait) setTimeout(apply, wait); else apply();
+    } catch {
+      data = { error: 'Could not reach the computer.' };
+      draw();
+    } finally { busy = false; }
+  };
+  const opened = () => {
+    calm = Date.now() + 550;
+    draw();
+    refresh(false);
+  };
+  const view = { title: app.name, el, opened, refresh };
+  appCards.set(app.name, view);
+  return view;
+}
+function openAppCard(app) {
+  const view = appCardPanel(app);
+  if (home()) return dockMode === `app:${app.name}` ? closeDock() : setDockMode(`app:${app.name}`, view);
+  sheet(app.name, [view.el]);
+  view.opened();
 }
 function appGrid() {
   const snap = JSON.stringify(appsCache);
@@ -2214,8 +2492,8 @@ globalThis.blankOpen = id => {
   if (typeof id === 'string' && id.startsWith('app:')) {
     const want = id.slice(4).toLowerCase();
     return loadApps().then(list => {
-      const a = list.find(x => x.name?.toLowerCase() === want && x.url);
-      if (a) { closeSheet(); openApp(a.name, a.url, a); }
+      const a = list.find(x => x.name?.toLowerCase() === want && (x.card || x.url));
+      if (a) { closeSheet(); if (a.card) openAppCard(a); else openApp(a.name, a.url, a); }
     });
   }
   return openThread(id);
@@ -2232,7 +2510,7 @@ function setDockMode(next, view = null, instant = false) {
   if (next && state.drawerOpen) setDrawer(false);
   const card = Boolean(next && view?.el), row = Boolean(next && view?.els);
   dockMode = next;
-  for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m);
+  for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m || (m === 'apps' && String(next || '').startsWith('app:')));
   $('dash').classList.toggle('dock-card-open', card);
   clearTimeout(dockHide);
   if (card) {
@@ -2243,9 +2521,10 @@ function setDockMode(next, view = null, instant = false) {
   if (row) {
     strip.replaceChildren(...view.els);
     strip.hidden = false;
+    const baseW = parseFloat(getComputedStyle(bar).getPropertyValue('--home-w')) || 248;
     const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth); // the one layout this takes
     bar.style.setProperty('--pill-w', `${w}px`);
-    bar.style.setProperty('--pill-k', (w / 248).toFixed(4));
+    bar.style.setProperty('--pill-k', (w / baseW).toFixed(4));
   } else {
     bar.style.removeProperty('--pill-w');
     bar.style.removeProperty('--pill-k');

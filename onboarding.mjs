@@ -165,6 +165,7 @@ export function scanMcps(home = homedir(), root = null) {
     ['Claude Code', join(home, '.claude', 'settings.json')],
     ['Antigravity', join(home, '.gemini', 'antigravity', 'mcp_config.json')],
     ['Antigravity CLI', join(home, '.gemini', 'antigravity-cli', 'mcp_config.json')],
+    ['Pi', join(home, '.pi', 'agent', 'mcp.json')],
     ['Gemini', join(home, '.gemini', 'settings.json')],
     ['Cursor', join(home, '.cursor', 'mcp.json')],
     ['Claude Desktop', join(home, '.config', 'Claude', 'claude_desktop_config.json')],

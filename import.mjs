@@ -144,9 +144,35 @@ export function parseAntigravity(raw, fallbackId = '') {
   return session ? { harness: 'antigravity', session, events: toLog({ harness: 'antigravity', session, cwd: null, model, turns }) } : null;
 }
 
+// Pi (earendil-works/pi): ~/.pi/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl
+const PI_LINE = /"type"\s*:\s*"(?:session|message)"/;
+export function parsePi(raw, fallbackId = '') {
+  let session = fallbackId, cwd = null, model = null;
+  const turns = [];
+  for (const o of parseLines(raw, l => PI_LINE.test(l))) {
+    if (o.type === 'session') {
+      if (o.id) session = String(o.id);
+      if (o.cwd) cwd = String(o.cwd);
+    } else if (o.type === 'message' && o.message) {
+      const m = o.message;
+      if (m.role !== 'user' && m.role !== 'assistant') continue;
+      if (!model && typeof m.model === 'string') model = m.provider ? `${m.provider}/${m.model}` : m.model;
+      const t = msOf(m.timestamp ?? o.timestamp);
+      const text = typeof m.content === 'string'
+        ? m.content.trim()
+        : Array.isArray(m.content)
+          ? m.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n').trim()
+          : '';
+      if (text) turns.push({ role: m.role, t, text });
+    }
+  }
+  return session ? { harness: 'pi', session, events: toLog({ harness: 'pi', session, cwd, model, turns }) } : null;
+}
+
 function discoverSources(home, env = process.env) {
   const claudeDir = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects');
   const codexDir = join(env.CODEX_HOME || join(home, '.codex'), 'sessions');
+  const piDir = env.PI_CODING_AGENT_SESSION_DIR || join(env.PI_CODING_AGENT_DIR || join(home, '.pi', 'agent'), 'sessions');
   const agyDirs = [
     join(home, '.gemini', 'antigravity-cli', 'brain'),
     join(home, '.gemini', 'antigravity', 'brain'),
@@ -163,6 +189,12 @@ function discoverSources(home, env = process.env) {
       walk(dir, (p, n) => n === 'transcript.jsonl' && p.includes('/.system_generated/logs/'))
         .map(file => ({ file, fallbackId: basename(dirname(dirname(dirname(file)))), parse: parseAntigravity }))
     ),
+    pi: () => walk(piDir, (_, n) => n.endsWith('.jsonl'))
+      .map(file => {
+        const base = basename(file, '.jsonl');
+        const m = /_([^_]+)$/.exec(base);
+        return { file, fallbackId: m?.[1] ?? base, parse: parsePi };
+      }),
   };
 }
 
@@ -198,7 +230,7 @@ export function importSessions({
   env = process.env,
   recordPath = recordDir,
   threadsPath = threadsDir,
-  sources = ['claude', 'codex', 'antigravity'],
+  sources = ['claude', 'codex', 'antigravity', 'pi'],
   dryRun = false,
   includeExec = false,
 } = {}) {
@@ -247,7 +279,7 @@ export function syncImportedSessions({
   root: base = dirname(recordDir),
   home = homedir(),
   env = process.env,
-  sources = ['claude', 'codex', 'antigravity'],
+  sources = ['claude', 'codex', 'antigravity', 'pi'],
   force = false,
 } = {}) {
   if (!force) {
@@ -316,7 +348,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     else if (args[i] === '--source' && args[i + 1]) sources.push(args[++i]);
     else { console.error(USAGE); process.exit(2); }
   }
-  const chosen = sources.length ? sources : ['claude', 'codex', 'antigravity'];
+  const chosen = sources.length ? sources : ['claude', 'codex', 'antigravity', 'pi'];
   const summary = importSessions({ sources: chosen, dryRun, includeExec });
   let total = 0;
   for (const [name, s] of Object.entries(summary)) {

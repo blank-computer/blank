@@ -333,9 +333,11 @@ test('Settings, Harnesses: sign-in needs the secret, and a harness it knows', as
   const r = await fetch(`http://${base}/signin`, { method: 'POST', headers: auth, body: '{"harness":"nonesuch","op":"start"}' });
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /not installed/);
-  // The first screen asks this: all four, each installed or not, and each installed one signed in, not, or not known.
+  // The first screen asks this: the three main harnesses (plus Pi only when installed), each installed or not, and each installed one signed in, not, or not known.
   const list = await fetch(`http://${base}/harnesses`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity', 'pi']);
+  assert.deepEqual(list.filter(x => x.id !== 'pi').map(x => x.id), ['claude', 'codex', 'antigravity']);
+  const piEntry = list.find(x => x.id === 'pi');
+  if (piEntry) assert.equal(piEntry.installed, true, 'pi is only shown when installed');
   assert.ok(list.every(x => x.installed === false ? x.install : [true, false, null].includes(x.signedIn)), JSON.stringify(list));
   assert.match(await fetch(`http://${base}/`).then(r => r.text()), /id="welcome"/);
 });

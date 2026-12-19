@@ -54,6 +54,38 @@ scene "Caption"
 What a scene names is lit and the rest dims, so each beat points at what it is about. A scene stands alone: it is
 the drawing as declared plus its own lines, not the scene before it.
 
+## Controls
+
+A drawing can carry its own controls, set under it. Moving one changes the drawing there and then: nothing is sent,
+no agent is asked. Use them where the point is how one thing follows another (a budget and what fits in it).
+
+```
+slider budget "Bench budget" 10..100 = 40     a range and where it starts; also step=5 unit=%
+toggle cache "Cache" = on                     on or off
+
+plane bench meter=$budget items=$budget/6     $name wherever a number goes: /n and *n scale it
+stack old ghost=$bypass                       a flag follows a toggle: flag=$name
+app -> hits flow=$cache                       and so does a flow
+card db "Database" "$load queries a second"   in words, $name is the number itself
+
+scene "Caption"
+  budget = 85                                 a scene sets a control for itself; otherwise it is where it starts
+```
+
+A meter bound to a slider that runs past 1 reads it as a percentage. The drawing is laid out for wherever its
+controls may stand, so nothing jumps as they move.
+
+## In space
+
+`view 3d` asks for the same drawing in three dimensions: sheets of glass, spheres, flows through the air, a camera
+that flies to what each scene is about, and a `2D / 3D` switch beside the controls. Drag to turn it, pinch (or
+ctrl-scroll) to come closer, double tap to give the camera back. Scenes and controls work as they do flat.
+
+The core draws none of this. A plugin does, by serving `/diagram3d.js`, which exports
+`mount(host, { model, layout, state, wide, reduce, open })` and returns `{ update(state, fly), run(on), dispose() }`
+(see the end of `page/diagram.js`); it is asked for only when a drawing says `view 3d`. Without the plugin, or
+without WebGL, the drawing is the SVG it always was, so the line is safe to write anywhere.
+
 ## Examples
 
 A flow:
@@ -83,6 +115,19 @@ plane server "Server" "a view over the log"
 plane disk "Ground truth" "verbatim, on disk" big items=48 hot=5
 ui <~> server: websocket
 server ~> disk: append
+```
+
+Something to move (add `view 3d` as its first line to see it in space):
+
+```diagram
+title A cache in front of a database
+slider load "Load" 0..12 = 4
+toggle cache "Cache" = on
+pill app "App" accent
+stack hits "Cache" "answers what it has seen"
+card db "Database" "$load queries a second" meter=$load/12
+app ~> hits flow=$cache
+app ~> db: $load q/s
 ```
 
 A mental model in beats:

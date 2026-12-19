@@ -11,6 +11,10 @@
 //       a ~> b: label                          this flow runs (an edge not drawn before appears for the scene)
 //       id meter=30% badge="pruned"            a node changes for the scene
 //       show a b / hide a / focus a b / dim a  (a node first shown in a later scene is hidden until then)
+//   slider budget "Bench budget" 10..100 = 40  a control under the drawing; toggle id "Label" = off is the other kind
+//       bench meter=$budget items=$budget/6    what it drives, there and then, with nothing asked of any agent
+//       (any number or flag, as ghost=$on; "$budget" in words; budget = 85 in a scene sets it for that scene)
+//   view 3d                                    drawn in space, where a plugin serves /diagram3d.js (else as ever)
 //
 // What a scene names is lit and the rest dims. Nothing here measures the page: text widths are estimated, the layout
 // is plain rows and columns, and all motion is CSS (diagram.css). So a drawing is a pure function of its text:
@@ -69,13 +73,32 @@ function tokens(text) {
   }
   return out;
 }
+// A setting bound to a control: $budget, or scaled, as $budget/6 and $budget*2.
+const bound = v => { const m = /^\$([\w-]+)(?:([*/])(\d*\.?\d+))?$/.exec(v); return m ? { $: key(m[1]), by: m[2] === '/' ? 1 / m[3] : m[2] ? Number(m[3]) : 1 } : null; };
+const count = v => Math.min(160, Math.max(0, Number.parseInt(v, 10) || 0));
+const shown = n => String(Math.round(n * 100) / 100);
+const fill = (text, vars) => String(text ?? '').replace(/\$([A-Za-z][\w-]*)/g, (all, id) => (vars.has(key(id)) ? shown(vars.get(key(id))) : all));
+// What a control is set to by a word: a slider's number kept in its range, a toggle's on or off.
+const amount = (c, text) => (c.kind === 'toggle' ? Number(/^(on|true|yes|1)$/i.test(text)) : Math.min(c.max, Math.max(c.min, Number.isFinite(Number.parseFloat(text)) ? Number.parseFloat(text) : c.min)));
+// Settings with the controls where they stand (vars: id -> number): numbers computed, flags decided, words filled.
+function settle(a, vars, m) {
+  const out = {};
+  for (const [k, v] of Object.entries(a)) {
+    if (v && typeof v === 'object') {
+      const n = (vars.get(v.$) ?? 0) * v.by, percent = (m.vars.get(v.$)?.max ?? 1) * v.by > 1;
+      out[k] = k === 'meter' ? Math.min(1, Math.max(0, percent ? n / 100 : n)) : k === 'items' || k === 'hot' ? count(n) : n !== 0;
+    } else out[k] = typeof v === 'string' ? fill(v, vars) : v;
+  }
+  return out;
+}
 const ratio = v => { const n = Number.parseFloat(v); return Number.isFinite(n) ? Math.min(1, Math.max(0, /%/.test(v) || n > 1 ? n / 100 : n)) : null; };
 // The settings among a line's tokens go into `a`; the words and quoted strings left over are returned.
 function settings(toks, flags, a) {
   return toks.filter(t => {
-    if (t.k === 'meter') a.meter = ratio(t.v);
-    else if (t.k === 'items' || t.k === 'hot') a[t.k] = Math.min(160, Math.max(0, Number.parseInt(t.v, 10) || 0));
+    if (t.k === 'meter') a.meter = bound(t.v) ?? ratio(t.v);
+    else if (t.k === 'items' || t.k === 'hot') a[t.k] = bound(t.v) ?? count(t.v);
     else if (t.k === 'badge' || t.k === 'label' || t.k === 'note') a[t.k] = t.v;
+    else if (t.k && flags.includes(t.k)) a[t.k] = bound(t.v) ?? !/^(off|false|no|0)$/i.test(t.v); // a flag a control decides
     else if (t.w && flags.includes(key(t.w))) a[key(t.w)] = true;
     else return !t.k;
     return false;
@@ -105,7 +128,8 @@ function edgesIn(line) {
     const arrow = ARROWS[c[1] ?? c[2]];
     return lists[i].flatMap(x => lists[i + 1].map(y => ({
       from: arrow.rev ? y : x, to: arrow.rev ? x : y, head: arrow.head, flow: arrow.flow ?? (a.flow ? 1 : 0), label: label ?? '',
-      dashed: Boolean(arrow.dashed || a.dashed), accent: Boolean(a.accent), ghost: Boolean(a.ghost), speed: a.fast ? 'fast' : a.slow ? 'slow' : '',
+      gate: typeof a.flow === 'object' ? a.flow : undefined, // flow=$on: it runs while the control says so
+      dashed: arrow.dashed || a.dashed || false, accent: a.accent ?? false, ghost: a.ghost ?? false, speed: a.fast ? 'fast' : a.slow ? 'slow' : '',
     })));
   });
 }
@@ -113,7 +137,7 @@ function edgesIn(line) {
 // The text as a model: nodes in boxes (rows, columns, groups), edges between them, scenes over them. Lines it cannot
 // read are kept in `skipped` and never stop the rest.
 export function parseDiagram(text) {
-  const m = { title: '', root: { box: 'row', kids: [], root: true }, items: new Map(), nodes: [], groups: [], edges: [], scenes: [], skipped: [] };
+  const m = { title: '', view: '', root: { box: 'row', kids: [], root: true }, items: new Map(), nodes: [], groups: [], edges: [], scenes: [], controls: [], vars: new Map(), skipped: [] };
   const open = [{ indent: -1, box: m.root }];
   let scene = null;
   const place = (it, indent) => { while (open.length > 1 && open.at(-1).indent >= indent) open.pop(); open.at(-1).box.kids.push(it); };
@@ -145,6 +169,23 @@ export function parseDiagram(text) {
     const edgeFirst = arrow && !/\s/.test(masked.slice(0, arrow.index).trim()); // "title -> x" is an edge from a node called title
     if (!edgeFirst && word === 'title') { m.title = unquote(rest); continue; }
     if (!edgeFirst && /^(direction|dir|layout)$/.test(word)) { m.root.box = /^(down|col|vertical|tb|td)/i.test(rest) ? 'col' : 'row'; continue; }
+    if (!edgeFirst && word === 'view') { m.view = /3d/i.test(rest) ? '3d' : ''; continue; }
+    if (!edgeFirst && (word === 'slider' || word === 'toggle')) {
+      const [, id, label, tail] = /^([\w-]+)?\s*(?:"((?:\\.|[^"\\])*)")?(.*)$/.exec(rest);
+      if (!id) { m.skipped.push(body); continue; }
+      const range = /(-?\d*\.?\d+)\s*\.\.\s*(-?\d*\.?\d+)/.exec(tail), step = /\bstep[= ](\d*\.?\d+)/.exec(tail), unit = /\bunit="?([^"\s]*)"?/.exec(tail);
+      const min = word === 'toggle' ? 0 : Number(range?.[1] ?? 0), max = word === 'toggle' ? 1 : Number(range?.[2] ?? 100);
+      const c = { kind: word, id: key(id), label: label?.replace(/\\"/g, '"') ?? pretty(id), min: Math.min(min, max), max: Math.max(min, max), step: Number(step?.[1]) || (Math.abs(max - min) > 5 ? 1 : Math.abs(max - min) / 100 || 1), unit: unit?.[1] ?? '' };
+      c.value = amount(c, /=\s*(\S+)/.exec(tail.replace(/\b(step|unit)=\S+/g, ''))?.[1] ?? '');
+      m.controls.push(c);
+      m.vars.set(c.id, c);
+      continue;
+    }
+    const assign = /^\$?([\w-]+)\s*=\s*(\S+)$/.exec(body), ctl = assign && m.vars.get(key(assign[1]));
+    if (ctl) { // budget = 85: where a control stands, for this scene or from the start
+      if (scene) scene.ops.push({ t: 'var', id: ctl.id, value: amount(ctl, assign[2]) }); else ctl.value = amount(ctl, assign[2]);
+      continue;
+    }
     if (!edgeFirst && word === 'scene') {
       const toks = tokens(rest), quoted = toks[0]?.s != null;
       const caption = quoted ? toks[0].s : rest, secs = quoted && toks.slice(1).map(t => /^(\d+(?:\.\d+)?)s$/.exec(t.w ?? '')?.[1]).find(Boolean);
@@ -168,7 +209,7 @@ export function parseDiagram(text) {
         let base = m.edges.find(x => (x.from === e.from && x.to === e.to) || (x.from === e.to && x.to === e.from));
         if (!base) m.edges.push(base = { ...e, flow: 0, label: '', only: new Set() });
         base.only?.add(m.scenes.length - 1);
-        scene.ops.push({ t: 'edge', e: base, dir: base.from === e.from ? 1 : -1, flow: e.flow, label: e.label || null, accent: e.accent, dashed: e.dashed, ghost: e.ghost, speed: e.speed });
+        scene.ops.push({ t: 'edge', e: base, dir: base.from === e.from ? 1 : -1, flow: e.flow, gate: e.gate, label: e.label || null, accent: e.accent, dashed: e.dashed, ghost: e.ghost, speed: e.speed });
       }
       continue;
     }
@@ -214,7 +255,7 @@ function stagesOf(m) {
     for (const o of s.ops) {
       if (o.t === 'edge') { via.set(o.e, o); for (const n of [...leaves(o.e.from), ...leaves(o.e.to)]) lit.add(n); }
       else if (o.t === 'set') { set.set(o.node, { ...set.get(o.node), ...o.a }); lit.add(o.node); }
-      else { all ||= o.all; for (const n of o.nodes) (o.t === 'hide' ? off : o.t === 'dim' ? dim : lit).add(n); }
+      else if (o.t !== 'var') { all ||= o.all; for (const n of o.nodes) (o.t === 'hide' ? off : o.t === 'dim' ? dim : lit).add(n); }
     }
     const spot = lit.size > 0 && !all;
     const nodes = m.nodes.map(n => ({
@@ -225,12 +266,12 @@ function stagesOf(m) {
     const edges = m.edges.map(e => {
       const o = via.get(e), ends = [visOf(e.from), visOf(e.to)];
       return {
-        flow: o?.flow ? (o.flow === 2 ? 2 : o.flow * o.dir) : e.flow, label: o?.label ?? e.label,
+        flow: o?.flow ? (o.flow === 2 ? 2 : o.flow * o.dir) : e.flow, label: o?.label ?? e.label, gate: o?.gate ?? e.gate,
         accent: e.accent || o?.accent, dashed: e.dashed || o?.dashed, ghost: e.ghost || o?.ghost, speed: o?.speed || e.speed,
         vis: (e.only && !e.only.has(k)) || ends.includes('off') ? 'off' : o ? 'on' : ends.includes('dim') ? 'dim' : 'on',
       };
     });
-    return { caption: s.caption, dur: s.dur, nodes, edges, groups: m.groups.map(visOf) };
+    return { caption: s.caption, dur: s.dur, nodes, edges, groups: m.groups.map(visOf), vars: new Map(s.ops.filter(o => o.t === 'var').map(o => [o.id, o.value])) };
   });
 }
 
@@ -243,7 +284,7 @@ function words(shape, a, beside) {
   return { L, N, lw, nw, w: Math.max(lw, nw), h: L.length * 16 + N.length * 14.5 + (L.length && N.length ? 1 : 0) };
 }
 
-// A node's box and the shape within it, big enough for every scene's words. (ax, ay) is the shape's centre in the
+// A node's box and the shape within it, big enough for every scene's words (and wherever its controls may stand). (ax, ay) is the shape's centre in the
 // box: rows and columns line nodes up on it, so edges between them run straight whatever hangs beneath. Words outside
 // a shape hang beneath it in a row and stand beside it in a column, clear of the edges either way.
 function measure(n, vars, col) {
@@ -285,11 +326,11 @@ const GAP = 4.5; // between a shape's edge and an edge's end
 // Where everything stands. v: 0 as written, 1 with the top level turned (a row down, a column across), 2 with every
 // level turned. Rows and columns only: a child follows the last, lined up on centres; what runs between two neighbours
 // decides the gap between them.
-function layout(m, stages, v) {
+function layout(m, stages, v, spans) {
   const pos = new Map();
   const dirOf = box => (v === 2 || (v === 1 && box.root) ? other(box.box) : box.box);
   const under = it => (it.under ??= new Set([it, ...(it.kids ?? []).flatMap(k => [...under(k)])]));
-  const labelSize = i => { let w = 0, lines = 0; for (const s of stages) { const l = wrap(s.edges[i].label, 120, 11.5); lines = Math.max(lines, l.length); w = Math.max(w, ...l.map(t => textWidth(t, 11.5))); } return { w, lines }; };
+  const labelSize = i => { let w = 0, lines = 0; for (const s of stages) for (const vars of spans) { const l = wrap(fill(s.edges[i].label, vars), 120, 11.5); lines = Math.max(lines, l.length); w = Math.max(w, ...l.map(t => textWidth(t, 11.5))); } return { w, lines }; };
   function gap(a, b, dir) {
     let g = 22;
     m.edges.forEach((e, i) => {
@@ -301,7 +342,7 @@ function layout(m, stages, v) {
   }
   function size(it, parentDir) {
     let g;
-    if (it.shape) g = measure(it, stages.map(s => s.nodes[it.i].a), parentDir === 'col');
+    if (it.shape) g = measure(it, stages.flatMap(s => spans.map(vars => settle(s.nodes[it.i].a, vars, m))), parentDir === 'col');
     else {
       const row = dirOf(it) === 'row', kids = it.kids.map(k => size(k, row ? 'row' : 'col'));
       const lead = Math.max(0, ...kids.map(k => (row ? k.ay : k.ax))), trail = Math.max(0, ...kids.map(k => (row ? k.h - k.ay : k.w - k.ax)));
@@ -408,6 +449,7 @@ function layout(m, stages, v) {
     const back = (a, b) => (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5 ? b : null);
     const mid = bez(pts, 0.5), next = bez(pts, 0.52);
     return {
+      kind: p.kind, h: Boolean(p.h), off: p.off ?? 0, lift: p.lift ?? 0, // how it was routed, for whoever draws it otherwise
       d: d(P), rd: d([...P].reverse()), len, samples, mid, side, grad: p.kind === 'loop' ? null : [pts[0], pts[3]],
       heads: [e.head ? head(pts[3], back(pts[3], pts[2]) ?? pts[0]) : '', e.head === 2 ? head(pts[0], back(pts[0], pts[1]) ?? pts[3]) : ''].join(''),
       level: Math.abs(next[0] - mid[0]) >= Math.abs(next[1] - mid[1]), lines: labelSize(i),
@@ -505,24 +547,29 @@ function labelOf(p, text) {
 }
 
 let drawn = 0;
-// The drawing as HTML for one layout, and what each scene sets on it (the element applies these as scenes turn).
-function draw(m, stages, L) {
+// The drawing as HTML for one layout, and state(k, vars): what scene k sets on it with the controls where they stand
+// (the element applies it as scenes turn and controls move; a plugin drawing it otherwise reads the same).
+function draw(m, stages, L, varsAt) {
   const uid = `dg${drawn += 1}`, vis = v => (v === 'on' ? '' : ` dg-${v}`);
-  const states = stages.map(s => ({
+  const state = (k, vars) => ({
+    caption: fill(stages[k].caption, vars),
     nodes: m.nodes.map(n => {
-      const { a, vis: v } = s.nodes[n.i], g = L.pos.get(n);
+      const { a: raw, vis: v } = stages[k].nodes[n.i], a = settle(raw, vars, m), g = L.pos.get(n);
       return {
         cls: `dg-node dg-${n.shape}${['accent', 'ghost', 'dashed', 'solid', 'breathe'].map(f => (a[f] ? ` dg-${f}` : '')).join('')}${a.meter != null ? ' dg-m' : ''}${vis(v)}`,
-        m: a.meter ?? 0, text: textOf(n, g, a), badge: badgeOf(n, g, a), a,
+        m: a.meter ?? 0, text: textOf(n, g, a), badge: badgeOf(n, g, a), a, vis: v,
       };
     }),
-    edges: s.edges.map((e, i) => ({
-      cls: `dg-edge${['accent', 'ghost', 'dashed'].map(f => (e[f] ? ` dg-${f}` : '')).join('')}${e.speed ? ` dg-${e.speed}` : ''}${e.flow > 0 ? ' dg-f' : ''}${e.flow === -1 || e.flow === 2 ? ' dg-b' : ''}${vis(e.vis)}`,
-      label: labelOf(L.paths[i], e.label),
-    })),
-    groups: s.groups.map(v => `dg-group${vis(v)}`),
-  }));
-  const s0 = states[0];
+    edges: stages[k].edges.map((e, i) => {
+      const r = settle({ accent: e.accent, dashed: e.dashed, ghost: e.ghost, gate: e.gate ?? true, label: e.label }, vars, m), flow = r.gate ? e.flow : 0;
+      return {
+        cls: `dg-edge${['accent', 'ghost', 'dashed'].map(f => (r[f] ? ` dg-${f}` : '')).join('')}${e.speed ? ` dg-${e.speed}` : ''}${flow > 0 ? ' dg-f' : ''}${flow === -1 || flow === 2 ? ' dg-b' : ''}${vis(e.vis)}`,
+        label: labelOf(L.paths[i], r.label), text: r.label, flow, accent: r.accent, dashed: r.dashed, ghost: r.ghost, speed: e.speed, vis: e.vis,
+      };
+    }),
+    groups: stages[k].groups.map(v => ({ cls: `dg-group${vis(v)}`, vis: v })),
+  });
+  const s0 = state(0, varsAt(0));
   const stop = (o, c) => `<stop offset="${o}" class="${c}"/>`;
   let defs = '';
   const edges = m.edges.map((e, i) => {
@@ -535,7 +582,7 @@ function draw(m, stages, L) {
   }).join('');
   const groups = m.groups.map((it, i) => {
     const g = L.pos.get(it);
-    return `<g class="${s0.groups[i]}" data-g="${i}">${box('dg-region', g.x, g.y, g.w, g.h, 14)}${it.label ? `<text class="dg-glabel" x="${n1(g.x + 13)}" y="${n1(g.y + 20)}">${esc(it.label)}</text>` : ''}</g>`;
+    return `<g class="${s0.groups[i].cls}" data-g="${i}">${box('dg-region', g.x, g.y, g.w, g.h, 14)}${it.label ? `<text class="dg-glabel" x="${n1(g.x + 13)}" y="${n1(g.y + 20)}">${esc(it.label)}</text>` : ''}</g>`;
   }).join('');
   const nodes = m.nodes.map((n, i) => {
     const s = s0.nodes[i], g = L.pos.get(n);
@@ -544,9 +591,9 @@ function draw(m, stages, L) {
   const says = stages.some(s => s.caption) || stages.length > 1;
   const html = `${m.title ? `<p class="dg-title">${esc(m.title)}</p>` : ''}`
     + `<svg class="dg-svg" viewBox="${L.x} ${L.y} ${L.W} ${L.H}" width="${L.W}" height="${L.H}" role="img" aria-label="${esc(m.title || 'Diagram')}">${defs ? `<defs>${defs}</defs>` : ''}${groups}${edges}${nodes}</svg>`
-    + (says ? `<div class="dg-foot"><div class="dg-caps">${stages.map((s, k) => `<p class="dg-cap${k ? '' : ' dg-on'}">${esc(s.caption)}</p>`).join('')}</div></div>` : '')
+    + (says ? `<div class="dg-foot"><div class="dg-caps">${stages.map((s, k) => `<p class="dg-cap${k ? '' : ' dg-on'}">${esc(fill(s.caption, varsAt(k)))}</p>`).join('')}</div></div>` : '')
     + (m.skipped.length ? `<details class="dg-skip"><summary>${m.skipped.length === 1 ? '1 line' : `${m.skipped.length} lines`} not drawn</summary>${m.skipped.map(l => `<code>${esc(l)}</code>`).join('')}</details>` : '');
-  return { html, states };
+  return { html, state };
 }
 
 // A text's model and its layouts, kept: a live reply is drawn again every frame, and each scene asks again.
@@ -555,14 +602,18 @@ function prepare(src) {
   let p = kept.get(src);
   if (p) return p;
   const m = parseDiagram(src), stages = stagesOf(m);
-  const nested = m.root.kids.some(k => k.kids?.length > 1);
-  p = { m, stages, fits: m.root.kids.length > 1 ? (nested ? [0, 1, 2] : [0, 1]) : nested ? [0, 2] : [0], lay: [], out: [] };
+  const nested = m.root.kids.some(k => k.kids?.length > 1), stand = at => new Map(m.controls.map(c => [c.id, c[at]]));
+  p = {
+    m, stages, lay: [], out: [], fits: m.root.kids.length > 1 ? (nested ? [0, 1, 2] : [0, 1]) : nested ? [0, 2] : [0],
+    spans: [stand('value'), stand('min'), stand('max')], // where the controls start, and their two ends
+    varsAt: k => new Map([...stand('value'), ...stages[k].vars]), // where they stand as scene k opens
+  };
   if (kept.size >= 32) kept.delete(kept.keys().next().value);
   kept.set(src, p);
   return p;
 }
-const layoutOf = (p, v) => (p.lay[v] ??= layout(p.m, p.stages, v));
-const drawingOf = (p, v) => (p.out[v] ??= draw(p.m, p.stages, layoutOf(p, v)));
+const layoutOf = (p, v) => (p.lay[v] ??= layout(p.m, p.stages, v, p.spans));
+const drawingOf = (p, v) => (p.out[v] ??= draw(p.m, p.stages, layoutOf(p, v), p.varsAt));
 // Which layout suits the room: as written while its words stay readable (72% of full size), else whichever turn
 // (the top level, or every level) shows it largest. A wide row becomes a column on a phone.
 function fitDiagram(p, { width = Infinity, height = Infinity, most = 1 } = {}) {
@@ -584,8 +635,8 @@ export function renderDiagram(src, opts = {}) {
   } catch { return null; } // a block that cannot be drawn is shown as the code it is
 }
 
-// The element: what was drawn, alive. Scenes play only in view and only until he steps by hand; reduced motion
-// leaves them still for him to step. Everything it knows comes from data-src, so it can be made anywhere.
+// The element: what was drawn, alive. Scenes play only in view and only until he steps or moves a control by hand;
+// reduced motion leaves them still for him to step. Everything it knows comes from data-src, so it can be made anywhere.
 if (globalThis.customElements && !customElements.get('blank-diagram')) {
   const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/diagram.css' });
   const after = document.querySelector('link[href$="style.css"]');
@@ -595,19 +646,26 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
   const seen = new IntersectionObserver(entries => { for (const e of entries) e.target.see(e.isIntersecting); }, { threshold: 0.2 });
   const sized = new ResizeObserver(entries => { for (const e of entries) e.target.fit(e.contentRect.width); });
   const el = (tag, cls, label) => { const b = document.createElement(tag); b.className = cls; if (tag === 'button') b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+  // The third dimension is not the core's. A plugin may serve /diagram3d.js (PLUGINS.md, page/); it is asked for only
+  // when a drawing says `view 3d`, and exports
+  //   mount(host, { model, layout, state, wide, reduce, open }) -> { update(state, fly), run(on), dispose(), dead }
+  // where model is parseDiagram's, layout the one as written (pos: where each node stands, paths: how each edge was
+  // routed) and state what draw() gives for the scene. Absent, or without WebGL, the drawing stays the SVG it is.
+  let kit;
+  const kit3d = () => (kit ??= import('/diagram3d.js').catch(() => null));
 
   customElements.define('blank-diagram', class extends HTMLElement {
     connectedCallback() {
-      if (!this.p) { this.k ??= 0; this.playing = !reduce.matches; this.draw(); }
+      if (!this.p) { this.k ??= 0; this.playing = !reduce.matches; this.draw(); } else this.space();
       seen.observe(this);
       if (!this.wide) sized.observe(this);
     }
-    disconnectedCallback() { seen.unobserve(this); sized.unobserve(this); clearTimeout(this.timer); this.inView = false; }
+    disconnectedCallback() { seen.unobserve(this); sized.unobserve(this); clearTimeout(this.timer); this.inView = false; this.flat(); }
     // Opened large it fills the window; in a reply it takes the column's width, and the page says when that changes.
     draw(width = room()) {
       const p = this.p = prepare(this.dataset.src ?? '');
-      const { v, scale } = fitDiagram(p, this.wide ? { width: innerWidth - 68, height: innerHeight - 190, most: 1.8 } : { width, most: 1.25 });
-      if (this.dataset.fit !== String(v) || !this.querySelector('svg')) { this.dataset.fit = v; this.innerHTML = drawingOf(p, v).html; this.at = 0; this.steps = null; }
+      const { v, scale } = fitDiagram(p, this.wide ? { width: innerWidth - 68, height: innerHeight - 190 - 44 * p.m.controls.length, most: 1.8 } : { width, most: 1.25 });
+      if (this.dataset.fit !== String(v) || !this.querySelector('svg')) { this.flat(); this.dataset.fit = v; this.innerHTML = drawingOf(p, v).html; this.was = this.steps = this.chip = this.inputs = null; }
       const svg = this.querySelector('svg'), l = layoutOf(p, v);
       if (!svg) return;
       // A small drawing may grow a little to sit well in the column; a large one is only ever scaled down (by CSS).
@@ -615,31 +673,83 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
       svg.setAttribute('width', Math.round(l.W * (this.wide ? scale : this.scale)));
       svg.setAttribute('height', Math.round(l.H * (this.wide ? scale : this.scale)));
       if (!this.wide) svg.onclick = () => this.open();
-      this.at ??= 0;
       if (p.stages.length > 1 && !this.steps) this.controls();
+      if (p.m.controls.length && !this.inputs) this.knobs();
       this.show(this.k);
+      this.space();
     }
     fit(width) {
       if (!width || !this.p) return;
       const { v, scale } = fitDiagram(this.p, { width, most: 1.25 });
       if (String(v) !== this.dataset.fit || Math.max(1, scale) !== this.scale) this.draw(width);
     }
-    see(inView) { this.inView = inView; this.plan(); }
+    see(inView) {
+      this.inView = inView;
+      if (inView && this.stage?.dead) this.flat(); // the plugin gave its place to another drawing while this was out of view
+      this.stage?.run(inView);
+      if (inView) this.space();
+      this.plan();
+    }
+    // The quiet row beside the caption: made when a drawing has scenes to step, or a second view to offer.
+    bar() {
+      let foot = this.querySelector('.dg-foot');
+      if (!foot) this.querySelector('svg').after(foot = el('div', 'dg-foot'));
+      return foot.querySelector('.dg-ctl') ?? foot.appendChild(el('div', 'dg-ctl'));
+    }
     controls() {
-      const ctl = el('div', 'dg-ctl');
       const press = (cls, label, fn) => { const b = el('button', cls, label); b.onclick = fn; return b; };
       this.play = press('dg-btn dg-play', '', () => { this.playing = !this.playing; this.plan(); });
       this.steps = el('span', 'dg-steps');
       this.steps.append(...this.p.stages.map((_, k) => { const b = press('dg-step', `Scene ${k + 1}`, () => this.step(k)); b.append(document.createElement('i')); return b; }));
-      ctl.append(this.play, press('dg-btn dg-prev', 'Previous scene', () => this.step(this.k - 1)), this.steps, press('dg-btn dg-next', 'Next scene', () => this.step(this.k + 1)));
-      this.querySelector('.dg-foot').append(ctl);
+      this.bar().append(this.play, press('dg-btn dg-prev', 'Previous scene', () => this.step(this.k - 1)), this.steps, press('dg-btn dg-next', 'Next scene', () => this.step(this.k + 1)));
+    }
+    // His controls, under the drawing: a slider or a toggle each. Moving one redraws at once, here, with no one asked.
+    knobs() {
+      const rows = el('div', 'dg-knobs');
+      this.inputs = new Map();
+      for (const c of this.p.m.controls) {
+        const toggle = c.kind === 'toggle', row = el('label', `dg-knob dg-${c.kind}`), name = el('span', 'dg-knob-name'), input = el('input', 'dg-input'), out = el('output', 'dg-knob-value');
+        name.textContent = c.label;
+        Object.assign(input, toggle ? { type: 'checkbox' } : { type: 'range', min: c.min, max: c.max, step: c.step });
+        if (toggle) input.setAttribute('role', 'switch');
+        const set = v => {
+          if (toggle) { input.checked = v > 0; return; }
+          input.value = v;
+          input.style.setProperty('--p', (v - c.min) / (c.max - c.min || 1));
+          out.textContent = `${shown(v)}${c.unit}`;
+        };
+        input.oninput = () => { const v = toggle ? Number(input.checked) : Number(input.value); this.vars.set(c.id, v); set(v); this.hold(); this.apply(false); };
+        this.inputs.set(c.id, set);
+        row.append(name, input, ...(toggle ? [] : [out]));
+        rows.append(row);
+      }
+      const skip = this.querySelector('.dg-skip');
+      if (skip) skip.before(rows); else this.append(rows);
+    }
+    // While he moves a control the scenes wait, and the drawing follows his hand without its usual ease.
+    hold() {
+      this.playing = false;
+      this.classList.add('dg-live');
+      clearTimeout(this.settled);
+      this.settled = setTimeout(() => this.classList.remove('dg-live'), 500);
+      this.plan();
     }
     step(k) { this.playing = false; this.show(k); }
-    // Turn to scene k: only what differs from the scene on the page is touched, so what stays keeps moving.
+    // Turn to scene k: its controls stand where the scene (or the drawing) put them.
     show(k) {
-      const { stages } = this.p, { states } = drawingOf(this.p, Number(this.dataset.fit)), n = stages.length;
+      const { stages } = this.p, n = stages.length;
       this.k = k = ((k % n) + n) % n;
-      const now = states[k], was = states[this.at];
+      this.vars = this.p.varsAt(k);
+      for (const [id, set] of this.inputs ?? []) set(this.vars.get(id));
+      this.querySelectorAll('.dg-cap').forEach((cap, i) => cap.classList.toggle('dg-on', i === k));
+      [...(this.steps?.children ?? [])].forEach((b, i) => b.classList.toggle('dg-on', i === k));
+      this.style.setProperty('--dur', `${stages[k].dur}ms`);
+      this.apply(true);
+      this.plan();
+    }
+    // What the scene and the controls now say, put on the page: only what differs is touched, so what stays keeps moving.
+    apply(fly) {
+      const { state } = drawingOf(this.p, Number(this.dataset.fit)), now = state(this.k, this.vars), was = this.was ?? state(0, this.p.varsAt(0));
       const swap = (node, html, old) => { if (node && html !== old) node.innerHTML = html; };
       this.querySelectorAll('[data-n]').forEach((g, i) => {
         const s = now.nodes[i];
@@ -650,12 +760,11 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
         g.querySelectorAll('.dg-item').forEach((item, j) => item.setAttribute('class', itemClass(j, s.a)));
       });
       this.querySelectorAll('[data-e]').forEach((g, i) => { g.setAttribute('class', now.edges[i].cls); swap(g.querySelector('.dg-elabel'), now.edges[i].label, was.edges[i].label); });
-      this.querySelectorAll('[data-g]').forEach((g, i) => g.setAttribute('class', now.groups[i]));
-      this.querySelectorAll('.dg-cap').forEach((cap, i) => cap.classList.toggle('dg-on', i === k));
-      [...(this.steps?.children ?? [])].forEach((b, i) => b.classList.toggle('dg-on', i === k));
-      this.at = k;
-      this.style.setProperty('--dur', `${stages[k].dur}ms`);
-      this.plan();
+      this.querySelectorAll('[data-g]').forEach((g, i) => g.setAttribute('class', now.groups[i].cls));
+      const cap = this.querySelectorAll('.dg-cap')[this.k];
+      if (cap && cap.textContent !== now.caption) cap.textContent = now.caption;
+      this.was = now;
+      this.stage?.update(now, fly);
     }
     plan() {
       clearTimeout(this.timer);
@@ -665,11 +774,45 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
       if (this.play) { this.play.classList.toggle('dg-on', this.playing); this.play.setAttribute('aria-label', this.playing ? 'Pause' : 'Play'); }
       if (run) this.timer = setTimeout(() => this.show(this.k + 1), this.p.stages[this.k].dur);
     }
+    // In space: when the drawing asks (`view 3d`) or he does (the chip), and a plugin can, its stage takes the SVG's
+    // place. Only while in view; whatever goes wrong leaves the SVG where it was.
+    async space() {
+      if ((this.view ?? this.p.m.view) !== '3d' || this.stage || this.turn || !this.inView) return;
+      const turn = this.turn = {}, mod = await kit3d(), over = () => this.turn !== turn || !this.isConnected;
+      if (!mod?.mount || over()) { if (this.turn === turn) this.turn = null; return; }
+      if (!this.chip) {
+        this.chip = el('button', 'dg-chip', 'Switch between 2D and 3D');
+        this.chip.innerHTML = '<span>2D</span><span>3D</span>';
+        this.chip.onclick = () => { this.view = this.stage ? '2d' : '3d'; if (this.stage) this.flat(); else this.space(); };
+        this.bar().prepend(this.chip);
+      }
+      const host = el('div', 'dg-3d');
+      this.querySelector('svg').before(host);
+      const stage = await Promise.resolve().then(() => mod.mount(host, { model: this.p.m, layout: layoutOf(this.p, Number(this.dataset.fit)), state: this.was, wide: Boolean(this.wide), reduce: reduce.matches, open: () => this.open() })).catch(() => null);
+      if (!stage || over()) { // no WebGL, or he moved on meanwhile
+        stage?.dispose();
+        host.remove();
+        if (!stage && this.turn === turn) { this.view = '2d'; this.chip.remove(); this.chip = null; }
+        if (this.turn === turn) this.turn = null;
+        return;
+      }
+      this.turn = null;
+      this.stage = stage;
+      this.classList.add('dg-in3d');
+      stage.update(this.was, false);
+    }
+    flat() {
+      this.turn = null;
+      this.stage?.dispose();
+      this.stage = null;
+      this.querySelector('.dg-3d')?.remove();
+      this.classList.remove('dg-in3d');
+    }
     // Opened large, over the page: the same text drawn again to fill the window, with its source to copy.
     open() {
       const dlg = el('dialog', 'dg-modal'), big = el('blank-diagram', 'diagram'), bar = el('div', 'dg-modal-bar');
       const copy = el('button', 'dg-btn dg-copy', 'Copy the diagram\u2019s text'), close = el('button', 'dg-btn dg-close', 'Close');
-      Object.assign(big, { wide: true, k: this.k });
+      Object.assign(big, { wide: true, k: this.k, view: this.view });
       big.dataset.src = this.dataset.src;
       copy.onclick = () => navigator.clipboard?.writeText(this.dataset.src).then(() => { copy.classList.add('dg-done'); setTimeout(() => copy.classList.remove('dg-done'), 1500); }).catch(() => {});
       close.onclick = () => dlg.close();

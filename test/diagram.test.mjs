@@ -2,7 +2,7 @@
 // but the text to go on. The element that brings a drawing to life is the browser's; everything else is checked here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const code = join(import.meta.dirname, '..');
@@ -173,6 +173,66 @@ test('markdown: a diagram block is drawn, in lists too; other code is left alone
   assert.match(renderMarkdown('```diagram\na -> b'), /^<blank-diagram/); // settled and never closed: drawn all the same
 });
 
+test('controls: a slider and a toggle are read with their range, start, step and unit, and are not nodes', () => {
+  const m = parseDiagram('slider budget "Bench budget" 10..100 = 40 unit=% step=5\nslider Load 0..12\ntoggle cache "Cache" = on\ntoggle dark\nslider back "Backwards" 5..1 = 9\ndot a');
+  assert.deepEqual(m.skipped, []);
+  assert.deepEqual(ids(m.nodes), ['a']);
+  assert.deepEqual(m.controls.map(c => [c.kind, c.id, c.label, c.min, c.max, c.value]), [
+    ['slider', 'budget', 'Bench budget', 10, 100, 40], ['slider', 'load', 'Load', 0, 12, 0], ['toggle', 'cache', 'Cache', 0, 1, 1], ['toggle', 'dark', 'dark', 0, 1, 0],
+    ['slider', 'back', 'Backwards', 1, 5, 5], // a range written backwards is turned round, a start outside it brought in
+  ]);
+  assert.deepEqual([m.controls[0].step, m.controls[0].unit], [5, '%']);
+  assert.equal(m.vars.get('budget'), m.controls[0]);
+});
+
+test('bindings: $name drives meters, counts, flags, flows and words, scaled by /n or *n; a scene sets a control for itself', () => {
+  const src = 'slider budget "Bench budget" 10..100 = 40\ntoggle cache "Cache" = on\nplane bench "Bench" "$budget% full" meter=$budget items=$budget/6 hot=$budget/12\nstack hits "Cache" ghost=$cache\npill app\napp ~> bench: $budget q/s\napp -> hits flow=$cache';
+  const m = parseDiagram(src);
+  assert.deepEqual(m.skipped, []);
+  assert.deepEqual(m.nodes[0].a, { meter: { $: 'budget', by: 1 }, items: { $: 'budget', by: 1 / 6 }, hot: { $: 'budget', by: 1 / 12 } });
+  assert.deepEqual(m.nodes[1].a, { ghost: { $: 'cache', by: 1 } });
+  assert.deepEqual(m.edges[1].gate, { $: 'cache', by: 1 });
+  // drawn at where the controls start: 40 of 100 is a meter at 0.4, six marks, three of them hot, and the words say so
+  const html = renderDiagram(src);
+  assert.match(html, /<g class="dg-node dg-plane dg-m" data-n="0" style="--m:0.4">/);
+  assert.equal(html.match(/class="dg-item/g).length, 16); // room for the most the slider can ask for: the rest wait
+  assert.equal(html.match(/class="dg-item dg-gone"/g).length, 16 - 6);
+  assert.equal(html.match(/class="dg-item dg-hot"/g).length, 3);
+  assert.match(html, />40% full<\/text>/);
+  assert.match(html, />40 q\/s<\/text>/);
+  assert.match(html, /<g class="dg-node dg-stack dg-ghost" data-n="1"/); // the toggle is on
+  assert.match(html, /<g class="dg-edge dg-f" data-e="1">/); // and so its flow runs
+  const off = renderDiagram(src.replace('= on', '= off'));
+  assert.match(off, /<g class="dg-node dg-stack" data-n="1"/);
+  assert.match(off, /<g class="dg-edge" data-e="1">/);
+  // a scene's own value, kept inside the control's range; a name that is no control is no binding
+  const scenes = parseDiagram(`${src}\nscene "full"\n  budget = 85\nscene "over"\n  $budget = 500\n  cache = off`);
+  assert.deepEqual(scenes.skipped, []);
+  assert.deepEqual(scenes.scenes.map(s => s.ops), [[{ t: 'var', id: 'budget', value: 85 }], [{ t: 'var', id: 'budget', value: 100 }, { t: 'var', id: 'cache', value: 0 }]]);
+  assert.match(renderDiagram(`${src}\nscene "full"\n  budget = 85`), /data-n="0" style="--m:0.85">/);
+  assert.match(renderDiagram('card a "costs $5" meter=$nothing'), />costs \$5<\/text>/);
+  // the drawing is sized for wherever a control may stand, so moving one never needs a new layout
+  const wide = n => Number(attr(renderDiagram(`slider n "N" 1..${n}\ncard a "$n"`), 'viewBox').split(' ')[2]);
+  assert.ok(wide(100000000) > wide(9));
+});
+
+test('view 3d: read from the text, and without a plugin to draw it the drawing is the SVG it always was', () => {
+  assert.equal(parseDiagram('view 3d\ndot a').view, '3d');
+  assert.equal(parseDiagram('dot a').view, '');
+  assert.deepEqual([parseDiagram('view 3d\ndot a').skipped, ids(parseDiagram('view 3d\ndot a').nodes)], [[], ['a']]);
+  const src = 'card api "API" meter=60%\ndot model breathe\napi ~> model: asks', strip = html => html.replace(/ data-src="[^"]*"/, '').replace(/dg\d+-/g, 'dg-'); // (each drawing numbers its own gradients)
+  const flat = renderDiagram(src), space = renderDiagram(`view 3d\n${src}`);
+  assert.equal(strip(space), strip(flat)); // the same drawing: the third dimension is only ever added on the page
+  assert.match(attr(space, 'data-src'), /^view 3d/); // and the text, kept whole, is what says so
+  assert.doesNotMatch(space, /canvas|dg-3d|three|<script/);
+  // the core asks for the plugin by name and for nothing else: no renderer of its own, nothing from the network
+  const core = readFileSync(join(code, 'page', 'diagram.js'), 'utf8');
+  assert.match(core, /import\('\/diagram3d\.js'\)\.catch\(\(\) => null\)/);
+  assert.equal(core.match(/\bimport\s*\(/g).length, 1);
+  assert.doesNotMatch(core, /^import |three|https?:\/\//im);
+  assert.ok(!existsSync(join(code, 'page', 'diagram3d.js')) && !existsSync(join(code, 'page', 'three.module.js')));
+});
+
 test('agents are told: the opening prompt names the block and the reference, whose every example draws whole', async () => {
   const { openingPrompt } = await import('../harness/instructions.mjs');
   const prompt = openingPrompt();
@@ -180,7 +240,7 @@ test('agents are told: the opening prompt names the block and the reference, who
   assert.ok(prompt.includes(join(code, 'DIAGRAMS.md')) && !prompt.includes('{diagrams}'));
   const doc = readFileSync(join(code, 'DIAGRAMS.md'), 'utf8');
   const examples = [...doc.matchAll(/```diagram\n([\s\S]*?)```/g)].map(m => m[1]);
-  assert.equal(examples.length, 3);
+  assert.equal(examples.length, 4);
   for (const src of examples) { assert.deepEqual(parseDiagram(src).skipped, []); assert.match(renderDiagram(src), /^<blank-diagram/); }
   // the example in the prompt's own words is a diagram too
   assert.deepEqual(parseDiagram('card api "API" "note" accent breathe big meter=60% badge="3"\ngroup "Label"\n  dot a\na -> b: label\na ~> b\nscene "Caption"\n  a ~> b').skipped, []);

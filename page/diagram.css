@@ -134,3 +134,32 @@
 .dg-modal-bar { position: fixed; top: calc(12px + var(--shell-top, 0px)); right: 12px; display: flex; gap: 6px; }
 .dg-modal-bar .dg-btn { width: 44px; height: 44px; color: var(--dg-ink, #121212); background: var(--frost-solid, #F2F1F0); box-shadow: var(--frost-shadow, 0 0 0 1px rgb(255 255 255 / 0.65)); }
 .dg-modal-bar .dg-btn::before { width: 20px; height: 20px; }
+
+/* His controls: a slider or a toggle under the drawing, which follows his hand at once (dg-live: no ease while he
+   moves one). The track fills in the blue up to the thumb; the thumb is a small paper disc. */
+.dg-knobs { display: grid; gap: 2px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--dg-hair); }
+.dg-knob { display: flex; align-items: center; gap: 12px; min-height: 36px; font-size: 13.5px; }
+.dg-knob-name { flex: 0 1 auto; min-width: 0; }
+.dg-knob-value { flex: none; min-width: 3.2em; text-align: right; color: var(--dg-muted); font-variant-numeric: tabular-nums; }
+.dg-input { -webkit-appearance: none; appearance: none; margin: 0; background: none; cursor: pointer; }
+.dg-slider .dg-input { flex: 1 1 120px; min-width: 80px; height: 28px; --fill: linear-gradient(90deg, var(--dg-accent) calc(var(--p, 0) * 100%), var(--dg-hair) 0); }
+.dg-slider .dg-input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--fill); }
+.dg-slider .dg-input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill); }
+.dg-slider .dg-input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: var(--dg-face); box-shadow: 0 0 0 1px var(--dg-line), 0 2px 5px rgb(30 26 27 / 0.18); }
+.dg-slider .dg-input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--dg-face); box-shadow: 0 0 0 1px var(--dg-line), 0 2px 5px rgb(30 26 27 / 0.18); }
+.dg-toggle { justify-content: space-between; }
+.dg-toggle .dg-input { position: relative; flex: none; width: 40px; height: 24px; border-radius: 12px; background: color-mix(in srgb, var(--dg-ink) 18%, transparent); transition: background 0.25s; }
+.dg-toggle .dg-input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--dg-face); box-shadow: 0 1px 3px rgb(30 26 27 / 0.25); transition: transform 0.25s var(--dg-ease); }
+.dg-toggle .dg-input:checked { background: var(--dg-accent); }
+.dg-toggle .dg-input:checked::after { transform: translateX(16px); }
+.dg-live :is(.dg-fill, .dg-arc) { transition-duration: 0.12s; }
+.dg-live .dg-item { transition-duration: 0.2s; }
+
+/* In space (a plugin's /diagram3d.js): its stage stands where the SVG stood, and a chip says which of the two is up. */
+.dg-3d { position: relative; width: 100%; aspect-ratio: 16 / 10; min-height: 300px; max-height: 72dvh; border-radius: var(--c-s, 12px); overflow: hidden; }
+.dg-in3d > .dg-svg { display: none; }
+.dg-modal .dg-3d { width: min(calc(100vw - 68px), 1180px); height: min(calc(100dvh - 220px), 760px, calc((100vw - 68px) * 1.25)); aspect-ratio: auto; max-height: none; }
+.dg-chip { display: flex; gap: 6px; align-items: center; height: 26px; margin-right: 6px; padding: 0 9px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--dg-hair); font-size: 11.5px; font-weight: 500; color: color-mix(in srgb, var(--dg-ink) 38%, transparent); }
+.dg-chip span:first-child, .dg-in3d .dg-chip span:last-child { color: var(--dg-ink); }
+.dg-in3d .dg-chip span:first-child { color: inherit; }
+@media (hover: hover) { .dg-chip:hover { background: color-mix(in srgb, var(--dg-ink) 5%, transparent); } }

@@ -191,7 +191,7 @@ test/            npm test (fast offline tests, no live harness needed)
 
 ## Built by
 
-Built by **Noah Fleming** ([@noahtheknown](https://github.com/noahtheknown)) in Melbourne, Australia — [blank.computer/noah](https://blank.computer/noah) · `noah@blank.computer`.
+Built by **Noah** ([@noahtheknown](https://github.com/noahtheknown) · [X](https://x.com/noahtheknown) · [Instagram](https://instagram.com/noahtheknown)) in Melbourne, Australia — [blank.computer/noah](https://blank.computer/noah) · `noah@blank.computer`.
 
 ## Contributing
 

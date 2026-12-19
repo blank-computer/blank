@@ -203,6 +203,31 @@ async function sendToThread(id, payload) {
   });
 }
 
+// Archive a thread whether dormant or running, and cascade to any idle child threads so swiping away a parent
+// never causes its completed child threads to spill onto the dashboard.
+async function archiveThread(tid) {
+  if (await alive(tid, 300)) {
+    await sendToThread(tid, { op: 'set', archived: true });
+    return;
+  }
+  const meta = readMetaCached(tid);
+  if (!meta || meta.archived) return;
+  const file = join(threadDir(tid), 'meta.json');
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...meta, archived: true }, null, 2) + '\n');
+  renameSync(tmp, file);
+  metaCache.delete(tid);
+  changed(tid);
+}
+async function archiveIdleChildren(parentId) {
+  const all = await threads();
+  const kids = all.filter(t => t.parent === parentId && !t.archived && !t.busy && !t.asked?.length && !t.blocked);
+  for (const kid of kids) {
+    await archiveThread(kid.id).catch(() => {});
+    await archiveIdleChildren(kid.id).catch(() => {});
+  }
+}
+
 // Every thread's summary (meta.json, kept by its thread process), newest activity first.
 // Cached per thread by (mtimeMs, size) so one thread's update does not re-read and re-parse every meta.json on disk.
 const metaCache = new Map();
@@ -706,7 +731,7 @@ const http = createServer(async (req, res) => {
         if (name === 'list_threads') {
           const all = await threads();
           const now = Date.now();
-          const isTucked = t => Boolean(t.parent && all.some(p => p.id === t.parent && !p.archived));
+          const isTucked = t => Boolean(t.parent && !t.busy && !t.asked?.length && !t.blocked && !t.interrupted);
           const isDashboardActive = t => !t.archived && !isTucked(t) && (
             t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
           );
@@ -778,16 +803,8 @@ const http = createServer(async (req, res) => {
           const tid = String(args.thread_id || '');
           if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
           const meta = readMetaCached(tid);
-          if (await alive(tid, 300)) {
-            await sendToThread(tid, { op: 'set', archived: true });
-          } else {
-            const file = join(threadDir(tid), 'meta.json');
-            const tmp = `${file}.tmp`;
-            writeFileSync(tmp, JSON.stringify({ ...meta, archived: true }, null, 2) + '\n');
-            renameSync(tmp, file);
-            metaCache.delete(tid);
-            changed(tid);
-          }
+          await archiveThread(tid);
+          await archiveIdleChildren(tid);
           return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', archived: true }));
         }
         if (name === 'search_memory') {
@@ -955,7 +972,7 @@ const http = createServer(async (req, res) => {
       }
       return json(res, 200, sayIdentity());
     }
-    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command, full, frame }) => ({ name, url, icon, program: Boolean(command), ...(full ? { full: true } : {}), ...(frame ? { frame: true } : {}) })));
+    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, card, icon, command, full, frame }) => ({ name, url, ...(card ? { card } : {}), icon, program: Boolean(command), ...(full ? { full: true } : {}), ...(frame ? { frame: true } : {}) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
       const file = join(root, 'apps', basename(path));
       return existsSync(file) ? sendFile(req, res, file, 'sandbox', null, 'private, max-age=3600') : res.writeHead(404).end();
@@ -1153,6 +1170,7 @@ function window(ws, req) {
       const { thread, ...rest } = msg;
       if (msg.op === 'sub') { sockets.get(thread)?.destroy(); sockets.delete(thread); } // a fresh replay on a fresh socket
       (await socket(thread)).write(JSON.stringify(rest) + '\n');
+      if (msg.op === 'set' && msg.archived === true) archiveIdleChildren(thread).catch(() => {});
     } catch (e) { send({ op: 'error', thread: msg.thread, message: e.message }); }
   });
 }

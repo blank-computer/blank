@@ -239,10 +239,19 @@ export function makeBrowser({ $, shell, web, store, send, address, openBrowser, 
 
   // Loading has settled (or ten seconds passed).
   async function settled() { await pause(500); for (const end = Date.now() + 10000; Date.now() < end && (web.loading || !web.url || web.url === 'about:blank' || shell.kind === 'electron' && !web.el?.ready); ) await pause(150); await pause(300); }
-  let agents = 0;
+  let agents = 0, busyHold = null;
   const setAgentBusy = on => {
-    $('panel-agent').hidden = !on;
-    for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('agent-live', on);
+    clearTimeout(busyHold);
+    if (on) {
+      $('panel-agent').hidden = false;
+      for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.add('agent-live');
+      return;
+    }
+    $('panel-agent').hidden = true;
+    busyHold = setTimeout(() => {
+      if (agents > 0) return;
+      for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.remove('agent-live');
+    }, 2500);
   };
   return async function browse({ id, op, ...a }) {
     setAgentBusy(++agents > 0);

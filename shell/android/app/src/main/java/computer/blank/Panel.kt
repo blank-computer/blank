@@ -174,9 +174,16 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     val v = view ?: return
     val had = page()?.hasFocus() == true
     v.requestFocus()
-    val keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
-    if (keys != null) keys.forEach { v.dispatchKeyEvent(it) }
-    else v.onCreateInputConnection(EditorInfo())?.run { beginBatchEdit(); commitText(text, 1); endBatchEdit() }
+    val keys = runCatching { KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) }.getOrNull()
+    if (keys != null) {
+      keys.forEach { v.dispatchKeyEvent(it) }
+    } else {
+      val ok = runCatching {
+        val ic = v.onCreateInputConnection(EditorInfo()) ?: return@runCatching false
+        ic.beginBatchEdit(); ic.commitText(text, 1); ic.endBatchEdit(); true
+      }.getOrDefault(false)
+      if (!ok) v.evaluateJavascript("document.execCommand('insertText', false, ${JSONObject.quote(text)})", null)
+    }
     if (had) page()?.requestFocus()
   }
 

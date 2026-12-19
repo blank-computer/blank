@@ -905,6 +905,11 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 #app.bg-browser #panel > header { display: none; }
 #app.bg-browser :is(#main, #dock) { position: relative; z-index: 1; background: var(--ground); }
 .sites.has-bg { color: var(--ink) !important; }
-.sites.agent-live { color: var(--accent-mark) !important; }
-.sites.agent-live::after { content: ''; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes browser-glimmer {
+  0%, 100% { color: var(--accent-mark); filter: drop-shadow(0 0 3px rgb(100 128 250 / 0.35)); opacity: 0.78; transform: scale(1); }
+  50% { color: var(--accent); filter: drop-shadow(0 0 9px rgb(100 128 250 / 0.85)); opacity: 1; transform: scale(1.07); }
+}
+.sites.agent-live { color: var(--accent) !important; background: rgb(100 128 250 / 0.14); border-radius: var(--r-round); }
+.sites.agent-live::before { animation: browser-glimmer 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sites.agent-live::before { animation: none; } }
 @media (min-width: 760px) { #bar-browser { display: none !important; } }

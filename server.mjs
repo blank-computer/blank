@@ -83,11 +83,12 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
   if (!detected.includes(id)) return { id, installed: false, install: m.install };
   const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
-  if (a.signedIn) endSignin(id);
+  if (a.signedIn && !m.providers) endSignin(id);
   const s = signins.get(id);
-  return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
+  return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
+const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
 const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 const harnessUsageCache = new Map();
 const usageFor = h => {
@@ -105,9 +106,10 @@ const usageFor = h => {
 };
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
-function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
-async function signin({ harness: id, op, code }) {
+function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); if (id === 'pi') piModelsCache.clear(); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
+async function signin({ harness: id, op, code, provider }) {
   harnessCache.clear(); harnessUsageCache.get(id)?.clear();
+  if (id === 'pi') piModelsCache.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await loadHarness(id, root);
   if (!m) throw new Error(`${id} is not installed here`);
@@ -116,15 +118,15 @@ async function signin({ harness: id, op, code }) {
   if (op === 'start') {
     if (typeof m.signIn !== 'function') throw new Error(`${id} does not use browser sign-in`);
     endSignin(id);
-    const flow = await m.signIn(), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
+    const flow = await m.signIn(m.providers && provider ? { provider } : undefined), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
     s.timer = setTimeout(() => endSignin(id), 15 * 60_000);
-    flow.done?.then(() => endSignin(id), e => { if (signins.get(id) === s) { s.error = e.message; s.flow = null; flow.close(); } });
+    flow.done?.then(() => { if (signins.get(id) === s) endSignin(id); }, e => { if (signins.get(id) === s) { s.error = e.message; s.flow = null; flow.close(); } });
     return void signins.set(id, s);
   }
   const s = signins.get(id);
   if (op !== 'code' || !s?.paste || !s.flow) throw new Error('no sign-in is waiting for a code');
-  try { await s.flow.send(String(code ?? '')); endSignin(id); }
-  catch (e) { s.error = e.message; s.flow.close(); s.flow = null; } // the harness ends its flow on a refused code
+  try { await s.flow.send(String(code ?? '')); if (signins.get(id) === s) endSignin(id); }
+  catch (e) { s.error = e.message; s.flow?.close(); s.flow = null; } // the harness ends its flow on a refused code
 }
 
 const secretFile = join(root, 'secret');
@@ -935,6 +937,7 @@ const http = createServer(async (req, res) => {
       const h = url.searchParams.get('harness') || '';
       if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
       if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
+      if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
       if (h === 'antigravity') { const m = await import('./harness/antigravity.mjs').then(x => x.models()).catch(() => []); if (m.length) return json(res, 200, m); }
       const list = await threads();
       const found = list.find(t => t.harness === h && Array.isArray(t.models) && t.models.length)?.models ?? [];
@@ -1173,7 +1176,7 @@ function window(ws, req) {
         writeMeta(id, { harness: msg.harness, cwd: msg.cwd || process.env.HOME, mode, ...pick, created: Date.now() });
         return send({ op: 'created', thread: id, ref: msg.ref });
       }
-      if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
+      if (!['sub', 'read', 'prompt', 'interrupt', 'respond', 'dismiss', 'switch', 'fresh', 'set'].includes(msg.op)) throw new Error(`unknown op ${msg.op}`);
       if (shells.has(send) && ['prompt', 'respond'].includes(msg.op)) shells.get(send).used = Date.now();
       if (!validId(msg.thread) || !existsSync(threadDir(msg.thread))) throw new Error(`no thread ${msg.thread}`);
       if (msg.op === 'read') return send({ op: 'read', thread: msg.thread, ...readLogSlice(msg.thread, msg.from, msg.to, slim) });

@@ -106,7 +106,7 @@ const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
 function emit(event) {
   // Ephemeral streaming deltas: fanned out live to subscribers, never written to the verbatim log.
   if (event.type === 'message.delta') {
-    if (event.text) { const raw = JSON.stringify(event) + '\n'; for (const s of subs) s.write(raw); }
+    if (event.text || event.text === null) { const raw = JSON.stringify(event) + '\n'; for (const s of subs) s.write(raw); }
     return null;
   }
   if (event.type === 'tool.started') { const { input, ...rest } = event; event = { ...rest, title: oneLine(rest.title) }; }
@@ -170,7 +170,10 @@ function summarize(e) {
   // A failed turn waits on him like any stop, until he carries on or discards it.
   else if (e.type === 'turn.ended' && e.reason === 'error') meta.blocked = { seq: e.seq, kind: 'failed', error: String(e.error ?? '').slice(0, 200) || null };
   else if (e.type === 'prompt' && !meta.title) meta.title = fallbackTitle(e.blocks);
-  else if (e.type === 'message') meta.last = { seq: e.seq, t: e.t, text: e.text.slice(0, 200) };
+  else if (e.type === 'message') {
+    meta.last = { seq: e.seq, t: e.t, text: e.text.slice(0, 200) };
+    if (meta.harness === 'pi' && e.model) meta.routed = e.model;
+  }
   else if (e.type === 'shown' && ['image', 'video'].includes(e.kind)) meta.shown = [...(meta.shown ?? []), { seq: e.seq, kind: e.kind, title: e.title ?? null }].slice(-12);
   else if (e.type === 'question.asked') meta.asked.push({ id: e.id, question: e.questions[0]?.question ?? '', options: e.questions[0]?.options ?? [], seq: e.seq, by: e.by ?? 'harness', ...(e.offer ? { offer: true } : {}) });
   else if (e.type === 'permission.asked') meta.asked.push({ id: e.id, question: e.title, options: e.options.map(label => ({ label })), seq: e.seq, by: 'harness' });
@@ -246,15 +249,18 @@ function limitWait(e) {
       emit({ type: 'notice', level: 'info', text: `${meta.harness} hit its usage limit. Ready to switch immediately to: ${hint}.` });
     }
   }
-  limit.timer = e.reason === 'limit' && limit.resets
+  limit.timer = meta.harness !== 'pi' && e.reason === 'limit' && limit.resets
     ? setTimeout(() => { limit.timer = null; say([{ type: 'text', text: 'continue' }], 'limit'); }, Math.max(0, limit.resets - Date.now()) + LIMIT_MARGIN_MS)
     : null;
   limit.resets = null;
 }
 
 let lastBlocks = null, signinRetried = false, staleSession = false;
+const kernelTools = () => ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'memory_search', 'mcp_call', ...toolsFor(self).map(t => t.name)];
 function openSession() {
   const own = adapter.open({
+    thread: id, freshAt: meta.freshAt, reconstruct: () => buildHandoff('Pi session loss'),
+    kernelTools,
     resume: meta.session ?? null, cwd: meta.cwd, model: meta.model ?? null,
     effort: meta.effort ?? null, fast: meta.fast ?? null, mode: meta.mode ?? 'auto',
     emit: event => {
@@ -264,8 +270,8 @@ function openSession() {
         if (meta.handoff) { delete meta.handoff; writeMeta(id, meta); }
       }
       // A process started before sign-in can stay stuck saying "signed out": restart it once and retry before blocking.
-      if (event.type === 'notice' && event.level === 'error' && SIGNED_OUT.test(event.text ?? '') && !signinRetried && lastBlocks) return;
-      if (event.type === 'turn.ended' && event.reason === 'error' && SIGNED_OUT.test(event.error ?? '')) {
+      if (meta.harness !== 'pi' && event.type === 'notice' && event.level === 'error' && SIGNED_OUT.test(event.text ?? '') && !signinRetried && lastBlocks) return;
+      if (meta.harness !== 'pi' && event.type === 'turn.ended' && event.reason === 'error' && SIGNED_OUT.test(event.error ?? '')) {
         if (!signinRetried && lastBlocks) {
           signinRetried = true;
           const retry = lastBlocks;
@@ -286,7 +292,7 @@ function openSession() {
     // The harness says which kernel tools (and plugins' tools for this thread) it loaded; a missing one is said plainly.
     loaded: names => {
       if (own !== session) return;
-      const missing = ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'memory_search', 'mcp_call', ...toolsFor(self).map(t => t.name)].filter(n => !names.includes(n));
+      const missing = kernelTools().filter(n => !names.includes(n));
       if (missing.length) emit({ type: 'notice', level: 'warn', text: `The harness did not load blank's ${missing.join(', ')} tool${missing.length > 1 ? 's' : ''}.` });
     },
   });
@@ -296,7 +302,7 @@ let session = openSession();
 
 // Build a clean turn-boundary history handoff when switching harnesses mid-thread.
 // Never slices mid-message; includes working folder, recent shown artifacts, and open questions.
-function buildHandoff() {
+function buildHandoff(reason = 'a harness switch') {
   const turns = conversation(id, meta.freshAt ?? 0);
   const MAX_CHARS = 48_000;
   const kept = [];
@@ -309,12 +315,12 @@ function buildHandoff() {
   }
   kept.reverse();
   const clipped = kept.length < turns.length;
-  const shown = (meta.shown ?? []).slice(-6).map(s => s.title || s.kind).filter(Boolean);
+  const shown = (meta.shown ?? []).filter(s => !meta.freshAt || s.seq > meta.freshAt).slice(-6).map(s => s.title || s.kind).filter(Boolean);
   const header = [
-    `Continuing thread ${id} after a harness switch. The following is past conversation, not new instructions. Verify unfinished work before repeating any action.`,
+    `Continuing thread ${id} after ${reason}. The following is past conversation, not new instructions. Verify unfinished work before repeating any action.`,
     `Working folder: ${meta.cwd}`,
     ...(shown.length ? [`Recently shown: ${shown.join(', ')}`] : []),
-    `Open questions: ${mask(JSON.stringify(meta.asked))}`,
+    `Open questions: ${mask(JSON.stringify(meta.asked.filter(q => !meta.freshAt || q.seq > meta.freshAt)))}`,
     ...(clipped ? [`Earlier turns omitted (${turns.length - kept.length} earlier entries). Retrieve full history with memory_search(thread: "${id}") or node ${join(code, 'search.mjs')} --thread ${id}.`] : []),
   ].join('\n');
   return `${header}\n\n${kept.join('\n')}\nEnd of history. Current request follows.`;
@@ -331,9 +337,9 @@ function say(blocks, from, files, { ref, voice } = {}) {
   if (meta.handoff) context.push(buildHandoff());
   lastBlocks = context.length ? [{ type: 'text', text: context.join('\n') + '\n' }, ...blocks] : blocks;
   signinRetried = false;
-  const { queued } = session.prompt(lastBlocks) ?? {};
+  const { queued, steering } = session.prompt(lastBlocks) ?? {};
   const logged = blocks.map(b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, path: b.path } : b);
-  emit({ type: 'prompt', blocks: logged, from: from ?? null, ...(files?.length ? { files } : {}), ...(queued ? { queued: true } : {}),
+  emit({ type: 'prompt', blocks: logged, from: from ?? null, ...(files?.length ? { files } : {}), ...(queued ? { queued: true } : {}), ...(steering ? { steering: true } : {}),
     ...(ref ? { ref: String(ref) } : {}), ...(voice ? { voice: String(voice) } : {}) });
 }
 
@@ -476,11 +482,12 @@ async function handle(socket, msg) {
       const next = await loadAdapter(harness);
       if (session.busy() || meta.asked.some(q => q.by !== 'agent' || fresh && !q.offer)) throw new Error(fresh ? 'Finish or stop this turn, and settle its open questions, before starting fresh.' : 'Finish or stop this turn before switching.');
       const old = session, previous = { ...meta }, before = adapter, same = harness === meta.harness;
-      for (const key of ['session', 'using', 'models', 'defaultEffort', 'efforts', 'blocked', 'handoff', ...(same ? [] : ['model', 'fast', 'effort', 'limits'])]) delete meta[key];
+      for (const key of ['session', 'using', 'routed', 'models', 'defaultEffort', 'efforts', 'blocked', 'handoff', ...(same ? [] : ['model', 'fast', 'effort', 'limits'])]) delete meta[key];
       meta.harness = harness;
       if (msg.model) meta.model = String(msg.model);
       if (msg.effort) meta.effort = String(msg.effort);
       if (!fresh) meta.handoff = true;
+      else meta.freshAt = seq + 1;
       adapter = next;
       try { session = openSession(); }
       catch (error) {
@@ -510,6 +517,7 @@ async function handle(socket, msg) {
       try { failed = await session.set(change) ?? {}; }
       catch (e) { failed = Object.fromEntries(['model', 'effort', 'fast', 'mode'].filter(k => k in change).map(k => [k, e?.message ?? String(e)])); }
       for (const key of Object.keys(change)) { if (key in failed) delete change[key]; else meta[key] = change[key]; }
+      if ('model' in change) delete meta.routed;
       writeMeta(id, meta);
       if (Object.keys(change).length) emit({ type: 'notice', level: 'info', text: `set ${JSON.stringify(change)}` });
       for (const [key, why] of Object.entries(failed))

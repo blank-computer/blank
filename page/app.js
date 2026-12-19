@@ -445,6 +445,7 @@ function enter(entry, pop) {
   $('turns').replaceChildren(); $('cut').replaceChildren();
   state.stuck = true; lastTop = 0;
 }
+addEventListener('message', e => { if (e.origin === location.origin && e.data?.blank === 'thread') openThread(e.data.id); });
 function openThread(id, seq, pop) {
   if (state.view?.id === id && !home()) return seq && reveal(seq);
   enter({ thread: id }, pop);
@@ -528,6 +529,7 @@ function drawLive() {
   settle();
 }
 function gotDelta(id, text) {
+  if (text === null && state.view?.id === id) return clearLive();
   if (!streamOn() || !text || state.view?.id !== id || !state.view?.ready) return;
   liveText += text;
   if (!liveFrame) liveFrame = requestAnimationFrame(drawLive);
@@ -624,8 +626,8 @@ function drawBar() {
   const v = state.view, t = v?.id && thread(v.id);
   $('title').textContent = v?.fresh ? 'New thread' : t?.title || 'New thread';
   // The model in use: the one picked for this thread, else what the harness said at its start.
-  $('model').textContent = t?.model ?? t?.using ?? '';
-  $('model').hidden = !(t?.model ?? t?.using);
+  $('model').textContent = t?.routed ?? t?.model ?? t?.using ?? '';
+  $('model').hidden = !$('model').textContent;
   $('bar-mark').replaceChildren(...(v?.fresh || t ? [mark(v.fresh ?? t.harness)] : []));
   $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'claude')}`;
 }
@@ -1657,6 +1659,14 @@ $('more').onclick = () => {
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
+  if (t.harness === 'pi' && !known) {
+    fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
+      const select = choice(using ? options : [['', 'Use Pi default'], ...options], using, picked => { if (picked) set({ model: picked }); });
+      model.replaceWith(select);
+    }).catch(() => {});
+  }
   if (t.harness === 'codex' && !known) {
     fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
@@ -2068,8 +2078,9 @@ async function harnesses(box, list) {
 const pairOf = (...els) => { const p = h('div', 'pair'); p.append(...els); return p; };
 function harnessRow(box, x) {
   const row = h('div', 'harness'), name = h('p', 'from'), s = x.signin, NAME = harnessName(x.id);
+  let chosenProvider = x.providers?.[0]?.[0];
   const act = async (op, code) => {
-    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code }) })
+    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code, ...(op === 'start' && chosenProvider ? { provider: chosenProvider } : {}) }) })
       .then(r => r.json(), () => null);
     if (!r) return flash('Offline: try again once it is back.');
     if (r.error) flash(r.error);
@@ -2103,7 +2114,10 @@ function harnessRow(box, x) {
     return row.append(button('Cancel', 'cancel', 'link')), row;
   }
   if (s?.error) row.append(h('p', 'needs', s.error));
-  if (x.signedIn !== true || s?.error) row.append(button(s?.error ? 'Sign in again' : 'Sign in', 'start'));
+  if (x.providers?.length) {
+    row.append(field('Provider', choice(x.providers, chosenProvider, v => { chosenProvider = v; })));
+  }
+  if (x.signedIn !== true || s?.error || x.providers?.length) row.append(button(s?.error ? 'Sign in again' : x.signedIn && x.providers?.length ? 'Add provider' : 'Sign in', 'start'));
   if (x.signedIn) {
     const out = h('button', 'link', 'Sign out');
     // Twice, so a stray tap does nothing.

@@ -69,11 +69,11 @@ export async function say(id, text, { before = [], steer = false } = {}) {
     s.on('error', () => { clearTimeout(timer); resolve(null); });
     createInterface({ input: s }).on('error', () => {}).on('line', line => {
       const e = JSON.parse(line);
-      if (!ours && steer && e.type === 'prompt' && e.ref === ref) { clearTimeout(timer); return resolve(e.queued
+      if (!ours && steer && e.type === 'prompt' && e.ref === ref) { clearTimeout(timer); return resolve(e.queued && !e.steering
         ? 'queued: it reads this when its current turn ends. read it later.'
         : 'accepted: it takes this at its next step without restarting. read it later.'); }
-      if (!ours) { if (e.type === 'prompt' && e.from === 'agent' && e.ref === ref) { ours = true; skip = e.queued ? 1 : 0; } return; }
-      if (e.type === 'message' && e.role === 'assistant' && !skip) reply = e.text;
+      if (!ours) { if (e.type === 'prompt' && e.from === 'agent' && e.ref === ref) { ours = true; skip = e.queued && !e.steering ? 1 : 0; } return; }
+      if (e.type === 'message' && e.role === 'assistant' && !e.interim && !skip) reply = e.text;
       if (e.type === 'turn.ended' && !skip--) { clearTimeout(timer); resolve(reply ?? `(the turn ended: ${e.reason})`); }
     });
   });

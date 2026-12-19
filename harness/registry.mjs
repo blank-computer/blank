@@ -1,4 +1,4 @@
-// Dynamic harness registry: built-ins (claude, codex, antigravity) plus any
+// Dynamic harness registry: built-ins (claude, codex, antigravity, pi) plus any
 // declarative ACP-speaking CLI defined in $BLANK_HOME/harnesses.json.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { root as defaultRoot } from '../home.mjs';
 import { acpServer, mcpServers, openAcp } from './acp.mjs';
 import { aboveGitRoot, globalInstructions, instructionFiles, openingPrompt, personInstructions } from './instructions.mjs';
 
-export const BUILTIN_HARNESSES = ['claude', 'codex', 'antigravity'];
+export const BUILTIN_HARNESSES = ['claude', 'codex', 'antigravity', 'pi'];
 
 export function customHarnesses(base = defaultRoot) {
   try {

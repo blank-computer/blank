@@ -96,6 +96,13 @@ export function normalizeMcpEntry(name, raw, env = process.env) {
 // When hubUrl + secret are given, enabled non-lazy non-direct servers point to blank's
 // shared local HTTP hub so all threads reuse one backend connection.
 export function toHarnessMcps(kind, kernelMcp, mcps = {}, { hubUrl = null, secret = null, env = process.env } = {}) {
+  // Pi reaches shared servers through mcp_call. Never serialize hub credentials into its environment.
+  if (kind === 'pi') {
+    if (!kernelMcp) return {};
+    const { command, args, env } = kernelMcp;
+    if (!command || kernelMcp.url) throw new Error('Pi requires the blank stdio kernel');
+    return { blank: { command, args, env, exposure: 'direct', timeout: 24 * 3600 } };
+  }
   const entries = [];
   for (const [k, raw] of Object.entries(mcps || {})) {
     const entry = normalizeMcpEntry(k, raw, env);

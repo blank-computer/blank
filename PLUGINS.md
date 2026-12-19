@@ -7,8 +7,14 @@ hand the folder to someone else. `examples/plugins/hello` is a whole one in thir
 ```
 plugins/hello/
   plugin.mjs     what it does (below)
+  pi-ext.mjs     optional Pi extension
   page/          optional: files served like blank's own page files
 ```
+
+Pi loads each enabled folder's `pi-ext.mjs` with `--extension` for sessions and model discovery.
+A `disabled` file excludes it. Sessions set `BLANK_THREAD` to the thread id. When
+`BLANK_FRESH` is set, omit earlier context (its value is the Fresh event sequence).
+Model discovery has no thread. Restart the Pi session to pick up extension changes.
 
 `plugin.mjs` exports one function. It is given `blank` and returns any of these:
 

@@ -1399,6 +1399,15 @@ async function runOnboarding() {
           if (st.chosen !== h.id) { st.chosen = h.id; st.model = ''; }
           if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; }
           pickView();
+        } else if (h.installed && h.providers?.length) {
+          slot.replaceChildren(...h.providers.map(([provider, label]) => {
+            const button = document.createElement('button');
+            button.className = 'ob-btn';
+            button.textContent = label;
+            button.onclick = () => signin(h, provider);
+            return button;
+          }));
+          fit();
         } else signin(h);
       };
       list.append(row);
@@ -1487,7 +1496,7 @@ async function runOnboarding() {
     renderSigninSlot(inner.querySelector('#signin-slot'));
   }
 
-  async function signin(h) {
+  async function signin(h, provider) {
     const slot = inner.querySelector('#signin-slot');
     if (!h.installed) {
       st.signingIn = { id: h.id, msg: `Install <b>${esc(harnessName(h.id))}</b> first, or choose one you already have.` };
@@ -1501,7 +1510,7 @@ async function runOnboarding() {
     const r = await fetch('/signin', {
       method: 'POST',
       headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ harness: h.id, op: 'start' }),
+      body: JSON.stringify({ harness: h.id, op: 'start', provider }),
     }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
     if (r?.harnesses) st.harnesses = r.harnesses;
     if (r?.error) {
@@ -1950,11 +1959,12 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
   }
   let liveFrame = 0;
   function onDelta(text) {
+    if (text === null && live) { st.live = ''; live.hidden = true; live.innerHTML = ''; return; }
     if (!text || !live) return;
     st.live += text;
     if (!liveFrame) liveFrame = requestAnimationFrame(() => {
       liveFrame = 0;
-      directives(st.live);
+      if (st.chosen !== 'pi') directives(st.live);
       const body = strip(st.live);
       live.hidden = !body;
       const stick = near();

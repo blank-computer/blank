@@ -2418,6 +2418,7 @@ function appCardPanel(app) {
     if (act.href) {
       const target = new URL(act.href, location.origin).href;
       if (act.href.startsWith('sms:') || act.href.startsWith('mailto:')) { location.href = act.href; return; }
+      if (app.frame && new URL(target).origin === location.origin) { closeSheet(); closeDock(true); openApp(app.name, target, app); return; }
       window.open(target, '_blank', 'noopener');
       return;
     }

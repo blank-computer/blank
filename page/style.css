@@ -142,7 +142,7 @@ a { color: var(--accent-mark); }
 #main > * { flex: none; }
 #main > :is(#dash, #log) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 16px 12px; }
 /* The thread runs on under the input bar (an island, below); its end can still be scrolled clear of it. */
-#main > #log { padding-bottom: calc(var(--foot-h, 0px) + 12px); }
+#main > #log { padding-bottom: calc(var(--foot-h, 92px) + 24px); }
 .home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) :is(#dash-bar, #dash), #recorder:not([hidden]) ~ #composer { display: none !important; }
 .home #dash, #app:not(.home) #log { animation: enter 0.14s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
@@ -160,9 +160,9 @@ a { color: var(--accent-mark); }
    radius) shows only the dock until a card opens, the dock's icons staying on as the card's foot. Its five places are
    44px each; Live's bead sits in the middle one, and while Live is on the four icons around it swap in place for its
    controls, so the dock never changes width. Apps puts the person's apps in the dock's own place. */
-:root { --dock-h: 58px; --home-w: 248px; --pill-w: var(--home-w); --dock-gap: max(30px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 18px)); }
-/* On the phone the island's gap below matches the room at its sides (up to 42px), so it sits balanced. */
-@media (max-width: 759px) { :root { --dock-gap: max(clamp(30px, calc((100vw - var(--home-w)) / 2), 42px), calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 18px)); } }
+:root { --dock-h: 58px; --home-w: 248px; --pill-w: var(--home-w); --dock-gap: max(24px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); }
+/* On phones, keep the floating dock slightly lower (28px) so it stays clear of the Working/Stop row above it. */
+@media (max-width: 759px) { :root { --dock-gap: max(28px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); } }
 #dash-bar { position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 28; width: min(calc(100% - 24px), 500px);
   max-height: calc(100% - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--dock-gap) - 20px);
   display: flex; flex-direction: column; pointer-events: none;

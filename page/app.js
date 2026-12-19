@@ -85,8 +85,11 @@ function probe() {
   send({ op: 'threads' });
   setTimeout(() => { if (heard < asked && ws) { const old = ws; ws = null; old.close(); setOnline(false); connect(); } }, 2500);
 }
+const syncViewing = () => send({ op: 'viewing', thread: (!document.hidden && document.hasFocus()) ? (state.view?.id ?? null) : null });
 addEventListener('online', probe);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { probe(); markSeen(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { probe(); markSeen(); } syncViewing(); });
+addEventListener('focus', syncViewing);
+addEventListener('blur', syncViewing);
 setInterval(() => { if (!document.hidden) probe(); }, 25_000);
 
 function setOnline(on, unpaired) {
@@ -113,6 +116,7 @@ function receive(msg) {
   if (msg.op === 'hello') {
     // A different version on reconnect: reload once nothing he is writing or saying would be lost.
     if (state.version && msg.version !== state.version) state.stale = true;
+    syncViewing();
     state.version ??= msg.version;
     if (msg.identity) ownIdentity(msg.identity);
     if (msg.corners) { state.corners = msg.corners; corners(); }
@@ -439,6 +443,7 @@ function openThread(id, seq, pop) {
   if (state.view?.id === id && !home()) return seq && reveal(seq);
   enter({ thread: id }, pop);
   state.view = { id, events: [], first: 1, last: 0, done: false, ready: false, subscribed: false, reveal: seq };
+  syncViewing();
   send({ op: 'read', thread: id });
   loadDraft(); drawBar(); drawWorking(); drawPending(); markSeen();
 }
@@ -447,6 +452,7 @@ function openFresh(harness) {
   store.set('harness', harness);
   enter({ fresh: true });
   state.view = { fresh: harness };
+  syncViewing();
   $('older').hidden = true;
   loadDraft(); drawBar(); drawWorking(); drawPending();
   // Only where there is no on-screen keyboard: on the phone only his tap opens it.
@@ -459,6 +465,7 @@ function goHome(pop) {
   saveDraft();
   clearLive();
   state.view = null;
+  syncViewing();
   $('app').classList.add('home');
   $('dash').scrollTop = state.dashTop;
   live.syncView();

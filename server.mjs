@@ -1069,6 +1069,8 @@ const http = createServer(async (req, res) => {
 // Commands are sent once and never replayed.
 const windows = new Set();
 const deltaWindows = new Set(); // clients that understand single-thread { op: 'thread', thread } deltas
+const viewing = new Map(); // send -> currently focused thread id (or null)
+const viewedThreads = () => [...new Set([...viewing.values()].filter(Boolean))];
 let notifyId = 0;
 const recentNotifies = []; // direct app notifications kept briefly for reconnecting phones
 const pushNotify = n => {
@@ -1105,7 +1107,7 @@ function window(ws, req) {
   let hello = false;
   const shut = setTimeout(() => ws.close(4001, 'hello'), 5000);
   ws.on('close', () => {
-    clearTimeout(shut); windows.delete(send); deltaWindows.delete(send); shells.delete(send);
+    clearTimeout(shut); windows.delete(send); deltaWindows.delete(send); shells.delete(send); viewing.delete(send);
     for (const r of browsing.values()) if (r.to === send) r.done({ status: 502, error: 'The window closed before it answered.' });
     for (const s of sockets.values()) s.destroy(); });
   ws.on('message', async data => {
@@ -1125,11 +1127,13 @@ function window(ws, req) {
     if (!msg) return send({ op: 'error', message: 'bad json' });
     if (msg.op === 'stream') { live = Boolean(msg.on); return; }
     if (msg.op === 'used') { if (shells.has(send)) shells.get(send).used = Date.now(); return; }
+    if (msg.op === 'viewing') { viewing.set(send, typeof msg.thread === 'string' && msg.thread ? msg.thread : null); return; }
     if (msg.op === 'browsed') { const r = browsing.get(msg.id); if (r?.to === send) r.done(msg.error ? { status: 502, error: String(msg.error) } : { result: msg.result }); return; }
     try {
       if (msg.op === 'threads') {
         const list = await threads();
-        return send(slim ? { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list) } : { op: 'threads', threads: list });
+        const v = viewedThreads();
+        return send(slim ? { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list), viewing: v } : { op: 'threads', threads: list, viewing: v });
       }
       if (msg.op === 'new') {
         if (!isKnownHarness(msg.harness, root)) throw new Error(`unknown harness ${msg.harness}`);
@@ -1167,10 +1171,11 @@ const changed = id => {
     if (!windows.size) return;
     if (all || deltaWindows.size < windows.size) {
       const list = await threads();
-      const active = { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list) };
+      const v = viewedThreads();
+      const active = { op: 'threads', threads: list.filter(t => !t.archived), limits: latestLimits(list), viewing: v };
       for (const send of windows) {
         if (all && deltaWindows.has(send)) send(active);
-        else if (!deltaWindows.has(send)) send({ op: 'threads', threads: list });
+        else if (!deltaWindows.has(send)) send({ op: 'threads', threads: list, viewing: v });
       }
     }
     if (!all && deltaWindows.size && ids.length) {

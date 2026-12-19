@@ -74,6 +74,7 @@ class Watch : Service() {
   private var open = false
   private var tries = 0
   private var stopped = false
+  private val wasBusy = HashMap<String, Boolean>()
   private val net = object : ConnectivityManager.NetworkCallback() {
     // A network came back: try now rather than wait out the growing pause.
     override fun onAvailable(network: Network) { main.post { if (!open) { tries = 0; connect() } } }
@@ -131,7 +132,7 @@ class Watch : Service() {
           if (socket !== ws) return@post
           when (msg.optString("op")) {
             "hello" -> { open = true; tries = 0; ws.send("""{"op":"threads"}""") }
-            "threads" -> threads(msg.optJSONArray("threads") ?: JSONArray())
+            "threads" -> threads(msg.optJSONArray("threads") ?: JSONArray(), msg.optJSONArray("viewing"))
             "notify" -> directNotify(msg)
           }
         }
@@ -153,14 +154,25 @@ class Watch : Service() {
   }
 
   /** Each thread's newest seq already announced, kept so a restart announces nothing twice. */
-  private fun threads(list: JSONArray) {
+  private fun threads(list: JSONArray, viewingArr: JSONArray? = null) {
     val prefs = getSharedPreferences("announced", Context.MODE_PRIVATE)
     val first = !prefs.getBoolean("baseline", false)
+    val seeded = wasBusy.isNotEmpty()
+    val viewed = HashSet<String>()
+    if (viewingArr != null) {
+      for (i in 0 until viewingArr.length()) {
+        val tid = viewingArr.optString(i)
+        if (tid.isNotEmpty()) viewed.add(tid)
+      }
+    }
     val edit = prefs.edit()
     for (i in 0 until list.length()) {
       val t = list.optJSONObject(i) ?: continue
       val id = t.optString("id")
       if (id.isEmpty()) continue
+      val prevBusy = wasBusy[id] == true
+      val nowBusy = t.optBoolean("busy", false)
+      wasBusy[id] = nowBusy
       val last = prefs.getLong(id, 0L)
       var newest = last
       var say: Pair<String, String>? = null
@@ -187,9 +199,20 @@ class Watch : Service() {
           say = n.optString("title").ifEmpty { name } to n.optString("body")
         }
       }
+      // A top-level thread finished its turn while Noah isn't viewing it.
+      if (say == null && seeded && prevBusy && !nowBusy) {
+        val isChild = t.optString("parent").isNotEmpty() && !t.isNull("parent")
+        val archived = t.optBoolean("archived", false)
+        val interrupted = t.optBoolean("interrupted", false)
+        if (!isChild && !archived && !interrupted && !viewed.contains(id)) {
+          val lastObj = t.optJSONObject("last")
+          val preview = lastObj?.optString("text")?.trim()?.take(140)?.takeIf { it.isNotEmpty() } ?: "Finished"
+          say = name to preview
+        }
+      }
       if (newest > last) edit.putLong(id, newest)
       val words = say
-      if (!first && !front && words != null) announce(id, words.first, words.second)
+      if (!first && !front && !viewed.contains(id) && words != null) announce(id, words.first, words.second)
     }
     edit.putBoolean("baseline", true).apply()
   }

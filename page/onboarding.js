@@ -76,7 +76,10 @@ function createStage(canvas, card) {
   const fade = { mem: 0, mcp: 0, phone: 0, live: 0, tour: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
   addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
 
-  const PATHS = Object.fromEntries(HARN.map(h => [h.id, new Path2D(mark(h.id).querySelector('path').getAttribute('d'))]));
+  const PATHS = Object.fromEntries(HARN.map(h => [
+    h.id,
+    Array.from(mark(h.id).querySelectorAll('path'), el => [el.getAttribute('fill'), new Path2D(el.getAttribute('d'))]),
+  ]));
   const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
@@ -212,14 +215,17 @@ function createStage(canvas, card) {
   }
   // The real vector mark, pressed into the glass: a faint light edge under it, then the ink.
   function drawMark(id, x, y, size, color, a = 1) {
-    const p = PATHS[id];
-    if (!p || a <= 0.01) return;
+    const parts = PATHS[id];
+    if (!parts?.length || a <= 0.01) return;
     ctx.save();
     ctx.globalAlpha *= a;
     ctx.translate(x - size / 2, y - size / 2);
     ctx.scale(size / 24, size / 24);
-    ctx.save(); ctx.translate(0, 0.6); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill(p); ctx.restore();
-    ctx.fillStyle = color; ctx.fill(p);
+    ctx.save(); ctx.translate(0, 0.6); ctx.fillStyle = 'rgba(255,255,255,0.7)'; for (const [, p] of parts) ctx.fill(p); ctx.restore();
+    for (const [fill, p] of parts) {
+      ctx.fillStyle = !fill || fill === 'currentColor' ? color : fill;
+      ctx.fill(p);
+    }
     ctx.restore();
   }
   function text(str, x, y, font, color, align = 'center', alpha = 1) {
@@ -266,13 +272,14 @@ function createStage(canvas, card) {
   // and the connected ones glow and hang a filament of light into it.
   // =========================================================================
   function layoutAgents(sdt) {
-    const p = paneRect();
-    const gap = Math.min(250, W * 0.19);
-    const y = clamp(p.top - 150, 120, H);
+    const p = paneRect(), mid = (tokens.length - 1) / 2;
+    const gap = Math.min(186, Math.max(76, (W - 140) / Math.max(1, tokens.length - 1)));
+    const y = clamp(p.top - 140, 118, H);
     tokens.forEach((tk, i) => {
-      const b = tk.b, h = harnessState(tk.id);
-      if (scene === 'blank' || sdt < 0.25 + i * 0.16) { b.to(W / 2, H * 0.42); b.ts = 0.55; b.ta = 0; return; }
-      b.to(W / 2 + (i - 1) * gap, y - (i === 1 ? 30 : 0));
+      const b = tk.b, h = harnessState(tk.id), u = i - mid;
+      if (scene === 'blank' || sdt < 0.25 + i * 0.14) { b.to(W / 2, H * 0.42); b.ts = 0.55; b.ta = 0; return; }
+      const arch = mid > 0 ? 22 * (1 - (u / mid) ** 2) : 0;
+      b.to(W / 2 + u * gap, y - arch);
       b.ts = 1; b.ta = h.installed === false ? 0.38 : h.connected ? 1 : 0.62;
       tk.glow += ((h.connected ? 1 : 0) - tk.glow) * 0.06;
       tk.ink += ((h.installed === false ? 0.35 : h.connected ? 1 : 0.5) - tk.ink) * 0.08;
@@ -323,13 +330,14 @@ function createStage(canvas, card) {
   const ledger = { rows: [], scroll: 0, vs: 0, last: 0, pulseAt: -99, was: false, energy: 0.2, motes: HARN.map((_, i) => Array.from({ length: 7 }, (_, k) => (k / 7 + i * 0.13) % 1)) };
   {
     const rnd = seeded(7);
-    for (let i = 0; i < 9; i++) ledger.rows.push({ c: hex(HARN[i % 3].color), w: 0.32 + rnd() * 0.52, born: -99 });
+    for (let i = 0; i < 9; i++) ledger.rows.push({ c: hex(HARN[i % HARN.length].color), w: 0.32 + rnd() * 0.52, born: -99 });
   }
-  const SILO_LABELS = ['~/.claude/', '~/.codex/', '~/.gemini/'];
+  const SILO_LABELS = ['~/.claude/', '~/.codex/', '~/.gemini/', '~/.pi/'];
   const SILO_ROWS = [
     [0.72, 0.48, 0.64, 0.38],
     [0.54, 0.78, 0.42, 0.62],
     [0.66, 0.40, 0.74, 0.50],
+    [0.58, 0.70, 0.46, 0.64],
   ];
   function ledgerRect() {
     const A = freeArea(), cx = (A.x0 + A.x1) / 2;
@@ -338,13 +346,13 @@ function createStage(canvas, card) {
     return { x: cx - w / 2, y, w, h, cx };
   }
   function layoutMemory() {
-    const A = freeArea(), L = ledgerRect();
-    const gap = Math.min(186, (A.x1 - A.x0) * 0.25);
+    const A = freeArea(), L = ledgerRect(), mid = (tokens.length - 1) / 2;
+    const gap = Math.min(144, (A.x1 - A.x0) * 0.21);
     const y = A.y0 + (A.y1 - A.y0) * 0.14;
     const going = data.importing ? 1 : 0;
     tokens.forEach((tk, i) => {
-      const b = tk.b, h = harnessState(tk.id);
-      b.to(L.cx + (i - 1) * gap, y + (i === 1 ? -6 : 0)); b.ts = 1.02;
+      const b = tk.b, h = harnessState(tk.id), u = i - mid;
+      b.to(L.cx + u * gap, y - (mid > 0 ? 6 * (1 - (u / mid) ** 2) : 0)); b.ts = 1.02;
       b.ta = h.installed === false ? 0.45 : 1;
       tk.glow += ((data.unified ? 0.45 : going * 0.75) - tk.glow) * 0.05;
       tk.ink += (1 - tk.ink) * 0.08;
@@ -422,7 +430,7 @@ function createStage(canvas, card) {
       // 2. Pulling out / unified hairlines into ~/.blank/record/
       if (data.importing || data.unified || e > 0.05) {
         const y0 = data.unified ? discBot : lerp(discBot, sy + sh + 4, siloA);
-        const x1 = L.cx + (i - 1) * L.w * 0.24, y1 = L.y - 4;
+        const x1 = L.cx + (i - (tokens.length - 1) / 2) * L.w * 0.19, y1 = L.y - 4;
         const lineA = clamp(e * 1.4) * b.a * M;
         ctx.save();
         ctx.globalAlpha = lineA;
@@ -560,11 +568,11 @@ function createStage(canvas, card) {
     place(mcpState.hub, G.cx, G.hubY + 14);
   }
   function layoutMcp(sdt) {
-    const G = mcpGeometry(), gap = Math.min(136, (G.A.x1 - G.A.x0) * 0.24);
+    const G = mcpGeometry(), mid = (tokens.length - 1) / 2, gap = Math.min(126, (G.A.x1 - G.A.x0) * 0.21);
     ensureMcpNodes(G);
     tokens.forEach((tk, i) => {
-      const h = harnessState(tk.id);
-      tk.b.to(G.cx + (i - 1) * gap, G.topY + (i === 1 ? -6 : 0));
+      const h = harnessState(tk.id), u = i - mid;
+      tk.b.to(G.cx + u * gap, G.topY - (mid > 0 ? 6 * (1 - (u / mid) ** 2) : 0));
       tk.b.ts = 1.02; tk.b.ta = h.installed === false ? 0.45 : 1;
       tk.glow += ((data.mcpUnified ? 0.35 : 0.15) - tk.glow) * 0.05;
       tk.ink += (1 - tk.ink) * 0.08;
@@ -642,7 +650,7 @@ function createStage(canvas, card) {
       tokens.forEach((tk, i) => {
         if (tk.b.a < 0.05) return;
         const tint = hex(tk.color === '#121212' ? '#121212' : tk.color);
-        drawCurve(tk.b.x + mouse.sx * 10, tk.b.y + r * tk.b.s + 10, hx + (i - 1) * hw * 0.26, hy - hh / 2 - 4, tint, uB * tk.b.a, mcpState.ticks[i]);
+        drawCurve(tk.b.x + mouse.sx * 10, tk.b.y + r * tk.b.s + 10, hx + (i - (tokens.length - 1) / 2) * hw * 0.2, hy - hh / 2 - 4, tint, uB * tk.b.a, mcpState.ticks[i]);
       });
       mcpState.nodes.forEach((nd, ni) => {
         if (nd.b.a < 0.05) return;
@@ -1031,7 +1039,7 @@ function createStage(canvas, card) {
     if (!livePlaced) { place(liveOrb, G.cx, G.cy + 14); livePlaced = true; }
     liveOrb.to(G.cx, G.cy); liveOrb.ta = 1; liveOrb.ts = 1;
     tokens.forEach((tk, i) => {
-      const tx = G.cx + (i - 1) * G.span;
+      const tx = G.cx + (i - (tokens.length - 1) / 2) * (G.span * 0.8);
       tk.b.to(tx, G.agentY); tk.b.ta = sdt > 0.1 ? 1 : 0; tk.b.ts = 0.74; tk.ink = 1; tk.glow *= 0.9;
     });
     focus.tx = G.cx; focus.ty = G.cy; focus.ta = 1.15;
@@ -1057,7 +1065,7 @@ function createStage(canvas, card) {
     ctx.globalAlpha = M * liveOrb.a;
     tokens.forEach((tk, i) => {
       const ax = tk.b.x + mouse.sx * 10, ay = tk.b.y + mouse.sy * 6 - tokenR() * tk.b.s - 6;
-      const sx = cx + (i - 1) * 16, sy = cy + r + 8;
+      const sx = cx + (i - (tokens.length - 1) / 2) * 14, sy = cy + r + 8;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.bezierCurveTo(sx, lerp(sy, ay, 0.55), ax, lerp(sy, ay, 0.45), ax, ay);

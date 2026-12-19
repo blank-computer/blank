@@ -52,6 +52,14 @@ reaches a route).
 That is the whole stable surface. A plugin may also import blank's modules from `blank.code` (for instance
 `home.mjs`); those are internals and can change with any update.
 
+## Native apps, widgets & icons
+
+Prefer blank's native surfaces over floating HTML webpages or iframes so new tools feel built-in:
+
+- **Native app cards (dock Apps strip):** Expose a route like `GET /<name>/card` returning JSON and add `{ "name": "Inbox", "card": "/inbox/card", "icon": "inbox.svg" }` to `~/.blank/apps.json`. Supported card fields: `dot` (`"ok" | "accent" | "err"`), `status`, `rings` (`[{ label, value, max, tone }]`), `stats` (`[{ label, value }]`), `actions` (`[{ label, primary, active, get, post }]`), `list` (`{ title, empty, items: [{ title, right, meta, pills, get }] }`), `body` (readable pre-wrapped prose with auto-linked URLs), `form` (`{ post, submit, fields }`), `note`, and `footer`.
+- **Native Settings widgets:** For background routines, locks, or configuration panels that don't belong on the Apps strip, return `settings: { title, path, summary }` from `plugin.mjs` so the plugin gets its own native row inside **Settings**.
+- **Monochrome line SVG icons:** Put app icons in `~/.blank/apps/<name>.svg` as minimal 24×24 transparent line SVGs (no background box/rect: `fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`). Blank masks `.svg` app icons in the dock's own ink automatically so they match the regular dock icons — avoid colourful or glossy bitmap tiles.
+
 ## Living with plugins
 
 `node tools/plugins.mjs` (in the code folder) is for you and your agents:

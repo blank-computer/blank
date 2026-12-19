@@ -2387,7 +2387,16 @@ async function launch(app) {
   flash(r?.error ?? (r ? 'Opening…' : 'Offline: try again once it is back.'));
 }
 let appsCache = store.get('apps', []), appsLoaded = false;
-const appIconSrc = a => a.icon ? `/apps/${encodeURIComponent(a.icon)}` : '/blank-icon.svg';
+const appIconSrc = a => a.icon ? `/apps/${encodeURIComponent(a.icon)}` : '/app-default.svg';
+function appIconEl(a) {
+  const icon = String(a?.icon || '');
+  if (!icon || /\.svg$/i.test(icon)) {
+    const el = h('span', 'app-ico');
+    el.style.setProperty('--app-i', `url("${icon ? appIconSrc(a) : '/app-default.svg'}")`);
+    return el;
+  }
+  return Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' });
+}
 // Adaptive opening dock: only show Live when configured and Apps when at least one app exists,
 // sizing the pill cleanly around the visible slots with zero empty gaps.
 function syncDockSlots() {
@@ -2443,7 +2452,7 @@ function renderAppGrid(list) {
   const grid = h('div', 'app-grid');
   grid.append(...apps.map(a => {
     const b = h('button');
-    b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
+    b.append(appIconEl(a), h('span', null, a.name));
     b.onclick = () => launchOrOpenApp(a);
     return b;
   }));
@@ -2461,7 +2470,7 @@ function renderDockApps(list) {
   return { els: [back, sep, ...apps.map(a => {
     const b = h('button', 'dock-app');
     b.title = a.name;
-    b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
+    b.append(appIconEl(a), h('span', null, a.name));
     b.onclick = () => launchOrOpenApp(a);
     return b;
   })] };

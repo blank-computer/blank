@@ -216,7 +216,9 @@ a { color: var(--accent-mark); }
 #dash-apps-strip .dock-app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 7px; border-radius: var(--c-s); color: var(--ink); min-width: 52px; transition: background-color 0.18s, transform 0.18s var(--ease-fluid); }
 #dash-apps-strip .dock-app:hover { background: rgb(255 255 255 / 0.55); }
 #dash-apps-strip .dock-app:active { transform: scale(0.94); }
-#dash-apps-strip .dock-app img { width: 34px; height: 34px; border-radius: 24%; corner-shape: var(--corner); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); display: block; }
+#dash-apps-strip .dock-app img { width: 26px; height: 26px; border-radius: 22%; corner-shape: var(--corner); display: block; object-fit: cover; }
+#dash-apps-strip .dock-app .app-ico { width: 22px; height: 22px; display: block; background: currentColor; opacity: 0.78; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
+#dash-apps-strip .dock-app:hover .app-ico { opacity: 1; }
 #dash-apps-strip .dock-app span { font: 500 10.5px/1.1 var(--ui); color: var(--muted); max-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #dash-apps-strip .dock-apps-empty { margin: 0 10px 0 4px; font: 400 13.5px var(--ui); color: var(--muted); white-space: nowrap; }
 #dash-bar .icon { width: 42px; height: 42px; color: var(--muted); }
@@ -928,7 +930,9 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .app-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 10px 4px 8px; border-radius: var(--c); font-weight: 500; font-size: 12px; color: var(--ink); transition: background-color 0.16s, transform 0.16s var(--ease-fluid); }
 .app-grid button:hover { background: rgb(255 255 255 / 0.55); }
 .app-grid button:active { transform: scale(0.94); }
-.app-grid img { width: 44px; height: 44px; border-radius: 24%; corner-shape: var(--corner); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); }
+.app-grid img { width: 36px; height: 36px; border-radius: 22%; corner-shape: var(--corner); object-fit: cover; }
+.app-grid .app-ico { width: 28px; height: 28px; display: block; margin: 4px 0; background: currentColor; opacity: 0.82; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
+.app-grid button:hover .app-ico { opacity: 1; }
 
 /* An app opened from Apps fills the whole window cleanly below Android's status bar (--shell-top). */
 #app.app-full #panel { grid-column: 1 / -1; position: absolute; z-index: 40; inset: 0; padding-top: var(--shell-top, 0px); margin: 0; border-radius: 0; box-shadow: none; background: var(--ground); }

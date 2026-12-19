@@ -32,6 +32,7 @@ import java.io.ByteArrayOutputStream
 class Panel(private val activity: MainActivity, private val root: FrameLayout, private val page: () -> WebView?) {
   private var view: WebView? = null
   private var radiusPx = 0f
+  @Volatile private var currentUrl: String? = null
 
   /**
    * `{url?, rect: {x, y, w, h} | null, radius, mini, full?: {w, h}}` in CSS pixels. Minimized, the view keeps its full
@@ -57,7 +58,48 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     v.translationY = (at?.y ?: 0f) + (rect.optDouble("y") * d).toFloat()
     v.invalidateOutline()
     v.visibility = View.VISIBLE
-    if (url != null && url != v.url) v.loadUrl(url)
+    if (url != null) {
+      val target = withBlankSecret(url)
+      val curBase = v.url?.substringBefore('#')
+      if (url.substringBefore('#') != curBase) {
+        currentUrl = target
+        v.loadUrl(target)
+      }
+    }
+  }
+
+  private fun withBlankSecret(url: String): String {
+    val l = Pairing.load(activity) ?: return url
+    if (!url.startsWith(l.origin + "/") && url != l.origin) return url
+    return if ('#' in url) url else "$url#${l.secret}"
+  }
+
+  private fun onBlankOrigin(): Boolean {
+    val l = Pairing.load(activity) ?: return false
+    val cur = currentUrl ?: return false
+    return cur.startsWith(l.origin + "/") || cur == l.origin
+  }
+
+  fun notifyWhoop(json: String) {
+    val v = view ?: return
+    if (onBlankOrigin()) v.evaluateJavascript("window.blankWhoopEvent&&blankWhoopEvent($json)", null)
+  }
+
+  inner class WhoopBridge {
+    @android.webkit.JavascriptInterface fun status(): String =
+      if (onBlankOrigin()) Whoop.statusJson(activity) else """{"supported":false}"""
+    @android.webkit.JavascriptInterface fun requestPermission() = activity.runOnUiThread {
+      if (onBlankOrigin()) activity.askBluetoothPermission()
+    }
+    @android.webkit.JavascriptInterface fun openBluetoothSettings() = activity.runOnUiThread {
+      if (onBlankOrigin()) activity.openBluetoothSettings()
+    }
+    @android.webkit.JavascriptInterface fun sync() = activity.runOnUiThread {
+      if (onBlankOrigin()) Whoop.syncAsync(activity) { activity.pushWhoopEvent("sync", it) }
+    }
+    @android.webkit.JavascriptInterface fun buzz(count: Int) = activity.runOnUiThread {
+      if (onBlankOrigin()) Whoop.buzzAsync(activity, count = count) { activity.pushWhoopEvent("buzz", it) }
+    }
   }
 
   /**
@@ -189,8 +231,8 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
     v.clipToOutline = true
     v.setOnTouchListener { view, e -> drag(view, e) }
     v.webViewClient = object : WebViewClient() {
-      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { loading = true; tell(view) }
-      override fun onPageFinished(view: WebView, url: String) { loading = false; tell(view) }
+      override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { currentUrl = url; loading = true; tell(view) }
+      override fun onPageFinished(view: WebView, url: String) { currentUrl = url; loading = false; tell(view) }
       override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = tell(view)
       // Links the web can't open (blank://pair, intent:, mailto:, an app's own link) go to the phone, as in a browser.
       override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
@@ -213,6 +255,7 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
         activity.chooseFiles(cb, p)
     }
     v.setDownloadListener { url, agent, disposition, mime, _ -> activity.download(url, agent, disposition, mime) }
+    v.addJavascriptInterface(WhoopBridge(), "blankWhoop")
     // Placed inside the page's rectangle, which the shell already keeps above the keyboard.
     activity.noInsets(v)
     v.visibility = View.GONE

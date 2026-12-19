@@ -298,6 +298,10 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun recordStatus(): String = Recorder.State.json()
     @JavascriptInterface fun recordStart(json: String) = runOnUiThread { startScreenRecord(json) }
     @JavascriptInterface fun recordStop() = runOnUiThread { stopScreenRecord() }
+    @JavascriptInterface fun whoopStatus(): String = Whoop.statusJson(this@MainActivity)
+    @JavascriptInterface fun whoopAskPermission() = runOnUiThread { askBluetoothPermission() }
+    @JavascriptInterface fun whoopSync() = Whoop.syncAsync(this@MainActivity) { pushWhoopEvent("sync", it) }
+    @JavascriptInterface fun whoopBuzz(count: Int) = Whoop.buzzAsync(this@MainActivity, count = count) { pushWhoopEvent("buzz", it) }
   }
   // Read by the page's first script on the WebView's own thread: kept as text whenever the insets change.
   @Volatile private var edgesNow = "{}"
@@ -438,6 +442,31 @@ class MainActivity : AppCompatActivity() {
     if (Build.VERSION.SDK_INT >= 33 &&
       ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
       askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+  }
+
+  private val askBluetooth = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    pushWhoopEvent("permission", JSONObject().put("granted", granted))
+  }
+
+  internal fun askBluetoothPermission() {
+    if (Build.VERSION.SDK_INT >= 31 &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+      askBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+      pushWhoopEvent("permission", JSONObject().put("granted", true))
+    }
+  }
+
+  internal fun pushWhoopEvent(kind: String, payload: JSONObject) {
+    val msg = JSONObject().put("kind", kind).put("result", payload).put("status", JSONObject(Whoop.statusJson(this))).toString()
+    runOnUiThread {
+      panel.notifyWhoop(msg)
+      web?.evaluateJavascript("window.blankWhoopEvent&&blankWhoopEvent($msg)", null)
+    }
+  }
+
+  internal fun openBluetoothSettings() {
+    runCatching { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
   }
 
   // ---- uploads: Android's chooser, with the camera (photo and film) offered ----

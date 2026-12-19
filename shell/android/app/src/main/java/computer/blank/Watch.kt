@@ -58,6 +58,16 @@ class Watch : Service() {
   }
 
   private val main = Handler(Looper.getMainLooper())
+  private val whoopSyncIntervalMs = 30 * 60 * 1000L
+  private val whoopSyncTick = object : Runnable {
+    override fun run() {
+      if (stopped) return
+      if (Whoop.hasPermission(this@Watch) && Whoop.bondedStrap(this@Watch) != null) {
+        Whoop.syncAsync(this@Watch)
+      }
+      main.postDelayed(this, whoopSyncIntervalMs)
+    }
+  }
   // Pings find a connection that died quietly (a network change, a NAT that forgot it).
   private val http = OkHttpClient.Builder().pingInterval(45, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
   private var socket: WebSocket? = null
@@ -92,6 +102,8 @@ class Watch : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (Pairing.load(this) == null) { stopSelf(); return START_NOT_STICKY }
     if (socket == null) connect()
+    main.removeCallbacks(whoopSyncTick)
+    main.postDelayed(whoopSyncTick, 60_000L)
     return START_STICKY
   }
 
@@ -209,6 +221,8 @@ class Watch : Service() {
       .setContentIntent(opening(target))
       .build()
     runCatching { getSystemService(NotificationManager::class.java).notify(tag, 2, n) }
+    // Gently buzz a paired WHOOP 5.0 strap so notifications & leads are felt on the wrist.
+    Whoop.buzzAsync(this, count = 1, fromNotify = true)
   }
 
   private fun opening(thread: String?): PendingIntent {

@@ -1809,10 +1809,9 @@ $('more').onclick = () => {
   }
   if (t.tokens) {
     const total = (t.tokens.in ?? 0) + (t.tokens.cache ?? 0) + (t.tokens.out ?? 0);
-    const est = apiCostOf(t.harness, t.tokens);
-    if (total || est.usd > 0) {
+    if (total) {
       const line = h('p', 'line');
-      line.append(h('span', 'what', 'This thread'), h('span', 'since', `${fmtTokens(total)} tok${est.usd > 0 ? ` · ${est.exact ? '' : '~'}${fmtUsd(est.usd)} API` : ''}`));
+      line.append(h('span', 'what', 'This thread'), h('span', 'since', `${fmtTokens(total)} tok`));
       threadStats.push(line);
     }
   }
@@ -2218,25 +2217,10 @@ if ($('feedback-dismiss')) $('feedback-dismiss').onclick = dismissFounderCard;
 if ($('feedback-book')) $('feedback-book').onclick = dismissFounderCard;
 $('settings').onclick = $('dash-settings').onclick = openSettings;
 
-// ---- usage: one ring in the dock, filled to the fullest window of any harness; its detail beside it ----
+// ---- usage: one ring in the dock, filled to the fullest window of any harness; horizontal bars in its panel ----
 // Each harness's windows as its newest report lists them, whichever thread heard it: the harness says which windows
 // the plan has, and no list of windows is assumed or kept. A window past its reset has renewed and shows empty.
-// Token formatting & API-equivalent USD value: uses each harness's exact reported cost when provided (Claude SDK),
-// else transparent published flagship per-1M token estimates (marked with ~).
 const fmtTokens = n => !n ? '0' : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n));
-const fmtUsd = v => v >= 100 ? `$${Math.round(v).toLocaleString()}` : v >= 10 ? `$${v.toFixed(1)}` : `$${v.toFixed(2)}`;
-const API_RATES = {
-  claude: { in: 15, cache: 1.5, out: 75 },
-  codex: { in: 2.5, cache: 0.25, out: 15 },
-  antigravity: { in: 1.25, cache: 0.31, out: 10 },
-};
-function apiCostOf(harness, tok) {
-  if (!tok) return { usd: 0, exact: true };
-  if (tok.cost > 0) return { usd: tok.cost, exact: true };
-  const r = API_RATES[harness];
-  if (!r) return { usd: 0, exact: false };
-  return { usd: ((tok.in ?? 0) * r.in + (tok.cache ?? 0) * r.cache + (tok.out ?? 0) * r.out) / 1e6, exact: false };
-}
 function activeResetCredits(rc) {
   if (!rc || !(rc.available > 0)) return null;
   const now = Date.now();
@@ -2272,120 +2256,56 @@ function drawUsage() {
     b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
   }
 }
-// A window's length from its plain name (the harnesses name them by length: "5 hours", "Week (Fable)", "3 days").
-// A name that says no length (Extra usage) has no pace.
-function spanOf(name) {
-  const n = String(name).replace(/\s*\(.*\)$/, ''), m = /^(\d+) (minute|hour|day)s?$/.exec(n);
-  return /^Week\b/.test(n) ? 7 * 864e5 : m ? m[1] * { minute: 6e4, hour: 36e5, day: 864e5 }[m[2]] : null;
-}
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
-let usageStats = null, usageRange = store.get('usageRange', 'day');
 const expiresWhen = t => {
   if (!t) return '';
   const d = new Date(t);
   return t - Date.now() < 6 * 864e5 ? when(t) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 const leftOf = w => Math.max(0, Math.round((1 - w.used) * 100));
-// A window's name, short: "5 hours (Gemini)" is 5h, "Week (Fable)" is week (its model, said by its harness already).
-const shortName = name => String(name).replace(/\s*\(.*\)$/, '').replace(/^(\d+) hours?\b/, '$1h').replace(/^Week\b/, 'week').replace(/^(\d+) days?\b/, '$1d');
-// A harness's two windows for its ring: its longest (the week, outside) and its shortest (5 hours, inside), each the
-// tighter of any two the same length.
-function ringWindows(windows) {
-  const timed = windows.map(w => ({ w, len: spanOf(w.name) ?? 0 }));
-  const pick = better => timed.reduce((a, b) => !a ? b : better(b, a) ? b : a, null)?.w ?? null;
-  const outer = pick((b, a) => b.len > a.len || (b.len === a.len && b.w.used > a.w.used));
-  const inner = pick((b, a) => b.len < a.len || (b.len === a.len && b.w.used > a.w.used));
-  return { outer, inner: inner === outer ? null : inner };
-}
-function usageRing(harness, live) {
-  const { outer, inner } = ringWindows(live?.windows ?? []);
-  const tight = live?.windows.length ? Math.min(...live.windows.map(leftOf)) : null;
-  const el = h('div', `rg${tight != null && tight < 20 ? ' high' : ''}`), wrap = h('div', 'rg-wrap');
-  const arc = (cls, r, w) => {
-    const c = 2 * Math.PI * r, left = w ? Math.max(0, 1 - w.used) : 0;
-    return `<circle class="tr" cx="44" cy="44" r="${r}"/>${left > 0 ? `<circle class="${cls}" cx="44" cy="44" r="${r}" stroke-dasharray="${(c * left).toFixed(1)} ${c.toFixed(1)}"/>` : ''}`;
-  };
-  wrap.innerHTML = `<svg viewBox="0 0 88 88" aria-hidden="true">${arc('a', 38, outer)}${inner ? arc('b', 29, inner) : ''}</svg>`;
-  wrap.append(mark(harness));
-  const sub = !live ? 'No numbers yet' : [outer, inner].filter(Boolean).map(w => `${shortName(w.name)} ${leftOf(w)}`).join(' · ') || live.plan || '';
-  el.append(wrap, h('b', 'rg-big', tight == null ? '—' : `${tight}%`), h('span', 'rg-name', harnessName(harness)), h('span', 'rg-sub', sub));
-  el.title = `${harnessName(harness)}${live?.plan ? ` · ${live.plan}` : ''}`;
-  return el;
-}
-// What is coming: the tightest window, a limit reached, resets saved, the next renewal, numbers gone stale.
-function usageSoon(limits) {
-  const lines = [], line = (what, value) => { const p = h('p'); p.append(h('span', null, what), h('span', null, value)); lines.push(p); };
-  const all = [...limits].flatMap(([harness, l]) => (l?.windows ?? []).map(w => ({ harness, w })));
-  for (const { harness, w } of all) if (w.used >= 1 && w.resets) line(`${harnessName(harness)} ${shortName(w.name)} limit reached`, `continues ${when(w.resets)}`);
-  const tight = all.filter(x => x.w.used < 1).sort((a, b) => b.w.used - a.w.used)[0];
-  if (tight && tight.w.used > 0) line(`Tightest: ${harnessName(tight.harness)} ${shortName(tight.w.name)}`, `${leftOf(tight.w)}%${tight.w.resets ? ` · ${when(tight.w.resets)}` : ''}`);
-  const next = all.filter(x => x.w.used > 0 && x.w.resets && x !== tight).sort((a, b) => a.w.resets - b.w.resets)[0];
-  if (next) line(`${harnessName(next.harness)} ${shortName(next.w.name)} renews`, when(next.w.resets));
-  for (const [harness, l] of limits) {
-    const rc = l?.resetCredits;
-    if (rc?.available > 0) {
-      const soonest = (rc.items ?? []).map(c => c.expires).filter(Boolean).sort((a, b) => a - b)[0];
-      line(`${harnessName(harness)} has ${rc.available === 1 ? 'a reset' : `${rc.available} resets`} saved`, soonest ? `expires ${expiresWhen(soonest)}` : `${rc.available} left`);
+function usageGroup(harness, live) {
+  const card = h('section', 'subcard usage-group');
+  const head = h('div', 'usage-head'), who = h('div', 'usage-who');
+  who.append(mark(harness), h('span', 'usage-name', harnessName(harness)));
+  head.append(who);
+  if (live?.plan) head.append(h('span', 'usage-plan', live.plan));
+  card.append(head);
+  const windows = live?.windows ?? [];
+  if (!windows.length) {
+    card.append(h('p', 'usage-empty', 'No numbers yet'));
+  } else {
+    const bars = h('div', 'usage-bars');
+    for (const w of windows) {
+      const left = leftOf(w), low = left < 20, hit = w.used >= 1;
+      const row = h('div', `usage-row${low ? ' high' : ''}`);
+      const top = h('div', 'usage-row-head'), right = h('div', 'usage-row-right');
+      top.append(h('span', 'usage-win', w.name));
+      if (hit && w.resets) right.append(h('span', 'usage-reset', `Continues ${when(w.resets)}`));
+      else if (w.resets) right.append(h('span', 'usage-reset', `Resets ${when(w.resets)}`));
+      right.append(h('b', 'usage-pct', `${left}%`));
+      top.append(right);
+      const track = h('div', 'usage-track'), fill = h('div', 'usage-fill');
+      fill.style.width = `${left}%`;
+      track.append(fill);
+      row.append(top, track);
+      bars.append(row);
     }
-    if (l && Date.now() - l.t > 600_000) line(`${harnessName(harness)} last reported`, `${ago(l.t)} ago`);
+    card.append(bars);
   }
-  if (!lines.length) return null;
-  const box = h('div', 'soon');
-  box.append(...lines);
-  return box;
-}
-// What the work was worth at API prices, over 24 hours, 7 days or all, and against what was paid.
-function usageValue(stats) {
-  const wrap = h('div', 'val-block'), head = h('div', 'val-head'), segRow = h('div', 'seg'), body = h('div', 'val-body');
-  head.append(h('span', null, 'Value at API prices'), segRow);
-  const paint = () => {
-    if (!stats) return body.replaceChildren(h('p', 'hint', 'Loading…'));
-    const rows = Object.entries(stats[usageRange] ?? {}).filter(([harness]) => harness !== 'pi').sort((a, b) => b[1].usd - a[1].usd);
-    let tokens = 0, usd = 0, exact = true;
-    for (const [, s] of rows) { tokens += s.tokens; usd += s.usd; if (!s.exact && s.usd > 0) exact = false; }
-    const sp = stats.spend, sb = sp?.[usageRange], paid = sb?.total > 0 ? sb.total : 0;
-    const num = (big, small) => { const d = h('div'); d.append(h('b', null, big), h('span', null, small)); return d; };
-    const nums = h('div', 'nums');
-    const mult = paid && usd ? usd / paid : 0;
-    nums.append(num(fmtTokens(tokens), 'tokens'), num(`${exact ? '' : '~'}${fmtUsd(usd)}`, 'API value'),
-      mult ? num(`${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×`, 'what you paid') : sp?.monthly > 0 ? num(fmtUsd(sp.monthly), 'a month now') : num('—', 'no spend known'));
-    const out = [nums];
-    if (!rows.length) out.push(h('p', 'hint', 'No tokens in this window yet.'));
-    const lines = h('div', 'val-lines');
-    for (const [harness, s] of rows) {
-      const l = h('p', 'line');
-      l.append(h('span', 'what', harnessName(harness)), h('span', 'since', `${fmtTokens(s.tokens)} · ${s.exact ? '' : '~'}${fmtUsd(s.usd)}`));
-      lines.append(l);
-    }
-    if (sb && (sb.total > 0 || sp.monthly > 0)) {
-      const tild = sp.inferred ? '~' : '';
-      const l = (what, value, strong) => { const p = h('p', `line${strong ? ' strong' : ''}`); p.append(h('span', 'what', what), h('span', 'since', value)); lines.append(p); };
-      if (sb.subs > 0) l('Subscriptions', `${tild}${fmtUsd(sb.subs)}`);
-      if (sb.api > 0) l('API keys', fmtUsd(sb.api));
-      if (sb.total > 0) l('You paid', `${tild}${fmtUsd(sb.total)}${sp.monthly > 0 ? ` · ${fmtUsd(sp.monthly)}/mo` : ''}`, true);
-    }
-    if (lines.childElementCount) out.push(lines);
-    if (sp?.inferred && sb?.total > 0) out.push(h('p', 'hint', 'Spend estimated from current plans. Ask your agent to record past plans or API spend in spend.json.'));
-    body.replaceChildren(...out);
-  };
-  for (const [val, label] of [['day', '24h'], ['week', '7d'], ['all', 'All']]) {
-    const b = h('button', 'option', label);
-    b.type = 'button';
-    const show = () => b.setAttribute('aria-pressed', b.classList.toggle('chosen', val === usageRange));
-    b.onclick = () => { usageRange = val; store.set('usageRange', val); for (const c of segRow.children) c.show(); paint(); };
-    b.show = show; show(); segRow.append(b);
+  const meta = [];
+  const rc = live?.resetCredits;
+  if (rc?.available > 0) {
+    const soonest = (rc.items ?? []).map(c => c.expires).filter(Boolean).sort((a, b) => a - b)[0];
+    meta.push(`${rc.available === 1 ? '1 reset saved' : `${rc.available} resets saved`}${soonest ? ` · expires ${expiresWhen(soonest)}` : ''}`);
   }
-  wrap.append(head, body);
-  paint();
-  return wrap;
+  if (live && Date.now() - live.t > 600_000) meta.push(`Updated ${ago(live.t)} ago`);
+  if (meta.length) card.append(h('p', 'usage-meta', meta.join(' · ')));
+  return card;
 }
 function usageDetail() {
-  const limits = new Map([...limitsOf()].filter(([harness]) => harness !== 'pi'));
-  const rings = h('div', 'rings');
-  rings.append(...[...limits].map(([harness, live]) => usageRing(harness, live)));
-  const legend = h('div', 'legend');
-  legend.innerHTML = '<span><i class="a"></i>Week left</span><span><i class="b"></i>5 hours left</span>';
-  return [rings, legend, usageSoon(limits), usageValue(usageStats)].filter(Boolean);
+  const limits = [...limitsOf()].filter(([harness]) => harness !== 'pi');
+  if (!limits.length) return [h('p', 'hint', 'No signed-in agents yet.')];
+  return limits.map(([harness, live]) => usageGroup(harness, live));
 }
 // Usage, built once and kept like Settings: drawn again only when what it shows has changed (a minute passing turns
 // the "renews at" words), and asked for afresh each time it opens, drawn once the card has finished opening.
@@ -2395,7 +2315,7 @@ function usagePanel() {
   const el = h('div', 'usage-card');
   let sig = '', calm = 0;
   const draw = () => {
-    const next = JSON.stringify([[...limitsOf()], usageStats, Math.floor(Date.now() / 60_000)]);
+    const next = JSON.stringify([[...limitsOf()], Math.floor(Date.now() / 60_000)]);
     if (next === sig) return;
     sig = next;
     el.replaceChildren(...usageDetail());
@@ -2404,7 +2324,6 @@ function usagePanel() {
   const opened = () => {
     calm = Date.now() + 550;
     draw();
-    fetch('/usage', { headers: auth }).then(r => r.ok ? r.json() : null).then(soon(d => { if (d) { usageStats = d; draw(); } })).catch(() => {});
     fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(soon(d => {
       if (!d || typeof d !== 'object') return;
       for (const [h, live] of Object.entries(d)) {

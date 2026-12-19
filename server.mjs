@@ -21,7 +21,6 @@ import { createMcpHub, safeTarget } from './mcp-hub.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, importMcps, isOnboarded, markOnboarded, moveMcps, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
-import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
 const THREAD_MSG_MOST = 8, THREAD_MSG_WINDOW = 10 * 60e3;
@@ -260,20 +259,6 @@ async function threads() {
   const all = await Promise.all(ids.map(threadSummary));
   return all.filter(Boolean).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
 }
-
-const usageTracker = createUsageTracker({
-  home: root,
-  threadsDir,
-  readMeta: readMetaCached,
-  getPlans: async () => {
-    const out = {};
-    try {
-      for (const h of await harnessList()) if (h.signedIn && h.plan) out[h.id] = h.plan;
-    } catch {}
-    return out;
-  },
-});
-const usageStatsCache = cached(300_000, 30_000, () => usageTracker.compute());
 
 // Events the page actually draws (everything else—thinking, tool calls, sub-agent internals, usage—stays in log.jsonl).
 const uiEvent = e => !e.parent && (['prompt', 'message', 'answered', 'turn.ended', 'shown', 'question.asked', 'permission.asked', 'notify', 'compaction'].includes(e.type)
@@ -713,7 +698,6 @@ const http = createServer(async (req, res) => {
     if (path === '/onboarding/skip' && req.method === 'POST') {
       return json(res, 200, markOnboarded(root, { skipped: true }));
     }
-    if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
     if (path === '/models' && req.method === 'GET') {
       const h = url.searchParams.get('harness') || '';
@@ -1037,6 +1021,5 @@ http.listen(PORT, '127.0.0.1', async () => {
   console.log(`blank on http://127.0.0.1:${actualPort}/ (open it with #<secret>, the secret is in ${secretFile}); voice ${await voice() ? 'on' : 'off'}`);
   recycleStale().catch(() => {});
   harnessCache.warm();
-  usageStatsCache.warm();
   setTimeout(() => { try { syncImportedSessions({ root }); } catch {} }, 1500).unref();
 });

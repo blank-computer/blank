@@ -1,6 +1,10 @@
 # On every push: the tests, and install.sh from this commit on a Mac and on Linux.
 name: check
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 jobs:
   check:
     strategy:

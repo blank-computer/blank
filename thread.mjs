@@ -115,11 +115,11 @@ function emit(event) {
   const raw = JSON.stringify(line);
   lines.push(raw);
   writeSync(fd, raw + '\n');
-  for (const s of subs) s.write(raw + '\n');
   lastActive = Date.now();
   if (meta.doing) meta.doing.at = line.t; // when it last said anything: "quiet for N min"
   if (summarize(line) | track(line)) writeMeta(id, meta);
   eventFor(line, self);
+  for (const s of subs) s.write(raw + '\n');
   if (reloadPlugins && line.type === 'turn.ended') { reloadPlugins = false; loadPlugins('thread', 'reload'); }
   limitWait(line);
   if (recycle && line.type === 'turn.ended') setTimeout(() => { if (!session.busy() && !limit.timer) stop(); }, 0).unref();

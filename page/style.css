@@ -902,10 +902,14 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 /* The panel minimized: a small window over the screen that keeps its page running (a film plays on). It is dragged
    anywhere; a tap brings it back. On the phone the shell's own view does the dragging; on the desk, the grip. */
 .minimize { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='5' width='16' height='14' rx='2'/><rect x='12' y='12' width='6' height='5' rx='1'/></svg>"); }
-#app.mini #panel { position: fixed; z-index: 50; grid-column: auto; inset: auto; right: 12px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 96px); width: calc(var(--mini-w) * var(--mini-k)); height: calc(var(--mini-h) * var(--mini-k)); margin: 0; animation: none; }
+#app.mini #panel { position: fixed; z-index: 50; grid-column: auto; inset: auto; padding: 0 !important; background: transparent; border-radius: var(--c); box-shadow: 0 14px 36px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.08); right: 14px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 96px); width: calc(var(--mini-w) * var(--mini-k)); height: calc(var(--mini-h) * var(--mini-k)); margin: 0; animation: none; overflow: hidden; transition: left 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), top 0.38s cubic-bezier(0.22, 1.12, 0.36, 1), transform 0.24s var(--ease-fluid); }
+#app.mini #panel.dragging { transition: none; transform: scale(1.025); box-shadow: 0 20px 44px rgb(0 0 0 / 0.24), 0 4px 12px rgb(0 0 0 / 0.1); }
 #app.mini #panel > header { display: none; }
 #app.mini #panel-body { flex: none; width: var(--mini-w); height: var(--mini-h); transform: scale(var(--mini-k)); transform-origin: 0 0; }
 #app.mini #panel-grip { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+#app.mini #panel.dragging #panel-grip { cursor: grabbing; }
+/* On Android the native WebView renders the PiP window itself (shadow, clip, momentum drag); keep the DOM box invisible so no ghost box lags behind. */
+#app.android.mini #panel { opacity: 0; pointer-events: none; box-shadow: none; background: transparent; transition: none; }
 
 /* Background browser: an agent is driving the web view without opening the panel over the screen. Kept full-size
    inside #app behind #main/#dock so Chromium lays it out and paints it for screenshots; tapping Browser brings it forward live. */

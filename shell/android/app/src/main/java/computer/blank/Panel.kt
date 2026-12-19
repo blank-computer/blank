@@ -9,8 +9,11 @@ import android.util.Base64
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -41,21 +44,42 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
   fun place(json: String) {
     val o = runCatching { JSONObject(json) }.getOrNull() ?: return
     val rect = o.optJSONObject("rect")
+    val wasMini = mini
     mini = o.optBoolean("mini")
     val url = o.optString("url", "").takeIf { it.isNotEmpty() && !o.isNull("url") }
-    if (rect == null) { view?.visibility = View.GONE; return }
+    if (rect == null) { view?.animate()?.cancel(); view?.visibility = View.GONE; return }
     val v = view ?: make().also { view = it }
     val d = activity.resources.displayMetrics.density
     val full = o.optJSONObject("full")
     val size = full ?: rect
     val scale = if (full == null) 1f else (rect.optDouble("w") / full.optDouble("w")).toFloat()
+    val wasVisible = v.visibility == View.VISIBLE
     radiusPx = (o.optDouble("radius", 0.0) * d).toFloat() / scale
-    v.layoutParams = FrameLayout.LayoutParams((size.optDouble("w") * d).toInt(), (size.optDouble("h") * d).toInt())
-    v.pivotX = 0f; v.pivotY = 0f; v.scaleX = scale; v.scaleY = scale
+    val targetW = (size.optDouble("w") * d).toInt()
+    val targetH = (size.optDouble("h") * d).toInt()
+    val lp = v.layoutParams
+    if (lp == null || lp.width != targetW || lp.height != targetH) {
+      v.layoutParams = FrameLayout.LayoutParams(targetW, targetH)
+    }
+    v.pivotX = 0f; v.pivotY = 0f
     // The page's CSS pixels start at the page view's own corner.
     val at = page()
-    v.translationX = (at?.x ?: 0f) + (rect.optDouble("x") * d).toFloat()
-    v.translationY = (at?.y ?: 0f) + (rect.optDouble("y") * d).toFloat()
+    val tx = (at?.x ?: 0f) + (rect.optDouble("x") * d).toFloat()
+    val ty = (at?.y ?: 0f) + (rect.optDouble("y") * d).toFloat()
+    v.elevation = if (mini) 16f * d else 0f
+    if (wasVisible && (wasMini != mini) && !dragging) {
+      v.animate().cancel()
+      v.animate()
+        .translationX(tx).translationY(ty).scaleX(scale).scaleY(scale)
+        .setDuration(300L)
+        .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
+        .withEndAction { v.invalidateOutline() }
+        .start()
+    } else if (!dragging && !snapping) {
+      v.animate().cancel()
+      v.scaleX = scale; v.scaleY = scale
+      v.translationX = tx; v.translationY = ty
+    }
     v.invalidateOutline()
     v.visibility = View.VISIBLE
     if (url != null) {
@@ -106,23 +130,75 @@ class Panel(private val activity: MainActivity, private val root: FrameLayout, p
   }
 
   /**
-   * Minimized, the view is a small window over the page: it takes no touches of its own. A drag moves it (the page is
-   * told where it was left, in CSS pixels); a tap tells the page to bring it back.
+   * Minimized, the view behaves like native Android PiP: smooth finger tracking, subtle lift on grab,
+   * flick momentum on release, and magnetic sticky snapping to the left or right screen edge.
    */
   private var mini = false
+  private var dragging = false
+  private var snapping = false
   private var downX = 0f; private var downY = 0f; private var fromX = 0f; private var fromY = 0f; private var moved = false
+  private var tracker: VelocityTracker? = null
   private fun drag(v: View, e: MotionEvent): Boolean {
     if (!mini) return false
     val p = page() ?: return true
     val d = activity.resources.displayMetrics.density
     when (e.actionMasked) {
-      MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; fromX = v.translationX; fromY = v.translationY; moved = false }
-      MotionEvent.ACTION_MOVE -> {
-        if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > 8 * d) moved = true
-        if (moved) { v.translationX = fromX + e.rawX - downX; v.translationY = fromY + e.rawY - downY }
+      MotionEvent.ACTION_DOWN -> {
+        v.animate().cancel(); snapping = false; dragging = true
+        downX = e.rawX; downY = e.rawY; fromX = v.translationX; fromY = v.translationY; moved = false
+        tracker?.recycle()
+        tracker = VelocityTracker.obtain().also { it.addMovement(e) }
       }
-      MotionEvent.ACTION_UP -> p.evaluateJavascript("window.blankViewMini && blankViewMini(" +
-        (if (moved) "{x:${(v.translationX - p.x) / d},y:${(v.translationY - p.y) / d}}" else "") + ")", null)
+      MotionEvent.ACTION_MOVE -> {
+        tracker?.addMovement(e)
+        if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > 6 * d) {
+          if (!moved) { moved = true; v.elevation = 24f * d }
+        }
+        if (moved) {
+          v.translationX = fromX + e.rawX - downX
+          v.translationY = fromY + e.rawY - downY
+        }
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        dragging = false
+        v.elevation = 16f * d
+        val vx: Float; val vy: Float
+        tracker?.let { it.addMovement(e); it.computeCurrentVelocity(1000); vx = it.xVelocity; vy = it.yVelocity; it.recycle() }
+          ?: run { vx = 0f; vy = 0f }
+        tracker = null
+        if (!moved) {
+          p.evaluateJavascript("window.blankViewMini && blankViewMini()", null)
+          return true
+        }
+        val pad = 14f * d
+        val topMin = p.y + 74f * d
+        val botPad = 104f * d
+        val visualW = v.width * v.scaleX
+        val visualH = v.height * v.scaleY
+        val leftEdge = p.x + pad
+        val rightEdge = (p.x + p.width - visualW - pad).coerceAtLeast(leftEdge)
+        val maxY = (p.y + p.height - visualH - botPad).coerceAtLeast(topMin)
+        // Project momentum (~180ms carry), stick magnetically to left/right edge, and softly anchor near corners.
+        val projX = v.translationX + vx * 0.18f
+        val projY = (v.translationY + vy * 0.18f).coerceIn(topMin, maxY)
+        val snapX = if (projX + visualW / 2f < p.x + p.width / 2f) leftEdge else rightEdge
+        val snapY = when {
+          projY - topMin < 42f * d -> topMin
+          maxY - projY < 42f * d -> maxY
+          else -> projY
+        }
+        snapping = true
+        v.animate().cancel()
+        v.animate()
+          .translationX(snapX).translationY(snapY)
+          .setDuration(360L)
+          .setInterpolator(OvershootInterpolator(0.72f))
+          .withEndAction {
+            snapping = false
+            p.evaluateJavascript("window.blankViewMini && blankViewMini({x:${(snapX - p.x) / d},y:${(snapY - p.y) / d}})", null)
+          }
+          .start()
+      }
     }
     return true
   }

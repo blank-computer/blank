@@ -1064,8 +1064,13 @@ $('panel').addEventListener('animationend', place); // placed again once its ent
 function minimize() {
   const app = $('app'), { width: w, height: h } = $('panel-body').getBoundingClientRect();
   const k = Math.min(Math.min(innerWidth * 0.42, 360) / w, innerHeight * 0.4 / h);
+  const mw = w * k, mh = h * k, pad = 14;
   web.mini = { full: app.classList.contains('app-full'), w, h };
-  for (const [name, v] of [['w', `${w}px`], ['h', `${h}px`], ['k', k]]) $('panel').style.setProperty(`--mini-${name}`, v);
+  const p = $('panel');
+  for (const [name, v] of [['w', `${w}px`], ['h', `${h}px`], ['k', k]]) p.style.setProperty(`--mini-${name}`, v);
+  p.style.right = p.style.bottom = 'auto';
+  p.style.left = `${Math.max(pad, innerWidth - mw - pad)}px`;
+  p.style.top = `${Math.max(pad + 64, innerHeight - mh - pad - 96)}px`;
   app.classList.remove('with-panel', 'app-full');
   app.classList.add('mini');
   $('panel-grip').hidden = false;
@@ -1077,34 +1082,69 @@ function unmini() {
   const { full } = web.mini;
   web.mini = null;
   $('app').classList.remove('mini');
+  $('panel').classList.remove('dragging');
   setPanelFull(full);
   $('panel').style.left = $('panel').style.top = $('panel').style.right = $('panel').style.bottom = '';
   $('panel-grip').hidden = true;
 }
 function restore() {
   if (!web.mini) return;
+  const wasFull = Boolean(web.mini.full);
   unmini();
-  setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
+  if (shell?.kind === 'android') $('app').classList.add('app-full');
+  else setPanelFull(wasFull && wide());
   $('app').classList.add('with-panel');
   if (!wide()) history.pushState({ ...history.state, panel: true }, '');
   place();
 }
-const moveMini = (x, y) => { const p = $('panel'); p.style.right = p.style.bottom = 'auto'; p.style.left = `${Math.max(0, Math.min(innerWidth - p.offsetWidth, x))}px`; p.style.top = `${Math.max(0, Math.min(innerHeight - p.offsetHeight, y))}px`; place(); };
-$('panel-mini').onclick = minimize;
-// The desk: the grip over the small window drags it; a press that does not move brings it back.
-$('panel-grip').onpointerdown = e => {
-  const g = $('panel-grip'), r = $('panel').getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-  let moved = false;
-  g.setPointerCapture(e.pointerId);
-  g.onpointermove = m => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 4) moved = true; if (moved) moveMini(m.clientX - dx, m.clientY - dy); };
-  g.onpointerup = () => { g.onpointermove = g.onpointerup = null; if (!moved) restore(); };
+const clampMini = (x, y, snapEdge = false) => {
+  const p = $('panel'), pad = 14, topMin = 68, botPad = 104;
+  const w = p.offsetWidth, h = p.offsetHeight;
+  const maxX = Math.max(pad, innerWidth - w - pad), maxY = Math.max(topMin, innerHeight - h - botPad);
+  let nx = Math.max(pad, Math.min(maxX, x));
+  const ny = Math.max(topMin, Math.min(maxY, y));
+  if (snapEdge) nx = nx + w / 2 < innerWidth / 2 ? pad : maxX;
+  return { x: nx, y: ny };
 };
-// The phone: its shell drags its own view and says where it was left, or that it was tapped.
-globalThis.blankViewMini = at => at ? moveMini(at.x, at.y) : restore();
+const moveMini = (x, y, snapEdge = false) => {
+  const p = $('panel'), { x: nx, y: ny } = clampMini(x, y, snapEdge);
+  p.style.right = p.style.bottom = 'auto';
+  p.style.left = `${nx}px`; p.style.top = `${ny}px`;
+  place();
+};
+$('panel-mini').onclick = minimize;
+// The desk: momentum flick + magnetic sticky side-edge snap; a tap brings it back.
+$('panel-grip').onpointerdown = e => {
+  const g = $('panel-grip'), p = $('panel'), r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  let moved = false, lx = e.clientX, ly = e.clientY, lt = performance.now(), vx = 0, vy = 0;
+  g.setPointerCapture(e.pointerId);
+  g.onpointermove = m => {
+    if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 4) {
+      if (!moved) { moved = true; p.classList.add('dragging'); }
+    }
+    if (moved) {
+      const now = performance.now(), dt = Math.max(1, now - lt);
+      vx = vx * 0.55 + ((m.clientX - lx) / dt) * 0.45;
+      vy = vy * 0.55 + ((m.clientY - ly) / dt) * 0.45;
+      lx = m.clientX; ly = m.clientY; lt = now;
+      moveMini(m.clientX - dx, m.clientY - dy, false);
+    }
+  };
+  g.onpointerup = g.onpointercancel = m => {
+    g.onpointermove = g.onpointerup = g.onpointercancel = null;
+    p.classList.remove('dragging');
+    if (!moved) return restore();
+    const cur = p.getBoundingClientRect();
+    moveMini(cur.left + vx * 180, cur.top + vy * 180, true);
+  };
+};
+// The phone: its shell drags its own view with native spring + momentum and reports the resting corner, or tap to restore.
+globalThis.blankViewMini = at => at ? moveMini(at.x, at.y, false) : restore();
 
 // The browser: an address line, back, forward, reload. Its page comes from webView() alone: a frame here,
 // Electron's <webview> in the desk shell, a placeholder the phone shell lays its own web view over.
 const shell = globalThis.blankShell, web = { el: null, list: [], at: -1, bg: false };
+if (shell?.kind === 'android') $('app').classList.add('android');
 function syncBg() {
   const bg = Boolean(web.bg);
   $('app').classList.toggle('bg-browser', bg);

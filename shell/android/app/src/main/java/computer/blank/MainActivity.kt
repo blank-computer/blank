@@ -300,8 +300,14 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun recordStop() = runOnUiThread { stopScreenRecord() }
     @JavascriptInterface fun whoopStatus(): String = Whoop.statusJson(this@MainActivity)
     @JavascriptInterface fun whoopAskPermission() = runOnUiThread { askBluetoothPermission() }
-    @JavascriptInterface fun whoopSync() = Whoop.syncAsync(this@MainActivity) { pushWhoopEvent("sync", it) }
-    @JavascriptInterface fun whoopBuzz(count: Int) = Whoop.buzzAsync(this@MainActivity, count = count) { pushWhoopEvent("buzz", it) }
+    @JavascriptInterface fun whoopSync() {
+      if (!Whoop.hasPermission(this@MainActivity)) runOnUiThread { askBluetoothPermission() }
+      else Whoop.syncAsync(this@MainActivity) { pushWhoopEvent("sync", it) }
+    }
+    @JavascriptInterface fun whoopBuzz(count: Int) {
+      if (!Whoop.hasPermission(this@MainActivity)) runOnUiThread { askBluetoothPermission() }
+      else Whoop.buzzAsync(this@MainActivity, count = count) { pushWhoopEvent("buzz", it) }
+    }
   }
   // Read by the page's first script on the WebView's own thread: kept as text whenever the insets change.
   @Volatile private var edgesNow = "{}"
@@ -450,7 +456,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   internal fun askBluetoothPermission() {
-    if (Build.VERSION.SDK_INT >= 31 && !Whoop.hasPermission(this)) {
+    if (Build.VERSION.SDK_INT >= 31 && !Whoop.hasScanPermission(this)) {
       askBluetooth.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
     } else {
       pushWhoopEvent("permission", JSONObject().put("granted", true))

@@ -100,7 +100,12 @@ object Whoop {
 
   fun hasPermission(ctx: Context): Boolean {
     if (Build.VERSION.SDK_INT < 31) return true
-    return ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+    return ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+  }
+
+  fun hasScanPermission(ctx: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return true
+    return hasPermission(ctx) &&
       ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
   }
 
@@ -143,7 +148,7 @@ object Whoop {
   @SuppressLint("MissingPermission")
   fun pairAsync(ctx: Context, onDone: ((JSONObject) -> Unit)? = null) {
     val appCtx = ctx.applicationContext
-    if (!hasPermission(appCtx)) {
+    if (!hasScanPermission(appCtx)) {
       onDone?.invoke(JSONObject().put("ok", false).put("error", "Bluetooth permission not granted"))
       return
     }

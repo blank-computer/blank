@@ -565,8 +565,9 @@ button.live-chip:hover { filter: brightness(1.03); }
 #mic.opening > .g { opacity: 0; }
 #mic.opening::after { content: ''; grid-area: 1 / 1; width: 16px; height: 16px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--r-round); animation: turn 0.9s linear infinite; }
 .answer-line .mic-icon { background: var(--fill-2); }
-/* A short word that something failed: floats above the island (and safely above the home dock on dashboard). */
+/* A short word that something failed: floats above the island (and safely above the home dock or open dock card on dashboard). */
 #foot > #flash { position: absolute; bottom: 100%; left: 50%; z-index: 35; width: max-content; max-width: min(calc(100% - 24px), var(--col)); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: var(--r-pill); font-size: 13.5px; color: var(--record); text-align: center; pointer-events: none; }
+.home #foot:has(#flash:not([hidden])) { z-index: 38; }
 .home #foot > #flash { bottom: calc(var(--dock-gap) + var(--dock-h) + 14px); }
 /* The mic while the microphone is readied: its mark turns into a small ring that turns, in the button; nothing else moves. */
 :is(.mic, .mic-icon).opening::before { width: 16px; height: 16px; background: none; -webkit-mask: none; mask: none; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--r-round); animation: turn 0.9s linear infinite; }

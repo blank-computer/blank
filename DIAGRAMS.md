@@ -81,6 +81,12 @@ controls may stand, so nothing jumps as they move.
 that flies to what each scene is about, and a `2D / 3D` switch beside the controls. Drag to turn it, pinch (or
 ctrl-scroll) to come closer, double tap to give the camera back. Scenes and controls work as they do flat.
 
+In space a `group` is a pane of glass with a frame, and what it holds lies recessed inside it: one pane with panes
+in it. In a column (`direction down`) the pane lies flat, a bench seen from above: each child shows its clean face
+on top, a `stack` hangs its depth in sheets beneath, and a `huge` plane at the foot of the column is the ground under
+all of it. In a scene, `id into=other` settles that node into the other one (a pane archived into the ground under
+it) and leaves its place in the group empty; flat, nothing moves, so say it with `ghost` and a badge as well.
+
 The core draws none of this. A plugin does, by serving `/diagram3d.js`, which exports
 `mount(host, { model, layout, state, wide, reduce, open })` and returns `{ update(state, fly), run(on), dispose() }`
 (see the end of `page/diagram.js`); it is asked for only when a drawing says `view 3d`. Without the plugin, or

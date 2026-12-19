@@ -10,6 +10,7 @@
 //   scene "Caption"                            a beat; the lines after it say what it shows:
 //       a ~> b: label                          this flow runs (an edge not drawn before appears for the scene)
 //       id meter=30% badge="pruned"            a node changes for the scene
+//       id into=other                          it settles into that one (seen in space; flat, say it with ghost)
 //       show a b / hide a / focus a b / dim a  (a node first shown in a later scene is hidden until then)
 //   slider budget "Bench budget" 10..100 = 40  a control under the drawing; toggle id "Label" = off is the other kind
 //       bench meter=$budget items=$budget/6    what it drives, there and then, with nothing asked of any agent
@@ -98,6 +99,7 @@ function settings(toks, flags, a) {
     if (t.k === 'meter') a.meter = bound(t.v) ?? ratio(t.v);
     else if (t.k === 'items' || t.k === 'hot') a[t.k] = bound(t.v) ?? count(t.v);
     else if (t.k === 'badge' || t.k === 'label' || t.k === 'note') a[t.k] = t.v;
+    else if (t.k === 'into') a.into = key(t.v); // where it settles for a scene: drawn in space (flat, it stays put)
     else if (t.k && flags.includes(t.k)) a[t.k] = bound(t.v) ?? !/^(off|false|no|0)$/i.test(t.v); // a flag a control decides
     else if (t.w && flags.includes(key(t.w))) a[key(t.w)] = true;
     else return !t.k;

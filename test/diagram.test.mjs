@@ -225,6 +225,12 @@ test('view 3d: read from the text, and without a plugin to draw it the drawing i
   assert.equal(strip(space), strip(flat)); // the same drawing: the third dimension is only ever added on the page
   assert.match(attr(space, 'data-src'), /^view 3d/); // and the text, kept whole, is what says so
   assert.doesNotMatch(space, /canvas|dg-3d|three|<script/);
+  // `into=other` in a scene (a pane settling into another) is kept for whoever draws in space; flat, nothing moves
+  const settled = 'direction down\ngroup bench "Bench"\n  stack a\n  stack b\nplane truth huge\na <-> truth\nscene "quiet"\n  b ghost into=Truth badge="archived"';
+  assert.deepEqual(parseDiagram(settled).skipped, []);
+  assert.deepEqual(parseDiagram(settled).scenes[0].ops[0].a, { ghost: true, into: 'truth', badge: 'archived' });
+  assert.match(renderDiagram(settled), /<g class="dg-node dg-stack dg-ghost" data-n="1"/);
+  assert.equal(strip(renderDiagram(settled.replace(' into=Truth', ''))), strip(renderDiagram(settled)));
   // the core asks for the plugin by name and for nothing else: no renderer of its own, nothing from the network
   const core = readFileSync(join(code, 'page', 'diagram.js'), 'utf8');
   assert.match(core, /import\('\/diagram3d\.js'\)\.catch\(\(\) => null\)/);

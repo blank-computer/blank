@@ -13,7 +13,7 @@
 Most apps are set in concrete. You adapt to them. blank is made of clay. It adapts to you: every AI harness plugs in underneath, your own words sit in plain files on your disk, and you can reshape the interface or build new tools just by talking to it.
 
 ```sh
-curl -fsSL https://blank.computer/install.sh | sh
+curl -fsSL https://blank.computer/install | sh
 ```
 
 Or hand this repository to the agent you already use: [paste one prompt](#or-let-your-agent-set-it-up) into Claude Code, Codex, Antigravity or Pi and let it assemble blank like flat-pack furniture. Everything you need is listed up front under [What you need](#what-you-need) so there are no surprises later.
@@ -68,7 +68,7 @@ Two ways, same installer.
 ### Run it yourself
 
 ```sh
-curl -fsSL https://blank.computer/install.sh | sh
+curl -fsSL https://blank.computer/install | sh
 ```
 
 Prefer to read it first? `curl -fsSL https://blank.computer/install.sh -o install.sh`, read `install.sh`, then `sh install.sh`.
@@ -80,8 +80,7 @@ Installs into `~/blank`, installs Node.js 22 under `~/.blank/node` if needed, st
 If you already use Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode, paste this into it:
 
 ```text
-Set up blank for me by following https://raw.githubusercontent.com/blank-computer/blank/main/INSTALL.md
-(read README.md and install.sh first and tell me in a few lines what will change before running anything).
+Read https://raw.githubusercontent.com/blank-computer/blank/main/INSTALL.md — don't change anything on my computer yet. Just tell me what blank is, what it will install, and ask if I'm ready.
 ```
 
 Your existing agent runs the installer, offers to unify your past sessions into `record/` (including converting history from other tools you use), sets up your name, icon, colours, voice, and phone if you want them, and hands you the ready link. Sign-in for each agent harness stays with you.

@@ -475,7 +475,7 @@ if ($('comp-back')) $('comp-back').onclick = () => goHome();
 // The plus: straight into a new thread if one harness, else expands the Threads widget inline into the harness picker.
 $('new').onclick = () => {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
-  const last = store.get('harness', 'pi'), list = [...(state.harnesses?.length ? state.harnesses : ['pi'])].sort((a, b) => (b === last) - (a === last));
+  const last = store.get('harness', 'claude'), list = [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last));
   if (list.length === 1) return openFresh(list[0]);
   if (state.drawerMode === 'new') return setDrawer(false);
   const box = $('threads-new');
@@ -615,7 +615,7 @@ function drawBar() {
   $('model').textContent = t?.routed ?? t?.model ?? t?.using ?? '';
   $('model').hidden = !$('model').textContent;
   $('bar-mark').replaceChildren(...(v?.fresh || t ? [mark(v.fresh ?? t.harness)] : []));
-  $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'pi')}`;
+  $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'claude')}`;
 }
 // One quiet line at the end of the chat while anything runs: the agent, its sub-agents or its background jobs.
 // Only that it is going, never the harness's own task title (that one goes stale).
@@ -1633,7 +1633,8 @@ addEventListener('keydown', e => {
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
 
-const DEFAULT_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'], pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] };
+const MODELS = { claude: [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']] };
 function field(label, control) { const l = h('label', 'field'); l.append(h('span', null, label), control); return l; }
 function choice(values, current, onpick) {
   const s = h('select');
@@ -1668,27 +1669,48 @@ $('more').onclick = () => {
   ]);
   const name = Object.assign(h('input'), { value: t.title ?? '', placeholder: 'Name this thread' });
   name.onchange = () => name.value.trim() && set({ title: name.value.trim() });
-  // A list where the harness reported its models or where they are known; the one in use stays on it.
-  const known = t.models ?? started?.models ?? state.threads.find(x => x.harness === t.harness && x.models?.length)?.models;
+  // A list where the harness reported its models (live, from ACP) or where they are known; the one in use stays on it.
+  const known = t.models ?? started?.models ?? state.threads.find(x => x.harness === t.harness && x.models?.length)?.models ?? MODELS[t.harness];
   const using = t.model ?? started?.model ?? t.using ?? '';
   const model = known
     ? choice([...(using ? [] : [['', 'Use default']]), ...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
   if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
   const defaultEffort = t.defaultEffort ?? started?.defaultEffort ?? state.threads.find(x => x.harness === t.harness && x.defaultEffort)?.defaultEffort ?? null;
-  const knownEfforts = t.efforts ?? started?.efforts ?? state.threads.find(x => x.harness === t.harness && x.efforts?.length)?.efforts ?? DEFAULT_EFFORTS;
+  const knownEfforts = t.efforts ?? started?.efforts ?? state.threads.find(x => x.harness === t.harness && x.efforts?.length)?.efforts ?? EFFORTS[t.harness] ?? [];
   const effortSelect = (def, list) => {
     const opts = t.effort && !list.includes(t.effort) ? [...list, t.effort] : list;
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
-  if (t.harness && !known) {
-    fetch(`/models?harness=${encodeURIComponent(t.harness)}`, { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+  if (t.harness === 'pi' && !known) {
+    fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
       const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
-      const select = choice(using ? options : [['', `Use ${harnessName(t.harness)} default`], ...options], using, picked => { if (picked) set({ model: picked }); });
+      const select = choice(using ? options : [['', 'Use Pi default'], ...options], using, picked => { if (picked) set({ model: picked }); });
       model.replaceWith(select);
     }).catch(() => {});
+  }
+  if (t.harness === 'codex' && !known) {
+    fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      const syncEffort = id => {
+        const row = models.find(([m]) => m === id) ?? models.find(([, label]) => /\(default\)$/.test(label)) ?? models[0];
+        if (!row || (!row[2] && !row[3]?.length) || !effortControl.isConnected) return;
+        const next = effortSelect(row[2] ?? defaultEffort, row[3]?.length ? row[3] : knownEfforts);
+        const focused = document.activeElement === effortControl;
+        effortControl.replaceWith(next);
+        effortControl = next;
+        if (focused) effortControl.focus();
+      };
+      const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
+      const select = choice(using ? options : [['', 'Use Codex default'], ...options], using, picked => { if (picked) { set({ model: picked }); syncEffort(picked); } });
+      if (!using) select.options[0].disabled = true;
+      const focused = document.activeElement === model;
+      model.replaceWith(select);
+      if (focused) select.focus();
+      syncEffort(using);
+    }).catch(() => {}); // Keep manual entry if Codex cannot list models.
   }
   const away = h('button', 'wide', t.archived ? 'Bring it back to the list' : 'Put it away');
   away.onclick = () => { set({ archived: !t.archived }); closeSheet(); };

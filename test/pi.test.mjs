@@ -398,7 +398,7 @@ test('pi: kernel collisions or missing registered tools stop startup before prom
   }
 });
 
-test('pi: real thread never replays on sign-in or runs a limit timer', async t => {
+test('pi: real thread never replays on sign-in, runs a limit timer or invokes Bench reset hooks', async t => {
   const { spawn } = await import('node:child_process');
   const { connect } = await import('node:net');
   const { createInterface } = await import('node:readline');
@@ -406,6 +406,10 @@ test('pi: real thread never replays on sign-in or runs a limit timer', async t =
   const id = 'retry';
   mkdirSync(threadDir(id));
   writeMeta(id, { harness: 'pi', cwd: root, created: Date.now() });
+  const bench = join(root, 'plugins', 'bench');
+  mkdirSync(bench, { recursive: true });
+  writeFileSync(join(bench, 'plugin.mjs'), `import { writeFileSync } from 'node:fs';
+    export default { prompt: () => 'bench', event: () => writeFileSync(process.env.BLANK_HOME + '/reset', 'called') };`);
   const adapter = join(root, 'fake.mjs');
   writeFileSync(adapter, `import { appendFileSync } from 'node:fs';
     export function open({ emit, thread, freshAt }) {
@@ -438,4 +442,5 @@ test('pi: real thread never replays on sign-in or runs a limit timer', async t =
   const trace = readFileSync(join(root, 'trace'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(trace.map(r => [r.thread, r.text]), [[id, 'signin'], [id, 'limit']]);
   assert.ok(trace[1].freshAt > 0);
+  assert.throws(() => readFileSync(join(root, 'reset')), { code: 'ENOENT' });
 });

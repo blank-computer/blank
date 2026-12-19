@@ -87,13 +87,16 @@ export function toolsFor(thread) {
     try { return (p.tools?.(thread) ?? []).map(t => ({ ...t, plugin: p.name })); } catch (e) { fail(p.name, 'could not list its tools', e); return []; }
   });
 }
+// Pi owns its retries and compaction. The legacy Bench reset hooks must not drive a second run.
+const runsHere = (p, thread) => p.name !== 'bench' || thread.meta.harness !== 'pi';
 export function promptsFor(thread) {
   return plugins.flatMap(p => {
+    if (!runsHere(p, thread)) return [];
     try { const text = p.prompt?.(thread); return text ? [String(text)] : []; } catch (e) { fail(p.name, 'could not give its prompt', e); return []; }
   });
 }
 export function eventFor(event, thread) {
-  for (const p of plugins) try { p.event?.(event, thread); } catch (e) { fail(p.name, `failed on a ${event.type} event`, e); }
+  for (const p of plugins) if (runsHere(p, thread)) try { p.event?.(event, thread); } catch (e) { fail(p.name, `failed on a ${event.type} event`, e); }
 }
 // A route is behind the secret, after every route of the core's own: 'GET /path' → handler.
 export const routeFor = (method, path) => plugins.find(p => p.routes?.[`${method} ${path}`])?.routes[`${method} ${path}`];

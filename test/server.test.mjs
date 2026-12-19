@@ -28,7 +28,7 @@ before(async () => {
   writeFileSync(join(dir, 'site', 'look.css'), 'body { color: plum }');
   writeFileSync(join(dir, 'site', 'js', 'run.js'), 'document.title = "ran"');
   writeFileSync(join(dir, 'site', '.env'), 'TOKEN=no');
-  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ harness: 'pi', cwd: dir, created: 1, title: 'a film', asked: [{ id: 'q1', question: 'Which?', options: [], seq: 2, by: 'agent' }],
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ harness: 'claude', cwd: dir, created: 1, title: 'a film', asked: [{ id: 'q1', question: 'Which?', options: [], seq: 2, by: 'agent' }],
     notified: { seq: 3, title: 'Done', body: 'The film is ready', t: 3 }, limits: { t: 3, windows: [{ name: 'Week', used: 0.4, resets: null }] }, later: 'a field not yet named' }));
   mkdirSync(join(dir, 'shown'), { recursive: true });
   writeFileSync(join(dir, 'shown', 'a1b2c3d4-moved.png'), Buffer.from('kept-bytes'));
@@ -42,9 +42,9 @@ before(async () => {
   ].map(e => JSON.stringify(e)).join('\n') + '\n');
   // A thread whose summary says busy, with no process: interrupted.
   mkdirSync(join(home, 'threads', 'gone1'), { recursive: true });
-  writeFileSync(join(home, 'threads', 'gone1', 'meta.json'), JSON.stringify({ harness: 'pi', cwd: dir, created: 0, busy: true, doing: { text: 'x' } }));
+  writeFileSync(join(home, 'threads', 'gone1', 'meta.json'), JSON.stringify({ harness: 'codex', cwd: dir, created: 0, busy: true, doing: { text: 'x' } }));
   server = spawn(process.execPath, [join(code, 'server.mjs')], { env: { ...process.env, HOME: home, BLANK_HOME: home, BLANK_PORT: '0', BLANK_MODELS: join(home, 'no-models'),
-    BLANK_ADAPTER: join(code, 'tools/fake-harness.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000', BLANK_BROWSE_MS: '1500' } });
+    BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000', BLANK_BROWSE_MS: '1500' } });
   const line = await new Promise(resolve => server.stdout.once('data', d => resolve(String(d))));
   base = /http:\/\/(127\.0\.0\.1:\d+)/.exec(line)[1];
   assert.match(line, /voice off/);
@@ -192,7 +192,7 @@ test('after hello, threads are the summaries with their open questions', async (
   // A summary that changes reaches every window by itself, every time (it is replaced, as the thread writes it).
   for (const title of ['renamed', 'renamed again']) {
     const seen = w.got.filter(m => m.op === 'threads').length, file = join(home, 'threads', 'shown1', 'meta.json');
-    writeFileSync(`${file}.tmp`, JSON.stringify({ harness: 'pi', cwd: home, created: 1, title, asked: [] }));
+    writeFileSync(`${file}.tmp`, JSON.stringify({ harness: 'claude', cwd: home, created: 1, title, asked: [] }));
     renameSync(`${file}.tmp`, file);
     for (let i = 0; i < 100 && w.got.filter(m => m.op === 'threads').length === seen; i++) await new Promise(r => setTimeout(r, 20));
     assert.equal(w.got.filter(m => m.op === 'threads').at(-1)?.threads.find(t => t.id === 'shown1').title, title);
@@ -329,13 +329,13 @@ test('blank\'s own MCP (outside.mjs): only with the secret in the header; thread
 
 test('Settings, Harnesses: sign-in needs the secret, and a harness it knows', async () => {
   assert.equal((await fetch(`http://${base}/harnesses`)).status, 401);
-  assert.equal((await fetch(`http://${base}/signin`, { method: 'POST', body: '{"harness":"pi","op":"start"}' })).status, 401);
+  assert.equal((await fetch(`http://${base}/signin`, { method: 'POST', body: '{"harness":"claude","op":"start"}' })).status, 401);
   const r = await fetch(`http://${base}/signin`, { method: 'POST', headers: auth, body: '{"harness":"nonesuch","op":"start"}' });
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /not installed/);
-  // Pi is the single built-in harness; any extra harnesses come from plugins/<name>/harness.mjs.
+  // The first screen asks this: all four, each installed or not, and each installed one signed in, not, or not known.
   const list = await fetch(`http://${base}/harnesses`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(list.map(x => x.id), ['pi']);
+  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity', 'pi']);
   assert.ok(list.every(x => x.installed === false ? x.install : [true, false, null].includes(x.signedIn)), JSON.stringify(list));
   assert.match(await fetch(`http://${base}/`).then(r => r.text()), /id="welcome"/);
 });
@@ -492,7 +492,7 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
   const port = base.split(':')[1];
   const makeThread = (id, title) => {
     mkdirSync(join(home, 'threads', id), { recursive: true });
-    writeFileSync(join(home, 'threads', id, 'meta.json'), JSON.stringify({ harness: 'pi', cwd: home, mode: 'auto', created: Date.now(), title }));
+    writeFileSync(join(home, 'threads', id, 'meta.json'), JSON.stringify({ harness: 'claude', cwd: home, mode: 'auto', created: Date.now(), title }));
   };
   makeThread('sender1', 'Coordinate work');
   makeThread('peer1', 'API key sk-ant-api03-1234567890abcdef1234567890');
@@ -550,7 +550,7 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
     // thread_message: omitting `thread` starts a new child thread (with parent, model, title) and returns its id + reply.
     const badHarness = await call('thread_message', { harness: 'not-a-harness', text: 'hi' });
     assert.equal(badHarness.result.isError, true);
-    const spawned = await call('thread_message', { harness: 'pi', model: 'google-ai-ultra/gemini-4-neon', title: 'Child task', text: 'render preview' });
+    const spawned = await call('thread_message', { harness: 'claude', model: 'claude-sonnet-4-6', title: 'Child task', text: 'render preview' });
     assert.ok(!spawned.result.isError, 'child thread spawn should succeed');
     const childId = spawned.result.content[0].text.match(/^thread ([a-f0-9]+)/)?.[1];
     assert.ok(childId, 'returns new child thread id');
@@ -558,12 +558,12 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
     assert.match(spawned.result.content[0].text, /render preview/);
     const childMeta = JSON.parse(readFileSync(join(home, 'threads', childId, 'meta.json'), 'utf8'));
     assert.equal(childMeta.parent, 'sender1');
-    assert.equal(childMeta.model, 'google-ai-ultra/gemini-4-neon');
+    assert.equal(childMeta.model, 'claude-sonnet-4-6');
     assert.equal(childMeta.title, 'Child task');
     const listedWithChild = JSON.parse((await call('thread_list')).result.content[0].text);
     const childEntry = listedWithChild.find(t => t.id === childId);
     assert.equal(childEntry?.parent, 'sender1');
-    assert.equal(childEntry?.model, 'google-ai-ultra/gemini-4-neon');
+    assert.equal(childEntry?.model, 'claude-sonnet-4-6');
 
     // Rate limit: 8 messages allowed in 10 minutes (2 already sent above + 6 more), 9th refused.
     for (let i = 0; i < 6; i++) {

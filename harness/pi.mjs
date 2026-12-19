@@ -27,11 +27,25 @@ export async function detect() {
 const cli = args => new Promise(done => execFile('pi', args, { timeout: 15_000 }, (e, out, err) => done(`${out ?? ''}${err ?? ''}`)));
 
 // `pi --list-models` prints configured models without calling any provider API or reading credentials here.
-export function signedIn(out) {
+export function parseModels(out) {
   const text = String(out ?? '');
-  if (!text.trim() || /no models available/i.test(text)) return { signedIn: false, plan: null };
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l && !/^warning:/i.test(l) && !/^provider\s+model/i.test(l) && !/^-+$/.test(l));
-  return { signedIn: lines.length > 0, plan: null };
+  if (!text.trim() || /no models available/i.test(text)) return [];
+  const rows = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || /^warning:/i.test(line) || /^provider\s+model/i.test(line) || /^-+$/.test(line)) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length >= 2) {
+      const id = `${cols[0]}/${cols[1]}`;
+      if (!rows.some(([v]) => v === id)) rows.push([id, id]);
+    }
+  }
+  return rows;
+}
+
+export function signedIn(out) {
+  const list = parseModels(out);
+  return { signedIn: list.length > 0, plan: null };
 }
 
 export async function account({ run = () => cli(['--list-models']) } = {}) {

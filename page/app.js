@@ -1657,6 +1657,14 @@ $('more').onclick = () => {
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
+  if (t.harness === 'pi' && !known) {
+    fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
+      const select = choice(using ? options : [['', 'Use Pi default'], ...options], using, picked => { if (picked) set({ model: picked }); });
+      model.replaceWith(select);
+    }).catch(() => {});
+  }
   if (t.harness === 'codex' && !known) {
     fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;

@@ -88,6 +88,8 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
+const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
+const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 const harnessUsageCache = new Map();
 const usageFor = h => {
   if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
@@ -930,6 +932,15 @@ const http = createServer(async (req, res) => {
     }
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
+    if (path === '/models' && req.method === 'GET') {
+      const h = url.searchParams.get('harness') || '';
+      if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
+      if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
+      if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
+      const list = await threads();
+      const found = list.find(t => t.harness === h && Array.isArray(t.models) && t.models.length)?.models ?? [];
+      return json(res, 200, found);
+    }
     if (path === '/limits' && req.method === 'GET') {
       const one = url.searchParams.get('harness');
       if (one) {

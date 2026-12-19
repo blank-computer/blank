@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePi } from '../import.mjs';
 import { toHarnessMcps } from '../mcp-hub.mjs';
-import { account, open, piEvents, signedIn } from '../harness/pi.mjs';
+import { account, open, parseModels, piEvents, signedIn } from '../harness/pi.mjs';
 
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -154,6 +154,10 @@ test('pi: steers when busy with images, sets model/effort, aborts, and bridges e
 
 test('pi: signedIn, piEvents rate limits, MCP formatting, and Pi session import', async () => {
   assert.deepEqual(signedIn('Warning: No models available. Use /login to log into a provider.'), { signedIn: false, plan: null });
+  assert.deepEqual(parseModels('provider   model\nanthropic  claude-sonnet-4-5\nopenai     gpt-5\n'), [
+    ['anthropic/claude-sonnet-4-5', 'anthropic/claude-sonnet-4-5'],
+    ['openai/gpt-5', 'openai/gpt-5'],
+  ]);
   assert.deepEqual(await account({ run: async () => 'provider   model\nanthropic  claude-sonnet-4-5\n' }), { signedIn: true, plan: null });
 
   const ctx = {};

@@ -1487,10 +1487,12 @@ async function runOnboarding() {
       <p class="lead">${signed ? 'The agent you pick will talk with you for a few minutes to set up your memory, your folders and your look.'
         : 'blank works through your own subscriptions. Sign in to one agent; it will talk you through the rest.'}</p>
       <div class="rows" id="agent-list"></div>
+      <div id="model-slot"></div>
       <div id="signin-slot"></div>
       <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${st.chosen ? '' : 'disabled'}>${st.chosen ? `Begin with ${esc(name)}` : 'Begin'}</button></div>`;
-    const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot');
+    const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot'), modelSlot = inner.querySelector('#model-slot');
     renderSigninSlot(slot);
+    renderModelSlot(modelSlot);
     for (const h of st.harnesses) {
       const row = document.createElement('button');
       row.type = 'button';
@@ -1503,7 +1505,7 @@ async function runOnboarding() {
       row.append(mark(h.id), n, s);
       row.onclick = () => {
         if (h.signedIn) {
-          st.chosen = h.id;
+          if (st.chosen !== h.id) { st.chosen = h.id; st.model = ''; }
           if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; }
           pickView();
         } else signin(h);
@@ -1512,6 +1514,31 @@ async function runOnboarding() {
     }
     inner.querySelector('#next-btn').onclick = begin;
     fit();
+  }
+
+  const modelCache = new Map();
+  function renderModelSlot(slot) {
+    if (!slot) return;
+    const h = st.chosen;
+    if (!h) { slot.innerHTML = ''; return; }
+    const draw = models => {
+      if (!slot.isConnected || st.chosen !== h) return;
+      if (Array.isArray(models) && models.length) {
+        const opts = [['', 'Default'], ...models.map(m => Array.isArray(m) ? [m[0], m[1] || m[0]] : [String(m), String(m)])];
+        slot.innerHTML = `<label class="ob-model"><span>Model</span><select class="ob-select" id="ob-model-select">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === (st.model || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+        slot.querySelector('#ob-model-select').onchange = e => { st.model = e.target.value; };
+      } else {
+        slot.innerHTML = `<label class="ob-model"><span>Model</span><input class="ob-input" id="ob-model-input" value="${esc(st.model || '')}" placeholder="Default (leave blank or type model)"></label>`;
+        slot.querySelector('#ob-model-input').oninput = e => { st.model = e.target.value.trim(); };
+      }
+      fit();
+    };
+    if (modelCache.has(h)) return draw(modelCache.get(h));
+    slot.innerHTML = `<label class="ob-model"><span>Model</span><select class="ob-select" disabled><option>Loading models…</option></select></label>`;
+    fetch(`/models?harness=${encodeURIComponent(h)}`, { headers: auth() })
+      .then(r => r.ok ? r.json() : [])
+      .catch(() => [])
+      .then(models => { modelCache.set(h, Array.isArray(models) ? models : []); draw(modelCache.get(h)); });
   }
 
   let signinPoll = null;
@@ -1636,7 +1663,7 @@ async function runOnboarding() {
       const ref = rid();
       st.thread = await new Promise((ok, fail) => {
         waiting.set(ref, ok);
-        send({ op: 'new', harness: st.chosen, title: 'Welcome to blank', ref });
+        send({ op: 'new', harness: st.chosen, ...(st.model ? { model: st.model } : {}), title: 'Welcome to blank', ref });
         setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
       });
       send({ op: 'sub', thread: st.thread, after: 0 });

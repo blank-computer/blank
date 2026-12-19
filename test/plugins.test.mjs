@@ -27,7 +27,7 @@ before(async () => {
   writeFileSync(join(home, 'plugins', 'sloppy', 'page', 'style.css'), 'body { color: plum }');
   mkdirSync(join(home, 'plugins', 'empty'));        // no plugin.mjs: not a plugin
   env = { ...process.env, HOME: home, BLANK_HOME: home, BLANK_PORT: '0', BLANK_MODELS: join(home, 'no-models'),
-    BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000' };
+    BLANK_ADAPTER: join(code, 'tools/fake-harness.mjs'), BLANK_LAUNCHER: '', BLANK_IDLE_MS: '1000' };
   server = spawn(process.execPath, [join(code, 'server.mjs')], { env });
   server.stderr.on('data', d => { server.said = (server.said ?? '') + d; });
   const line = await new Promise(resolve => server.stdout.once('data', d => resolve(String(d))));

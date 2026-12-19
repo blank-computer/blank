@@ -8,6 +8,7 @@ hand the folder to someone else. `examples/plugins/hello` is a whole one in thir
 plugins/hello/
   plugin.mjs     what it does (below)
   pi-ext.mjs     optional Pi extension
+  harness.mjs    optional harness adapter (Pi is built-in; extra harnesses live here)
   page/          optional: files served like blank's own page files
 ```
 
@@ -15,6 +16,10 @@ Pi loads each enabled folder's `pi-ext.mjs` with `--extension` for sessions and 
 A `disabled` file excludes it. Sessions set `BLANK_THREAD` to the thread id. When
 `BLANK_FRESH` is set, omit earlier context (its value is the Fresh event sequence).
 Model discovery has no thread. Restart the Pi session to pick up extension changes.
+
+An enabled folder with `harness.mjs` registers `<name>` as a harness alongside Pi. It exports either the harness
+adapter (`detect`, `account`, `models`, `signIn`, `signOut`, `usage`, `open`) or a default factory function
+`({ home, code }) => adapter`.
 
 `plugin.mjs` exports one function. It is given `blank` and returns any of these:
 

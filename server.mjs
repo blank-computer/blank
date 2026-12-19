@@ -60,7 +60,7 @@ function launch(name) {
     child.once('spawn', () => { child.unref(); ok(); }).once('error', () => no(new Error(`${name} could not be opened.`)));
   });
 }
-// Small stale-while-revalidate cache for slow external CLI queries (/harnesses, /codex/models, /limits).
+// Small stale-while-revalidate cache for slow external CLI queries (/harnesses, /models, /limits).
 function cached(ttlMs, staleMs, load) {
   let value = null, at = 0, inflight = null;
   const refresh = () => inflight ??= Promise.resolve().then(load).then(v => { value = v; at = Date.now(); return v; }).finally(() => { inflight = null; });
@@ -85,9 +85,14 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   const s = signins.get(id);
   return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
-const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
-const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
-const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
+const modelsCache = new Map();
+const modelsFor = h => {
+  if (!modelsCache.has(h)) modelsCache.set(h, cached(5 * 60_000, 60_000, async () => {
+    const m = await loadHarness(h, root);
+    return typeof m?.models === 'function' ? (await m.models()) ?? [] : [];
+  }));
+  return modelsCache.get(h).get().catch(() => []);
+};
 const harnessUsageCache = new Map();
 const usageFor = h => {
   if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
@@ -104,10 +109,9 @@ const usageFor = h => {
 };
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
-function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); if (id === 'pi') piModelsCache.clear(); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
+function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); modelsCache.get(id)?.clear(); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
 async function signin({ harness: id, op, code, provider }) {
-  harnessCache.clear(); harnessUsageCache.get(id)?.clear();
-  if (id === 'pi') piModelsCache.clear();
+  harnessCache.clear(); harnessUsageCache.get(id)?.clear(); modelsCache.get(id)?.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await loadHarness(id, root);
   if (!m) throw new Error(`${id} is not installed here`);
@@ -714,13 +718,10 @@ const http = createServer(async (req, res) => {
       return json(res, 200, markOnboarded(root, { skipped: true }));
     }
     if (path === '/usage' && req.method === 'GET') return json(res, 200, await usageStatsCache.get());
-    if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
     if (path === '/models' && req.method === 'GET') {
       const h = url.searchParams.get('harness') || '';
-      if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
-      if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
-      if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
-      if (h === 'antigravity') { const m = await import('./harness/antigravity.mjs').then(x => x.models()).catch(() => []); if (m.length) return json(res, 200, m); }
+      const fromHarness = await modelsFor(h);
+      if (fromHarness.length) return json(res, 200, fromHarness);
       const list = await threads();
       const found = list.find(t => t.harness === h && Array.isArray(t.models) && t.models.length)?.models ?? [];
       return json(res, 200, found);
@@ -862,6 +863,9 @@ const http = createServer(async (req, res) => {
         else if (want.enabled === true && existsSync(marker)) unlinkSync(marker);
       }
       const now = await loadPlugins('server', 'reload');
+      const known = allHarnessIds(root);
+      for (let i = detected.length - 1; i >= 0; i--) if (!known.includes(detected[i])) detected.splice(i, 1);
+      harnessCache.clear(); modelsCache.clear(); harnessUsageCache.clear();
       for (const id of readdirSync(threadsDir)) connect(sockPath(id)).on('error', () => {}).on('connect', function () { this.end('{"op":"plugins"}\n'); });
       return json(res, 200, now);
     }

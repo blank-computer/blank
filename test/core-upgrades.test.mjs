@@ -13,8 +13,7 @@ import { syncImportedSessions } from '../import.mjs';
 import { createMcpHub, expandEnv, toHarnessMcps } from '../mcp-hub.mjs';
 import { importMcps, scanMcps } from '../onboarding.mjs';
 import { needsApproval } from '../harness/guard.mjs';
-import { allHarnessIds, isKnownHarness, loadHarness } from '../harness/registry.mjs';
-import { openAcp } from '../harness/acp.mjs';
+import { allHarnessIds, BUILTIN_HARNESSES, isKnownHarness, loadHarness } from '../harness/registry.mjs';
 
 test('memory.mjs: FTS5 supports Porter stemming, cross-field matching, BM25 soft-OR fallback, and disposable cache rebuild', () => {
   const root = mkdtempSync(join(tmpdir(), 'blank-mem-'));
@@ -204,60 +203,32 @@ test('harness/guard.mjs: blocks destructive commands and sensitive files while a
   assert.equal(needsApproval('Edit', { file_path: '/home/tester/app/.env' }, home).dangerous, true);
 });
 
-test('harness/registry.mjs: discovers and loads custom declarative ACP harnesses from harnesses.json', async () => {
+test('harness/registry.mjs: Pi is built-in and enabled plugin harness.mjs adapters load dynamically', async () => {
   const root = mkdtempSync(join(tmpdir(), 'blank-reg-'));
   try {
-    writeFileSync(join(root, 'harnesses.json'), JSON.stringify({
-      opencode: { name: 'OpenCode', command: process.execPath, args: ['acp'], versionArgs: ['-v'] },
-    }));
-    assert.ok(allHarnessIds(root).includes('opencode'));
-    assert.equal(isKnownHarness('opencode', root), true);
-    assert.equal(isKnownHarness('nonexistent', root), false);
-    const mod = await loadHarness('opencode', root);
-    assert.equal(mod.id, 'opencode');
-    const det = await mod.detect();
-    assert.equal(det.installed, true);
-    assert.ok(det.version);
+    assert.deepEqual(BUILTIN_HARNESSES, ['pi']);
+    assert.deepEqual(allHarnessIds(root), ['pi']);
+    assert.equal(isKnownHarness('pi', root), true);
+    assert.equal(isKnownHarness('custom', root), false);
+    const dir = join(root, 'plugins', 'custom');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'harness.mjs'), `export default ({ home }) => ({
+      id: 'custom',
+      detect: async () => ({ installed: true, version: '1.0.0' }),
+      account: async () => ({ signedIn: true, plan: home }),
+      models: async () => [['custom-1', 'Custom 1']],
+    });`);
+    assert.deepEqual(allHarnessIds(root), ['pi', 'custom']);
+    assert.equal(isKnownHarness('custom', root), true);
+    const mod = await loadHarness('custom', root);
+    assert.equal(mod.id, 'custom');
+    assert.deepEqual(await mod.detect(), { installed: true, version: '1.0.0' });
+    assert.deepEqual(await mod.models(), [['custom-1', 'Custom 1']]);
+    writeFileSync(join(dir, 'disabled'), '');
+    assert.equal(isKnownHarness('custom', root), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('harness/acp.mjs: supports guarded mode, subagent tool tracking, loaded() checks, and rate-limit detection', async () => {
-  const events = [], loadedTools = [], replies = [];
-  let onMsg;
-  const fakeServer = ({ onMessage }) => {
-    onMsg = onMessage;
-    return {
-      async request(method) {
-        if (method === 'initialize') return { protocolVersion: 1 };
-        if (method === 'session/new') return { sessionId: 's1', tools: ['mcp__blank__show', 'mcp__blank__ask'] };
-        if (method === 'session/prompt') {
-          onMsg({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'sub1', kind: 'subagent', title: 'Researcher' } } });
-          onMsg({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'sub1', title: 'Researcher', status: 'in_progress' } } });
-          onMsg({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'sub1', title: 'Researcher', status: 'completed' } } });
-          // Safe permission in guarded mode -> auto-allowed
-          onMsg({ id: 10, method: 'session/request_permission', params: { toolCall: { title: 'Bash', rawInput: { command: 'npm test' } }, options: [{ kind: 'allow_once', optionId: 'a1' }, { kind: 'reject_once', optionId: 'r1' }] } });
-          throw new Error('RESOURCE_EXHAUSTED: quota exceeded, retry in 5 minutes');
-        }
-        return {};
-      },
-      notify() {},
-      respond: (id, r) => replies.push([id, r]),
-      refuse() {},
-      close() {},
-    };
-  };
-  const h = { id: 'test-acp', name: 'TestACP', server: fakeServer, autoAllow: true, session: () => ({}), settle: async () => {} };
-  const s = openAcp(h, { cwd: '/tmp', mode: 'guarded', emit: e => events.push(e), loaded: n => loadedTools.push(n) });
-  s.prompt([{ type: 'text', text: 'go' }]);
-  for (let i = 0; i < 40 && s.busy(); i++) await new Promise(r => setImmediate(r));
-  assert.deepEqual(loadedTools, [['show', 'ask']]);
-  assert.ok(events.some(e => e.type === 'subagent.started' && e.id === 'sub1'));
-  assert.ok(events.some(e => e.type === 'subagent.ended' && e.id === 'sub1' && e.status === 'completed'));
-  assert.deepEqual(replies, [[10, { outcome: { outcome: 'selected', optionId: 'a1' } }]]);
-  assert.ok(events.some(e => e.type === 'usage' && e.limit === true && e.resets > Date.now()));
-  assert.ok(events.some(e => e.type === 'turn.ended' && e.reason === 'limit'));
 });
 
 test('tools/mcp.mjs: memory_search works directly over stdio JSON-RPC without shelling out', async () => {

@@ -1,4 +1,4 @@
-// A real thread process over a stand-in harness (tools/fake-claude.mjs): the bind
+// A real thread process over a stand-in harness (tools/fake-harness.mjs): the bind
 // lock, the kernel tools through the stdio MCP server, questions and their
 // answers, uploads in a prompt, the summary in meta.json, the limit wait.
 import assert from 'node:assert/strict';
@@ -14,7 +14,10 @@ import { after, test } from 'node:test';
 const home = process.env.BLANK_HOME = mkdtempSync(join(tmpdir(), 'blank-thread-'));
 const { alive, readMeta, sockPath, threadDir, writeMeta } = await import('../home.mjs');
 const code = new URL('..', import.meta.url).pathname;
-const env = { ...process.env, BLANK_HOME: home, BLANK_ADAPTER: join(code, 'tools/fake-claude.mjs'), BLANK_LIMIT_MARGIN_MS: '50' };
+const env = { ...process.env, BLANK_HOME: home, BLANK_ADAPTER: join(code, 'tools/fake-harness.mjs'), BLANK_LIMIT_MARGIN_MS: '50' };
+// Register a plugin harness ('fake') alongside built-in 'pi' so non-Pi lifecycle & switching are both exercised.
+mkdirSync(join(home, 'plugins', 'fake'), { recursive: true });
+writeFileSync(join(home, 'plugins', 'fake', 'harness.mjs'), `export * from ${JSON.stringify(join(code, 'tools/fake-harness.mjs'))};\n`);
 const cwd = join(home, 'work');
 mkdirSync(cwd);
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -22,7 +25,7 @@ writeFileSync(join(cwd, 'dot.png'), PNG);
 
 const id = 'test1';
 mkdirSync(threadDir(id), { recursive: true });
-writeMeta(id, { harness: 'claude', cwd, created: Date.now() });
+writeMeta(id, { harness: 'fake', cwd, created: Date.now() });
 const start = () => spawn(process.execPath, [join(code, 'thread.mjs'), id], { env, stdio: 'ignore' });
 const exited = child => new Promise(r => child.once('exit', r));
 
@@ -279,7 +282,7 @@ test('stopped: not busy, socket gone; a stale socket file does not stop the next
 test('a log cut off mid-turn: the next start says it was interrupted', async () => {
   const cutId = 'test2';
   mkdirSync(threadDir(cutId), { recursive: true });
-  writeMeta(cutId, { harness: 'claude', cwd, created: Date.now(), busy: true });
+  writeMeta(cutId, { harness: 'fake', cwd, created: Date.now(), busy: true });
   writeFileSync(join(threadDir(cutId), 'log.jsonl'), JSON.stringify({ seq: 1, t: 1, type: 'prompt', blocks: [{ type: 'text', text: 'long job' }] }) + '\n');
   processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), cutId], { env, stdio: 'ignore' }));
   const meta = await until(() => { try { const m = readMeta(cutId); return m.interrupted && m; } catch {} });
@@ -291,7 +294,7 @@ test('a log cut off mid-turn: the next start says it was interrupted', async () 
 test('switch refuses live work and passes history once without changing the log', async () => {
   const target = 'handoff';
   mkdirSync(threadDir(target));
-  writeMeta(target, { harness: 'claude', cwd, model: 'old', created: Date.now() });
+  writeMeta(target, { harness: 'fake', cwd, model: 'old', created: Date.now() });
   processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
   for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
   const s = connect(sockPath(target)), got = [];
@@ -299,10 +302,10 @@ test('switch refuses live work and passes history once without changing the log'
   const post = msg => s.write(JSON.stringify(msg) + '\n');
   post({ op: 'sub' });
   post({ op: 'prompt', text: 'slow 1' });
-  post({ op: 'switch', harness: 'codex' });
+  post({ op: 'switch', harness: 'pi' });
   await until(() => got.find(e => e.op === 'error' && /stop/.test(e.message)));
   await until(() => got.find(e => e.type === 'turn.ended'));
-  post({ op: 'switch', harness: 'codex' });
+  post({ op: 'switch', harness: 'pi' });
   await until(() => got.find(e => e.op === 'switched'));
   assert.equal(readMeta(target).session, undefined);
   assert.equal(readMeta(target).model, undefined);
@@ -319,7 +322,7 @@ test('switch refuses live work and passes history once without changing the log'
 test('a fresh start carries nothing earlier, now or in a later handoff, and waits for open questions', async () => {
   const target = 'fresh1';
   mkdirSync(threadDir(target));
-  writeMeta(target, { harness: 'claude', cwd, model: 'kept', created: Date.now() });
+  writeMeta(target, { harness: 'fake', cwd, model: 'kept', created: Date.now() });
   processes.push(spawn(process.execPath, [join(code, 'thread.mjs'), target], { env }));
   for (let i = 0; i < 50 && !await alive(target); i++) await new Promise(r => setTimeout(r, 100));
   const s = connect(sockPath(target)), got = [];
@@ -338,7 +341,7 @@ test('a fresh start carries nothing earlier, now or in a later handoff, and wait
   post({ op: 'prompt', text: 'new idea' });
   const reply = await until(() => got.find(e => e.type === 'message' && e.text.includes('new idea')));
   assert.equal(reply.text, 'heard: new idea');
-  post({ op: 'switch', harness: 'codex' });
+  post({ op: 'switch', harness: 'pi' });
   await until(() => got.filter(e => e.op === 'switched').length === 2);
   post({ op: 'prompt', text: 'after switch' });
   const handed = await until(() => got.find(e => e.type === 'message' && e.text.includes('after switch')));
@@ -367,7 +370,7 @@ test('a thread whose harness blank does not have still reads; a message says so,
   assert.match(ended.error, /other is not a harness blank has.*Switch agent/);
   post({ op: 'switch', harness: 'other' });
   await until(() => got.find(e => e.op === 'error' && /Unknown harness/.test(e.message)));
-  post({ op: 'switch', harness: 'claude' });
+  post({ op: 'switch', harness: 'pi' });
   await until(() => got.find(e => e.op === 'switched'));
   post({ op: 'prompt', text: 'carry on' });
   const reply = await until(() => got.find(e => e.type === 'message' && e.text.includes('carry on')));
@@ -378,7 +381,7 @@ test('a thread whose harness blank does not have still reads; a message says so,
 // The log is the conversation kept verbatim: starting a thread never loses any of it.
 const startWith = (logId, bytes, mode = 0o600) => {
   mkdirSync(threadDir(logId), { recursive: true });
-  writeMeta(logId, { harness: 'claude', cwd, created: Date.now() });
+  writeMeta(logId, { harness: 'fake', cwd, created: Date.now() });
   writeFileSync(join(threadDir(logId), 'log.jsonl'), bytes, { mode });
   const child = spawn(process.execPath, [join(code, 'thread.mjs'), logId], { env, stdio: 'ignore' });
   processes.push(child);

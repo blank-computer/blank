@@ -22,7 +22,9 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false };
+const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, drawerOpen: false, stage: 'mini', turnCursor: null, booted: false };
+let mindCtrl = null, mindTimer = 0;
+const scheduleMindRefresh = () => { if (!mindCtrl) return; clearTimeout(mindTimer); mindTimer = setTimeout(() => mindCtrl?.refresh?.(), 220); };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -137,7 +139,7 @@ function receive(msg) {
   else if (msg.op === 'error') flash(msg.message);
 }
 
-// ---- the dashboard: Waiting on you, Working, Threads ----
+// ---- conversations list (popover) & waiting cards (pinned in the living stage) ----
 function gotThread(updated) {
   const idx = state.threads.findIndex(t => t.id === updated.id);
   if (idx >= 0) state.threads[idx] = updated; else state.threads.unshift(updated);
@@ -146,15 +148,30 @@ function gotThread(updated) {
 function gotThreads(threads, full = false) {
   state.threads = threads;
   if (full && !seenReady) {
-    // A fresh device starts clean: threads quiet for over a day stay off the dashboard instead of lighting up as unread.
+    // A fresh device starts clean: threads quiet for over a day stay off the unread indicator.
     seenReady = true;
     const cutoff = Date.now() - 864e5;
     for (const t of threads) if ((t.last?.t ?? t.created ?? 0) <= cutoff) seen[t.id] = newestSeq(t);
     store.set('seen', seen);
   }
+  if (!state.booted && full) {
+    state.booted = true;
+    if (!state.view) {
+      const recent = state.threads
+        .filter(t => !t.parent && !t.archived)
+        .sort((a, b) => (b.last?.t ?? b.created ?? 0) - (a.last?.t ?? a.created ?? 0))[0];
+      if (recent) {
+        const activeNow = Boolean(recent.busy || recent.asked?.length || recent.blocked || (Date.now() - (recent.last?.t ?? recent.created ?? 0) < 12 * 3600e3));
+        openThread(recent.id, null, true, { stage: activeNow ? 'exchange' : 'mini' });
+      } else {
+        openFresh(store.get('harness', state.harnesses?.[0] ?? 'pi'), { focus: false });
+      }
+    }
+  }
   markSeen();
-  if (home()) drawDash();
-  drawWorking(); drawBar(); drawUsage();
+  drawDash();
+  drawWorking(); drawBar(); drawUsage(); syncStage();
+  scheduleMindRefresh();
   const v = state.view;
   if (v?.ready) {
     const t = thread(v.id);
@@ -167,7 +184,7 @@ const thread = id => state.threads.find(t => t.id === id);
 const newestSeq = t => Math.max(t?.last?.seq ?? 0, ...(t?.shown ?? []).map(s => s.seq));
 function markSeen() {
   const t = state.view && thread(state.view.id), top = newestSeq(t);
-  if (top && !document.hidden && seen[t.id] !== top) { seen[t.id] = top; store.set('seen', seen); if (home()) drawDash(); }
+  if (top && !document.hidden && seen[t.id] !== top) { seen[t.id] = top; store.set('seen', seen); drawDash(); }
 }
 const doingLine = (d, el) => {
   // The turn has ended but work runs on: name it, the first running agent or job.
@@ -315,11 +332,12 @@ function drawDash() {
     const unread = newestSeq(t) > (seen[t.id] ?? 0);
     const visuals = (t.shown ?? []).filter(s => s.seq > (seen[t.id] ?? 0));
     const el = row(t, line, needs ? h('span', 'asked', String(needs)) : unread ? h('span', 'dot') : null, previewStrip(t.id, visuals));
+    if (state.view?.id === t.id) el.classList.add('active-thread');
     if (!t.archived && !t.busy) swipeAway(el, t);
     return el;
   };
   if (!archiving.size) {
-    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length];
+    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length, state.view?.id === t.id];
     const shelfSig = JSON.stringify(shelf.map(keyOf));
     if (shelfSig !== lastShelfSig) {
       lastShelfSig = shelfSig;
@@ -332,27 +350,11 @@ function drawDash() {
   if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 3;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
-  // Compact top Threads stack card summary (icons + count + waiting badge)
-  const visible = [...busy, ...shelf];
-  const iconsEl = $('threads-icons');
-  if (iconsEl) {
-    const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
-    iconsEl.replaceChildren(...uniq.map(id => mark(id)));
-  }
-  const sumEl = $('threads-summary');
-  if (sumEl) {
-    const parts = [];
-    if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
-    else parts.push('Threads');
-    if (busy.length) parts.push(`${busy.length} working`);
-    sumEl.textContent = parts.join(' · ');
-  }
   const waitCount = state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0);
-  const pillBadge = $('threads-pill-badge');
-  if (pillBadge) {
-    pillBadge.textContent = String(waitCount);
-    pillBadge.hidden = !waitCount;
-  }
+  const ctxBadge = $('ctx-badge');
+  if (ctxBadge) { ctxBadge.textContent = String(waitCount); ctxBadge.hidden = !waitCount; }
+  const ctxPulse = $('ctx-pulse');
+  if (ctxPulse) ctxPulse.hidden = !(busy.length && !waitCount);
 }
 
 function drawWaiting() {
@@ -362,19 +364,16 @@ function drawWaiting() {
     ...t.asked].map(q => ({ ...q, thread: t.id, title: t.title, harness: t.harness, shown: t.shown ?? [] })));
   // What an agent offered to improve waits apart, under Offered; it does not count as waiting on him.
   const offers = asked.filter(q => q.offer), waiting = asked.filter(q => !q.offer);
+  const hadWaiting = !$('waiting').hidden;
   $('waiting').hidden = !waiting.length;
   $('offered').hidden = !offers.length;
-  // The count of what waits on him rides on a thread's back button (top on desk, bottom-left in input bar on phone).
-  for (const b of ['waiting-count', 'badge', 'comp-badge']) if ($(b)) $(b).textContent = waiting.length;
-  for (const b of ['badge', 'comp-badge']) if ($(b)) $(b).hidden = !waiting.length;
   for (const id of waitingCards.keys()) if (!asked.some(q => q.id === id)) waitingCards.delete(id);
   const cardOf = q => {
     if (!waitingCards.has(q.id)) {
       const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread), q.error) : askCard(q, respond), from = h('button', 'from');
       card.update ??= () => {};
-      from.append(mark(q.harness), h('span', null, q.title || 'New thread'));
+      from.append(mark(q.harness), h('span', null, q.title || 'New conversation'));
       from.onclick = () => openThread(q.thread, q.seq);
-      // Discarded without an answer (his word, 6 Dec).
       const discard = h('button', 'icon close discard');
       discard.setAttribute('aria-label', 'Discard');
       discard.onclick = () => { if (send({ op: 'dismiss', thread: q.thread, id: q.stop ? 'stop' : q.id })) card.remove(); };
@@ -383,7 +382,7 @@ function drawWaiting() {
     }
     const card = waitingCards.get(q.id);
     const label = card.querySelector('.from > span:last-child');
-    if (label) label.textContent = q.title || 'New thread';
+    if (label) label.textContent = q.title || 'New conversation';
     if (!q.stop) {
       const key = (q.shown ?? []).map(s => s.seq).join(',');
       if (card.dataset.shownKey !== key) {
@@ -398,6 +397,8 @@ function drawWaiting() {
   };
   $('waiting-cards').replaceChildren(...waiting.map(cardOf));
   $('offered-cards').replaceChildren(...offers.map(cardOf));
+  if (waiting.length && !hadWaiting && state.stage === 'mini' && !dockMode && !mindCtrl?.isFocused?.()) setStageMode('exchange');
+  syncStage();
 }
 
 // An answer from a card, in the thread or on the dashboard; null with 'voice' records one.
@@ -417,80 +418,69 @@ function carry(threadId) {
   queue({ ref: rid(), thread: threadId, harness: null, text: 'continue', from: 'carry', files: [], state: 'waiting', at: Date.now() });
 }
 
-// ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
-const home = () => $('app').classList.contains('home');
+// ---- unified surface: switching conversations happens right inside the dashboard (no separate chat screen) ----
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function enter(entry, pop) {
+function bindView(entry, pop) {
+  setDrawer(false);
   closeDock(true);
-  $('text')?.blur();
-  if (home()) state.dashTop = $('dash').scrollTop;
-  if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
+  if (!pop) history.replaceState(entry, '');
   saveDraft();
-  $('app').classList.remove('home');
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
-  state.stuck = true; lastTop = 0;
+  state.stuck = true; state.turnCursor = null; lastTop = 0;
 }
 addEventListener('message', e => { if (e.origin === location.origin && e.data?.blank === 'thread') openThread(e.data.id); });
-function openThread(id, seq, pop) {
-  if (state.view?.id === id && !home()) return seq && reveal(seq);
-  enter({ thread: id }, pop);
+function openThread(id, seq, pop, { stage = 'exchange' } = {}) {
+  if (state.view?.id === id) {
+    setDrawer(false);
+    if (seq) { setStageMode('history'); reveal(seq); }
+    else if (stage && state.stage === 'mini') setStageMode(stage);
+    return;
+  }
+  bindView({ thread: id }, pop);
   state.view = { id, events: [], first: 1, last: 0, done: false, ready: false, subscribed: false, reveal: seq };
+  setStageMode(seq ? 'history' : stage);
   syncViewing();
   send({ op: 'read', thread: id });
-  loadDraft(); drawBar(); drawWorking(); drawPending(); markSeen();
+  loadDraft(); drawBar(); drawWorking(); drawPending(); markSeen(); drawDash(); syncStage();
 }
-// A new thread: its composer, ready; it is made when the first words are sent (in the folder New thread always used).
-function openFresh(harness) {
+// A fresh conversation right on the dashboard; created on disk the moment the first words or voice arrive.
+function openFresh(harness, { project = null, projectTitle = null, focus = true } = {}) {
   store.set('harness', harness);
-  enter({ fresh: true });
-  state.view = { fresh: harness };
+  bindView({ fresh: true }, true);
+  state.view = { fresh: harness, ...(project ? { project, projectTitle } : {}) };
+  setStageMode('mini');
   syncViewing();
   $('older').hidden = true;
-  loadDraft(); drawBar(); drawWorking(); drawPending();
-  // Only where there is no on-screen keyboard: on the phone only his tap opens it.
-  if (matchMedia('(pointer: fine)').matches) { openField(true); $('text').focus(); }
-}
-function goHome(pop) {
-  if (!pop && (history.state?.thread || history.state?.fresh)) return history.back();
-  $('text')?.blur();
-  openField(false, false);
-  saveDraft();
-  clearLive();
-  state.view = null;
-  syncViewing();
-  $('app').classList.add('home');
-  $('dash').scrollTop = state.dashTop;
-  drawBar(); drawWorking(); drawDash();
+  loadDraft(); drawBar(); drawWorking(); drawPending(); drawDash(); syncStage();
+  if (focus && matchMedia('(pointer: fine)').matches) { openField(true); $('text').focus(); }
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
   if (web.mini?.pop) { web.mini.pop = false; return; }
   if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
-  if (s.thread) openThread(s.thread, null, true); else if (!s.fresh || !state.view?.fresh) goHome(true);
+  if (s.thread && s.thread !== state.view?.id) openThread(s.thread, null, true);
 });
-$('back').onclick = () => goHome();
-if ($('comp-back')) $('comp-back').onclick = () => goHome();
-// The plus: straight into a new thread if one harness, else expands the Threads widget inline into the harness picker.
+// New conversation inside the quiet switcher popover.
 $('new').onclick = () => {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
   const last = store.get('harness', 'pi'), list = [...(state.harnesses?.length ? state.harnesses : ['pi'])].sort((a, b) => (b === last) - (a === last));
   if (list.length === 1) return openFresh(list[0]);
-  if (state.drawerMode === 'new') return setDrawer(false);
   const box = $('threads-new');
   if (!box) return;
+  if (!box.hidden) { box.hidden = true; return; }
   box.replaceChildren(
-    h('p', 'threads-new-label', 'New thread'),
+    h('p', 'threads-new-label', 'Start with'),
     ...list.map(id => {
       const b = h('button', null);
       b.type = 'button';
       b.append(mark(id), h('span', null, harnessName(id)));
-      b.onclick = () => { setDrawer(false); openFresh(id); };
+      b.onclick = () => { box.hidden = true; openFresh(id); };
       return b;
     }),
   );
-  setDrawer('new');
+  box.hidden = false;
 };
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
 function resume() {
@@ -510,8 +500,10 @@ function clearLive() {
 function drawLive() {
   liveFrame = 0;
   if (!liveText || !streamOn() || !state.view?.ready) return clearLive();
+  if (state.stage === 'mini' && !dockMode && !mindCtrl?.isFocused?.()) setStageMode('exchange');
   $('live').innerHTML = renderMarkdown(liveText, { live: true });
   $('live').hidden = false;
+  syncStage();
   settle();
 }
 function gotDelta(id, text) {
@@ -543,6 +535,10 @@ function gotEvent(id, e) {
   const v = state.view;
   if (!v || v.id !== id || !v.ready || e.seq <= v.last) return;
   if (e.type === 'message' || e.type === 'turn.ended') clearLive();
+  if (e.type === 'prompt' || e.type === 'message' || e.type === 'shown' || e.type === 'question.asked') {
+    state.turnCursor = null;
+    if (state.stage === 'mini' && !dockMode && !mindCtrl?.isFocused?.()) setStageMode('exchange');
+  }
   v.events.push(e);
   v.last = e.seq;
   scheduleRender();
@@ -560,7 +556,7 @@ $('log').addEventListener('scroll', () => {
     send({ op: 'read', thread: v.id, to: v.first - 1 }) || (v.loading = false);
   }
 }, { passive: true });
-const settle = () => { if (!state.stuck) return; const log = $('log'); log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; };
+const settle = () => { if (!state.stuck || state.turnCursor != null) return; const log = $('log'); log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; };
 function reveal(seq) {
   const el = [...keep.entries()].find(([k]) => k === `${state.view.id}:${seq}`)?.[1];
   if (!el) return;
@@ -602,20 +598,109 @@ function render({ bottom, held }) {
   // Cut off and not yet started again: its log does not say so yet, so the card goes at the end.
   $('cut').replaceChildren(...(blocked && blocked.seq == null ? [blockerCard('interrupted', t.harness, ctx.carry)] : []));
   $('older').hidden = v.done;
+  syncStage();
   log.scrollTop = stuck ? log.scrollHeight : held ? log.scrollHeight - fromEnd : top;
   lastTop = log.scrollTop;
   state.stuck = stuck;
 }
 
-// ---- the bar and the working line ----
+// ---- Living Message Stage: mini pill, single-exchange card (with turn stepper), or full Ground Truth history ----
+function setStageMode(mode) {
+  if (!['mini', 'exchange', 'history'].includes(mode)) return;
+  state.stage = mode;
+  const st = $('stage');
+  if (st) st.dataset.stage = mode;
+  syncStage();
+  if (mode !== 'mini') {
+    state.stuck = true;
+    requestAnimationFrame(() => settle());
+  }
+}
+function syncStage() {
+  const st = $('stage');
+  if (!st) return;
+  const v = state.view, t = v?.id && thread(v.id);
+  const turnEls = [...$('turns').children];
+  const total = turnEls.length;
+  const hasWaiting = !$('waiting').hidden && $('waiting-cards').childElementCount > 0;
+  const hasPending = $('pending').childElementCount > 0;
+  const hasLive = !$('live').hidden;
+  const hasWorking = Boolean(t?.busy && state.online);
+  const hasCut = $('cut').childElementCount > 0;
+  const hasContent = total > 0 || hasWaiting || hasPending || hasLive || hasWorking || hasCut;
+  st.hidden = !hasContent;
+  if (!hasContent) return;
+
+  // Highlight active turn for single-exchange view; null cursor always tracks the newest turn.
+  const activeIdx = total ? (state.turnCursor == null ? total - 1 : Math.max(0, Math.min(total - 1, state.turnCursor))) : -1;
+  turnEls.forEach((el, i) => el.classList.toggle('current', i === activeIdx));
+
+  // Turn stepper & History/Latest controls in #stage-head
+  const showStepper = state.stage === 'exchange' && total > 1;
+  $('stage-prev').hidden = !showStepper;
+  $('stage-next').hidden = !showStepper;
+  $('stage-pos').hidden = !showStepper;
+  if (showStepper) {
+    $('stage-prev').disabled = activeIdx <= 0;
+    $('stage-next').disabled = activeIdx >= total - 1;
+    $('stage-pos').textContent = `${activeIdx + 1} / ${total}`;
+  }
+  const modeBtn = $('stage-mode-btn');
+  modeBtn.hidden = total <= 1 && state.stage !== 'history';
+  modeBtn.textContent = state.stage === 'history' ? 'Latest' : `History · ${total}`;
+  $('stage-expand').setAttribute('aria-label', state.stage === 'history' ? 'Show latest exchange' : 'Expand history');
+
+  // Quiet whisper pill when collapsed
+  const waitCount = $('waiting-cards').childElementCount;
+  $('stage-pill-badge').hidden = !waitCount;
+  $('stage-pill-badge').textContent = String(waitCount);
+  $('stage-pill-pulse').hidden = !(hasWorking && !waitCount);
+  let snippet = '';
+  if (waitCount) snippet = `${waitCount} waiting on you`;
+  else if (hasWorking) {
+    const a = t?.doing?.agents?.length ?? 0, j = t?.doing?.jobs?.length ?? 0;
+    const parts = [a && `${a} ${a > 1 ? 'agents' : 'agent'}`, j && `${j} ${j > 1 ? 'jobs' : 'job'}`].filter(Boolean);
+    snippet = parts.length ? `${parts.join(' · ')} running` : 'Working…';
+  }
+  else if (hasLive) snippet = liveText.replace(/\s+/g, ' ').trim();
+  else if (t?.last?.text) snippet = t.last.text.replace(/\s+/g, ' ').trim();
+  else if (hasPending) snippet = 'Sending…';
+  else snippet = t?.title || 'Messages';
+  $('stage-pill-text').textContent = snippet.slice(0, 96);
+}
+$('stage-pill').onclick = () => setStageMode('exchange');
+$('stage-min').onclick = () => setStageMode('mini');
+$('stage-expand').onclick = () => { state.turnCursor = null; setStageMode(state.stage === 'history' ? 'exchange' : 'history'); };
+$('stage-mode-btn').onclick = () => { state.turnCursor = null; setStageMode(state.stage === 'history' ? 'exchange' : 'history'); };
+$('stage-prev').onclick = () => {
+  const total = $('turns').childElementCount;
+  if (total < 2) return;
+  const cur = state.turnCursor == null ? total - 1 : state.turnCursor;
+  state.turnCursor = Math.max(0, cur - 1);
+  state.stuck = false;
+  syncStage();
+  $('log').scrollTop = 0;
+};
+$('stage-next').onclick = () => {
+  const total = $('turns').childElementCount;
+  if (total < 2) return;
+  const cur = state.turnCursor == null ? total - 1 : state.turnCursor;
+  state.turnCursor = cur + 1 >= total - 1 ? null : cur + 1;
+  state.stuck = state.turnCursor == null;
+  syncStage();
+  $('log').scrollTop = state.stuck ? $('log').scrollHeight : 0;
+};
+
+// ---- the top-left context pill and the working line ----
 function drawBar() {
   const v = state.view, t = v?.id && thread(v.id);
-  $('title').textContent = v?.fresh ? 'New thread' : t?.title || 'New thread';
-  // The model in use: the one picked for this thread, else what the harness said at its start.
-  $('model').textContent = t?.routed ?? t?.model ?? t?.using ?? '';
+  const fallback = v?.projectTitle ? v.projectTitle : (state.identity?.name || 'blank');
+  $('title').textContent = v?.fresh ? fallback : (t?.title || fallback);
+  const rawModel = t?.routed ?? t?.model ?? t?.using ?? '';
+  $('model').textContent = rawModel.includes('/') ? rawModel.split('/').pop() : rawModel;
   $('model').hidden = !$('model').textContent;
   $('bar-mark').replaceChildren(...(v?.fresh || t ? [mark(v.fresh ?? t.harness)] : []));
-  $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'pi')}`;
+  $('text').placeholder = v?.projectTitle ? `Message about ${v.projectTitle}…` : `Message ${harnessName(v?.fresh ?? t?.harness ?? 'pi')}…`;
 }
 // One quiet line at the end of the chat while anything runs: the agent, its sub-agents or its background jobs.
 // Only that it is going, never the harness's own task title (that one goes stale).
@@ -646,7 +731,7 @@ setInterval(() => {
   // With the browser or an app open, only once he has left the window alone a minute (a sign-in half done there would
   // be lost), and the browser comes back where it was (his word, 4 Dec: windows take a new version by themselves).
   if (state.stale && !$('text').value && !attachments.length && !recording() && !readying() && !outbox.length && $('panel-agent').hidden && ($('panel').hidden || web.bg || Date.now() - touched > 60_000)) {
-    if (!$('panel').hidden && !web.bg && $('browser').classList.contains('in') && web.url) store.set('reopen', web.url);
+    if (!$('panel').hidden && !web.bg && $('dash-browser').classList.contains('in') && web.url) store.set('reopen', web.url);
     location.reload();
   }
 }, 1000);
@@ -687,7 +772,11 @@ async function deliver(item) {
   try {
     if (!item.thread) {
       item.thread = await create(item.harness, item.ref, item.pick);
-      if (state.view?.fresh && state.view.ref === item.ref) openThread(item.thread);
+      if (item.project) {
+        fetch('/mind/api/link', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ a: `thread:${item.thread}`, b: item.project, on: true }) }).then(() => scheduleMindRefresh()).catch(() => {});
+      }
+      if (state.view?.fresh && state.view.ref === item.ref) openThread(item.thread, null, true, { stage: 'exchange' });
     }
     for (const f of item.files) f.path ??= await put(item.thread, f.blob, f.name);
     if (item.voice && !item.heard) {
@@ -735,49 +824,35 @@ function drawPending() {
     el.classList.add('pending', o.state);
     return el;
   }));
+  syncStage();
   settle();
 }
 
-// ---- the composer: the home dock's twin; words, attachments, the mic ----
+// ---- the unified bottom island's composer & voice controls ----
 let attachments = [];
 const draftKey = () => `draft:${state.view?.id ?? 'fresh'}`;
 const saveDraft = () => { if (state.view) localStorage.setItem(draftKey(), $('text').value); };
 const loadDraft = () => { $('text').value = localStorage.getItem(draftKey()) ?? ''; openField(false, false); };
-// Open (a field) while it is typed in or holds words or attachments; otherwise at rest, voice first. Its own items
-// slide to their places (FLIP); the plate's clip carries the rest (style.css).
 let resting = 0;
-function openField(want = false, animate = true) {
+function openField(want = false) {
   clearTimeout(resting);
-  const t = $('text'), comp = $('composer');
+  const t = $('text'), comp = $('composer'), bar = $('dash-bar');
   const open = want || document.activeElement === t || Boolean(t.value.trim()) || attachments.length > 0;
-  if (comp.classList.contains('open') === open) return fit();
-  const change = () => { comp.classList.toggle('open', open); $('foot').classList.toggle('open', open); fit(); };
-  animate && !home() && !reduced() ? slideBar(change) : change();
+  if (open) {
+    if (dockMode) closeDock(true);
+    if (state.drawerOpen) setDrawer(false);
+    if (mindCtrl?.isFocused?.()) mindCtrl.focus(null);
+  }
+  comp.hidden = !open;
+  comp.classList.toggle('open', open);
+  bar.classList.toggle('dock-typing', open);
+  fit();
 }
-// The bar moves as one (its foot's padding changed: from the dock's height to 16px) and its own items slide within it
-// to their places: transforms only, from one layout read after the change.
-function slideBar(change, duration = 420) {
-  const comp = $('composer'), items = [$('comp-back'), $('attach'), $('mic')];
-  const c0 = comp.getBoundingClientRect(), first = items.map(el => el.getBoundingClientRect());
-  for (const el of [comp, ...items]) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
-  change();
-  const c1 = comp.getBoundingClientRect(), easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const dy = c0.bottom - c1.bottom;
-  if (Math.abs(dy) > 0.5) comp.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration, easing }).id = 'flip';
-  items.forEach((el, i) => {
-    const a = first[i], b = el.getBoundingClientRect();
-    if (!a.width || !b.width) return;
-    const x = (a.left - c0.left) - (b.left - c1.left), y = (a.bottom - c0.bottom) - (b.bottom - c1.bottom);
-    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return;
-    el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration, easing }).id = 'flip';
-  });
-}
-// The one cobalt button: Speak while there is nothing to send (or the field is closed), the arrow once there is.
 function fit() {
   const t = $('text'), comp = $('composer');
   if (comp.classList.contains('open')) {
     t.style.height = 'auto';
-    t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.4)}px`;
+    t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.36)}px`;
   }
   const ready = Boolean(t.value.trim() || attachments.length), sends = ready || !canRecord;
   comp.classList.toggle('ready', ready);
@@ -786,43 +861,41 @@ function fit() {
 }
 $('text').addEventListener('input', () => { fit(); saveDraft(); });
 $('text').addEventListener('focus', () => openField(true));
-// A moment's grace, so a tap on the bar's own buttons lands before it comes to rest.
-$('text').addEventListener('blur', () => { clearTimeout(resting); resting = setTimeout(() => openField(), 150); });
+$('text').addEventListener('blur', () => { clearTimeout(resting); resting = setTimeout(() => openField(), 160); });
 $('type').onclick = () => { openField(true); $('text').focus(); };
-$('comp-more').onclick = () => $('more').onclick();
-// A tap on the open bar's own ground goes to its field; tapping the chat log or header dismisses typing mode back to dock look.
+$('comp-close').onclick = () => { $('text').blur(); openField(false); };
 $('composer').addEventListener('click', e => { if (e.target === $('composer')) $('text').focus(); });
-for (const area of [$('log'), $('bar')]) {
-  area?.addEventListener('pointerdown', () => {
-    if ($('composer').classList.contains('open') && !$('text').value.trim() && !attachments.length) {
-      $('text').blur();
-      openField(false);
-    }
-  }, { passive: true });
-}
-// Sending keeps the keyboard up (the field keeps its focus); speaking lets it go.
 $('mic').addEventListener('mousedown', e => { if ($('composer').classList.contains('ready') && document.activeElement === $('text')) e.preventDefault(); });
-// On a keyboard, typing in a thread goes to its field when nothing else is taking the keys.
+// Typing anywhere on desktop immediately morphs the bottom island into the composer.
 addEventListener('keydown', e => {
-  if (home() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1 || e.key === ' ') return;
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1 || e.key === ' ') return;
   const a = document.activeElement;
   if (a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName))) return;
-  if (!$('sheet').hidden || !$('recorder').hidden || $('welcome').hidden === false) return;
+  if (!$('sheet').hidden || !$('recorder').hidden || $('welcome').hidden === false || dockMode || mindCtrl?.isFocused?.() || mindCtrl?.isCreateOpen?.()) return;
   openField(true);
   $('text').focus();
 });
-// The input bar floats over the thread: the thread keeps the island's height free at its end (written on the thread
-// itself, and only when it changed), and stays at its end when the island grows (a longer message, the working line,
-// attachments).
-let footH = -1;
+// Keep the Living Message Stage floating cleanly above the island even as multi-line drafts grow.
+let islandH = 58;
 new ResizeObserver(() => {
-  const fh = $('foot').offsetHeight;
-  if (fh !== footH) { footH = fh; $('log').style.setProperty('--foot-h', `${fh}px`); }
-  settle();
-}).observe($('foot'));
+  const h = $('dash-foot')?.offsetHeight || 58;
+  if (h !== islandH) { islandH = h; $('main')?.style.setProperty('--island-h', `${h}px`); }
+}).observe($('dash-foot'));
 new ResizeObserver(settle).observe($('turns'));
-// Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard. A phone keyboard's Enter may
-// arrive only as an input event, so that is caught too.
+// Sync voice.js's #recorder visibility with the unified bottom island.
+new MutationObserver(() => {
+  const recOn = !$('recorder').hidden;
+  $('dash-bar').classList.toggle('dock-rec', recOn);
+  if (recOn) {
+    if (dockMode) closeDock(true);
+    if (state.drawerOpen) setDrawer(false);
+    $('composer').hidden = true;
+    $('dash-bar').classList.remove('dock-typing');
+  } else if ($('text').value.trim() || attachments.length) {
+    openField(true);
+  }
+}).observe($('recorder'), { attributes: true, attributeFilter: ['hidden'] });
+// Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard.
 let newLine = false;
 $('text').addEventListener('keydown', e => {
   newLine = e.key === 'Enter' && e.shiftKey;
@@ -852,8 +925,12 @@ function drawTray() {
   }));
   openField();
 }
+function ensureView() {
+  if (!state.view) openFresh(store.get('harness', state.harnesses?.[0] ?? 'pi'), { focus: false });
+  return state.view;
+}
 function take(view) {
-  const item = { ref: rid(), thread: view.fresh ? null : view.id, harness: view.fresh ?? null, pick: view.fresh ? view.pick : undefined, text: '', files: [], state: 'waiting', at: Date.now() };
+  const item = { ref: rid(), thread: view.fresh ? null : view.id, harness: view.fresh ?? null, pick: view.fresh ? view.pick : undefined, project: view.fresh ? view.project : undefined, text: '', files: [], state: 'waiting', at: Date.now() };
   if (state.view === view) {
     item.text = $('text').value.trim();
     item.files = attachments;
@@ -862,16 +939,18 @@ function take(view) {
     saveDraft(); drawTray();
   }
   if (view.fresh) view.ref = item.ref;
+  state.turnCursor = null;
+  if (state.stage === 'mini') setStageMode('exchange');
   return item;
 }
 function submit() {
-  if (!state.view || (!$('text').value.trim() && !attachments.length)) return;
-  queue(take(state.view));
+  const view = ensureView();
+  if (!$('text').value.trim() && !attachments.length) return;
+  queue(take(view));
 }
 $('composer').onsubmit = e => { e.preventDefault(); submit(); };
 
-// The mic: where the words go is bound now, before the permission prompt. While the
-// microphone is readied the pressed button turns; pressed again, it lets go.
+// The mic: works directly from both the resting dock (#dash-mic) and the open typing composer (#mic).
 async function listen(deliver, button) {
   if (readying()) return stopRecording(true);
   if (state.voice === false) {
@@ -881,11 +960,14 @@ async function listen(deliver, button) {
   }
   startRecording(deliver, button).catch(e => flash(e.message));
 }
+const startVoice = button => {
+  const view = ensureView();
+  listen(file => { const item = take(view); item.voice = { name: file.name, blob: file }; queue(item); }, button);
+};
+$('dash-mic').onclick = () => startVoice($('dash-mic'));
 $('mic').onclick = () => {
-  const view = state.view;
-  if (!view) return;
   if ($('composer').classList.contains('sends')) return submit();
-  listen(file => { const item = take(view); item.voice = { name: file.name, blob: file }; queue(item); }, $('mic'));
+  startVoice($('mic'));
 };
 fit();
 $('rec-cancel').onclick = () => stopRecording(true);
@@ -915,66 +997,14 @@ function frame(src) {
   f.src = src;
   return f;
 }
-// Phone-only smooth GPU clip-path morph between the top Threads pill and Browser's URL bar (exact same y=58, h=46).
-function morphThreadsToUrl(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const panel = $('panel'), header = panel?.querySelector('header'), body = $('panel-body');
-  if (!header) return;
-  const to = header.getBoundingClientRect();
-  if (!to.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const insetX = Math.max(0, (to.width - fromRect.width) / 2);
-  const dy = Math.round(fromRect.top - to.top);
-  const r = Math.round(to.height / 2);
-  header.animate([
-    { clipPath: `inset(0 ${insetX}px 0 ${insetX}px round ${r}px)`, transform: dy ? `translateY(${dy}px)` : 'none' },
-    { clipPath: `inset(0 0px 0 0px round ${r}px)`, transform: 'none' },
-  ], { duration: 420, easing });
-  for (const ch of header.children) {
-    ch.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 70, fill: 'backwards', easing: 'ease-out' });
-  }
-  body?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-}
-function morphUrlToThreads(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const stack = $('threads-stack');
-  if (!stack || state.drawerMode) return;
-  const surface = stack.querySelector('.surface'), rim = stack.querySelector('.rim'), sh = stack.querySelector('.sh-pill'), head = $('threads-head');
-  if (!surface || !sh) return;
-  const sRect = stack.getBoundingClientRect(), pRect = sh.getBoundingClientRect();
-  if (!sRect.width || !pRect.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const r = Math.round(pRect.height / 2);
-  const bottomClip = Math.max(0, Math.round(sRect.height - pRect.height));
-  const fromInsetX = Math.max(0, (sRect.width - fromRect.width) / 2);
-  const toInsetX = Math.max(0, (sRect.width - pRect.width) / 2);
-  surface.animate([
-    { clipPath: `inset(0 ${fromInsetX}px ${bottomClip}px ${fromInsetX}px round ${r}px)` },
-    { clipPath: `inset(0 ${toInsetX}px ${bottomClip}px ${toInsetX}px round ${r}px)` },
-  ], { duration: 420, easing });
-  if (rim) {
-    rim.animate([
-      { clipPath: `inset(0 ${Math.max(0, fromInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, fromInsetX - 1)}px round ${r + 1}px)` },
-      { clipPath: `inset(0 ${Math.max(0, toInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, toInsetX - 1)}px round ${r + 1}px)` },
-    ], { duration: 420, easing });
-  }
-  sh.animate([
-    { transform: `scaleX(${(fromRect.width / pRect.width).toFixed(3)})` },
-    { transform: 'scaleX(1)' },
-  ], { duration: 420, easing });
-  head?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, fill: 'backwards', easing: 'ease-out' });
-}
 function fill(body, { name = '', tab, down, browser = false, app = false, full = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
-  const fromThreads = home() && !wide() && wasHidden && browser
-    ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
-    : null;
-  if (home()) closeDock(true);
+  closeDock(true);
+  setDrawer(false);
   web.bg = false; syncBg();
   const mainEl = Array.isArray(body) ? web.el : body;
   $('panel').classList.toggle('chromeless', app);
   $('panel').classList.toggle('is-browser', browser);
-  $('settings').classList.toggle('on', mainEl?.classList?.contains('settings') ?? false);
   $('panel-nav').hidden = $('web-go').hidden = !browser;
   $('web-foot').hidden = !browser;
   if (!browser) closeTabSwitcher();
@@ -985,12 +1015,11 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   $('panel-down').hidden = !down;
   $('panel-down').href = down ?? '';
   $('panel-down').download = name;
-  $('browser').classList.toggle('in', browser);
+  $('dash-browser').classList.toggle('in', browser);
   if (!browser) for (const t of web.tabs) if (t.el && !t.el.isConnected) t.el = null;
   if (!browser && shell?.kind !== 'android') for (const t of web.tabs) if (t.el?.parentElement === $('panel-body')) { t.el._ro?.disconnect(); t.el = null; }
   const nodes = Array.isArray(body) ? body : body ? [body] : [];
   $('panel-body').replaceChildren(...nodes);
-  // On the phone it covers the dashboard or thread: back closes it.
   if (wasHidden && !wide()) history.pushState({ ...history.state, panel: true }, '');
   $('panel').hidden = false;
   $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
@@ -998,7 +1027,6 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   unmini();
   setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
-  if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
   place();
 }
 async function openItem(e) {
@@ -1027,13 +1055,10 @@ async function openItem(e) {
 }
 function closePanel(popped) {
   if (!popped && !web.bg && history.state?.panel) return history.back();
-  const fromUrl = home() && !wide() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser')
-    ? $('panel').querySelector('header')?.getBoundingClientRect()
-    : null;
   web.fromShown = false;
   web.bg = false; syncBg();
   unmini();
-  const closingBrowser = $('browser').classList.contains('in') && !web.el?.key;
+  const closingBrowser = $('dash-browser').classList.contains('in') && !web.el?.key;
   if (!closingBrowser) {
     web.el?._ro?.disconnect();
     $('panel-body').replaceChildren();
@@ -1042,12 +1067,10 @@ function closePanel(popped) {
   $('panel').classList.remove('is-browser');
   $('web-foot').hidden = true;
   closeTabSwitcher();
-  $('settings').classList.remove('on');
   setPanelFull(false);
-  $('browser').classList.remove('in');
+  $('dash-browser').classList.remove('in');
   $('app').classList.remove('with-panel');
   place();
-  if (fromUrl?.width) morphUrlToThreads(fromUrl);
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
@@ -1151,8 +1174,7 @@ if (shell?.kind === 'android') $('app').classList.add('android');
 function syncBg() {
   const bg = Boolean(web.bg);
   $('app').classList.toggle('bg-browser', bg);
-  for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('has-bg', bg);
-  if ($('bar-browser')) $('bar-browser').hidden = !bg;
+  $('dash-browser')?.classList.toggle('has-bg', bg);
 }
 function webView(src, tab = null) {
   if (shell?.kind === 'electron') {
@@ -1263,7 +1285,7 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
   }
   // (The browser fills the window on the phone; on the desk it floats beside the chat, his word 4 Dec.)
   // Only the browser's own page is remembered as the browser's last; an app's address stays the app's (4 Dec).
-  if (url && url !== 'about:blank' && web.fromShown && $('panel-agent').hidden && $('browser').classList.contains('in')) {
+  if (url && url !== 'about:blank' && web.fromShown && $('panel-agent').hidden && $('dash-browser').classList.contains('in')) {
     const app = appFor(url);
     if (app) {
       web.fromShown = false;
@@ -1272,7 +1294,7 @@ globalThis.blankView = ({ url, title, canBack, canForward, loading }) => {
       closeTabSwitcher();
       $('panel').classList.add('chromeless');
       $('panel').classList.remove('is-browser');
-      $('browser').classList.remove('in');
+      $('dash-browser').classList.remove('in');
       if (app.full && wide() && shell?.kind !== 'android') { setPanelFull(true); place(); }
     }
   }
@@ -1370,7 +1392,7 @@ function createTab(src = '', { activate = true, focusUrl = false } = {}) {
   tab.el = webView(u, tab);
   tab.el.classList.toggle('tab-inactive', !activate);
   web.tabs.push(tab);
-  if ($('browser').classList.contains('in')) $('panel-body').append(tab.el);
+  if ($('dash-browser').classList.contains('in')) $('panel-body').append(tab.el);
   if (activate) syncActiveTab(tab);
   else renderTabs();
   if (focusUrl) requestAnimationFrame(() => $('web-url')?.focus());
@@ -1379,7 +1401,7 @@ function createTab(src = '', { activate = true, focusUrl = false } = {}) {
 function activateTab(id) {
   const tab = web.tabs.find(t => t.id === Number(id));
   if (!tab) return null;
-  if ($('browser').classList.contains('in')) {
+  if ($('dash-browser').classList.contains('in')) {
     if (!tab.el) tab.el = webView(tab.url, tab);
     if (tab.el.parentElement !== $('panel-body')) mountTabs();
   }
@@ -1445,7 +1467,6 @@ function openBackgroundBrowser(src, { newTab = false } = {}) {
   $('app').classList.remove('app-full', 'with-panel');
   $('panel').classList.remove('chromeless');
   $('panel').classList.add('is-browser');
-  $('settings').classList.remove('on');
   $('panel-nav').hidden = $('web-go').hidden = false;
   $('web-foot').hidden = false;
   closeTabSwitcher();
@@ -1453,7 +1474,7 @@ function openBackgroundBrowser(src, { newTab = false } = {}) {
   $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url || initial);
   $('panel-tab').href = web.activeTab?.url || initial;
   $('panel-down').hidden = true;
-  $('browser').classList.add('in');
+  $('dash-browser').classList.add('in');
   mountTabs();
   syncActiveTab(web.activeTab ?? web.tabs[0]);
   $('panel').hidden = false;
@@ -1465,19 +1486,17 @@ function openBackgroundBrowser(src, { newTab = false } = {}) {
 }
 function openBrowser(src, { newTab = false } = {}) {
   web.fromShown = false;
-  if (web.mini && $('browser').classList.contains('in')) {
+  if (web.mini && $('dash-browser').classList.contains('in')) {
     restore();
     if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
     else if (src) go(src);
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
-  if (web.bg && $('browser').classList.contains('in')) {
-    const fromThreads = home() && !wide()
-      ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
-      : null;
+  if (web.bg && $('dash-browser').classList.contains('in')) {
     web.bg = false; syncBg();
-    if (home()) closeDock(true);
+    closeDock(true);
+    setDrawer(false);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
     $('panel').classList.add('is-browser');
     $('web-foot').hidden = false;
@@ -1486,7 +1505,6 @@ function openBrowser(src, { newTab = false } = {}) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
-    if (fromThreads?.width) requestAnimationFrame(() => morphThreadsToUrl(fromThreads));
     if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
     else if (src) go(src);
     renderTabs();
@@ -1494,29 +1512,28 @@ function openBrowser(src, { newTab = false } = {}) {
     setUrlBar(src ?? web.url ?? web.list[web.at] ?? store.get('browser', '') ?? '');
     return;
   }
-  if (!src && !newTab && !$('panel').hidden && $('browser').classList.contains('in')) return closePanel();
+  if (!src && !newTab && !$('panel').hidden && $('dash-browser').classList.contains('in')) return closePanel();
   const last = store.get('browser', null);
   let navigated = false;
   if (!web.tabs.length) { createTab(src ?? last ?? '', { activate: true }); navigated = Boolean(src ?? last); }
   else if (newTab) { createTab(src ?? '', { activate: true }); navigated = Boolean(src); }
-  if (!$('browser').classList.contains('in')) {
+  if (!$('dash-browser').classList.contains('in')) {
     const body = $('panel-body');
     const els = web.tabs.map(t => { if (!t.el) t.el = webView(t.url, t); t.el.classList.toggle('tab-inactive', t !== web.activeTab); return t.el; });
     const sameNodes = els.length > 0 && els.every(el => el.parentElement === body) && body.children.length === els.length;
     if (sameNodes) {
-      // Already mounted in #panel-body from before closePanel(): reveal without detaching live webviews.
-      if (home()) closeDock(true);
+      closeDock(true);
+      setDrawer(false);
       web.bg = false; syncBg();
       $('panel').classList.remove('chromeless');
       $('panel').classList.add('is-browser');
-      $('settings').classList.remove('on');
       $('panel-nav').hidden = $('web-go').hidden = $('web-foot').hidden = false;
       closeTabSwitcher();
       $('panel-name').hidden = true;
       $('panel-tab').hidden = Boolean(shell) || !(web.activeTab?.url);
       $('panel-tab').href = web.activeTab?.url ?? '';
       $('panel-down').hidden = true;
-      $('browser').classList.add('in');
+      $('dash-browser').classList.add('in');
       if (!wide()) history.pushState({ ...history.state, panel: true }, '');
       $('panel').hidden = false;
       $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
@@ -1574,8 +1591,7 @@ $('web-more').onclick = () => {
   }
   sheet('Browser', items);
 };
-$('browser').onclick = $('dash-browser').onclick = () => openBrowser();
-if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
+$('dash-browser').onclick = () => openBrowser();
 $('web-url').addEventListener('focus', () => {
   const input = $('web-url');
   if (input.dataset.full) input.value = input.dataset.full;
@@ -1628,7 +1644,13 @@ addEventListener('keydown', e => {
   }
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden) closeSheet();
+  else if (state.drawerOpen) setDrawer(false);
   else if (dockMode) closeDock();
+  else if (mindCtrl?.isCreateOpen?.()) mindCtrl.closeCreate();
+  else if ($('composer').classList.contains('open') && !$('text').value.trim() && !attachments.length) { $('text').blur(); openField(false); }
+  else if (mindCtrl?.isFocused?.()) mindCtrl.focus(null);
+  else if (state.stage === 'history') setStageMode('exchange');
+  else if (state.stage === 'exchange') setStageMode('mini');
   else if ($('app').classList.contains('app-full')) { setPanelFull(false); place(); }
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
@@ -1999,9 +2021,7 @@ function settingsPanel() {
 }
 function openSettings() {
   const view = settingsPanel();
-  if (home()) return dockMode === 'settings' ? closeDock() : setDockMode('settings', view);
-  sheet('Settings', [view.el]);
-  view.opened();
+  return dockMode === 'settings' ? closeDock() : setDockMode('settings', view);
 }
 // Harnesses (his word, 4 Dec): each one signed in or not, and its own sign-in started here: its link, and its code to
 // type there or a field for the code its page shows. blank never sees a password or a token.
@@ -2122,7 +2142,7 @@ const dismissFounderCard = () => {
 };
 if ($('feedback-dismiss')) $('feedback-dismiss').onclick = dismissFounderCard;
 if ($('feedback-book')) $('feedback-book').onclick = dismissFounderCard;
-$('settings').onclick = $('dash-settings').onclick = openSettings;
+$('dash-settings').onclick = openSettings;
 
 // ---- usage: one ring in the dock, filled to the fullest window of any harness; its detail beside it ----
 // Each harness's windows as its newest report lists them, whichever thread heard it: the harness says which windows
@@ -2173,10 +2193,10 @@ function limitsOf() {
 function drawUsage() {
   const most = Math.max(0, ...[...limitsOf().values()].flatMap(l => l?.windows.map(w => w.used) ?? []));
   const r = 8.25, c = 2 * Math.PI * r;
-  for (const b of [$('usage'), $('dash-usage')]) {
-    b.classList.toggle('high', most >= 0.8);
-    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
-  }
+  const b = $('dash-usage');
+  if (!b) return;
+  b.classList.toggle('high', most >= 0.8);
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
 }
 // A window's length from its plain name (the harnesses name them by length: "5 hours", "Week (Fable)", "3 days").
 // A name that says no length (Extra usage) has no pace.
@@ -2341,11 +2361,10 @@ function appIconEl(a) {
   return Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' });
 }
 function syncDockSlots() {
-  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot'), railApps = $('apps');
+  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot');
   if (!bar) return;
   const hasApps = !appsLoaded || visibleApps(appsCache).length > 0;
   if (appsSlot) appsSlot.hidden = !hasApps;
-  if (railApps) railApps.hidden = !hasApps;
   bar.classList.toggle('no-apps', !hasApps);
   if (!hasApps && dockMode === 'apps') closeDock(true);
 }
@@ -2679,9 +2698,7 @@ function appCardPanel(app) {
 }
 function openAppCard(app) {
   const view = appCardPanel(app);
-  if (home()) return dockMode === `app:${app.name}` ? closeDock() : setDockMode(`app:${app.name}`, view);
-  sheet(app.name, [view.el]);
-  view.opened();
+  return dockMode === `app:${app.name}` ? closeDock() : setDockMode(`app:${app.name}`, view);
 }
 function appGrid() {
   const snap = JSON.stringify(appsCache);
@@ -2713,7 +2730,6 @@ function openApp(name, url, opts = {}) {
   fill(web.el, { app: true, full });
 }
 function openApps() {
-  if (!home()) return sheet('Apps', [appGrid()]);
   if (dockMode === 'apps') return closeDock();
   const snap = JSON.stringify(appsCache);
   setDockMode('apps', renderDockApps(appsCache));
@@ -2721,20 +2737,14 @@ function openApps() {
 }
 function openUsage() {
   const view = usagePanel();
-  if (home()) return dockMode === 'usage' ? closeDock() : setDockMode('usage', view);
-  sheet('Usage', [view.el]);
-  view.opened();
+  return dockMode === 'usage' ? closeDock() : setDockMode('usage', view);
 }
-// At home the dock opens in place (Apps fills the dock; Usage and Settings grow out of it); in a thread, the left
-// dock's icons open a sheet.
-$('apps').onclick = $('dash-apps').onclick = openApps;
-$('usage').onclick = $('dash-usage').onclick = openUsage;
+$('dash-apps').onclick = openApps;
+$('dash-usage').onclick = openUsage;
 
 // The keyboard covers the page rather than shrinking it (the Android shell):
 // the page fits itself to what is visible.
 const vv = globalThis.visualViewport;
-// Written only when it changed: the viewport's scroll fires on every frame of a scroll, and a write to the root
-// restyles the whole page.
 let viewport = '', fullVvH = 0, kbWasOpen = false;
 const fitViewport = () => {
   const next = `${vv.height}/${vv.offsetTop}`;
@@ -2743,9 +2753,7 @@ const fitViewport = () => {
   if (vv.height > fullVvH) fullVvH = vv.height;
   document.documentElement.style.setProperty('--app-h', `${vv.height}px`);
   document.documentElement.style.setProperty('--app-top', `${vv.offsetTop}px`);
-  // On Android WebView, dismissing the soft keyboard restores visualViewport.height without always blurring #text.
-  // Detect that transition so the input bar smoothly collapses back into the dock-twin pill when empty.
-  if (!home() && $('composer').classList.contains('open')) {
+  if ($('composer').classList.contains('open')) {
     if (fullVvH - vv.height > 120) kbWasOpen = true;
     else if (kbWasOpen && fullVvH - vv.height < 80) {
       kbWasOpen = false;
@@ -2766,8 +2774,7 @@ if (vv) {
   fitViewport();
 }
 
-globalThis.blank = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
-// A tapped notification (the phone's shell) enters its thread or opens an app directly (app:<name>).
+globalThis.blank = { state, outbox: () => outbox, queue, setStageMode };
 globalThis.blankOpen = id => {
   if (typeof id === 'string' && id.startsWith('app:')) {
     const want = id.slice(4).toLowerCase();
@@ -2778,20 +2785,20 @@ globalThis.blankOpen = id => {
   }
   return openThread(id);
 };
-// The home dock is the card (Usage, Settings, many apps) and the row of apps: one surface laid out at the card's size
-// and shown only as the dock until a card opens, by a clip the compositor moves (style.css). Opening and closing
-// measure nothing (a row of apps, once, for its width); a card's body is built once and kept.
+
+// Unified bottom island morphing (dock cards & Apps strip).
 let dockMode = null, dockHide = 0;
 function closeDock(instant = false) { if (dockMode) setDockMode(null, null, instant); }
-// view: { title, el, opened } for a card, { els } for a row in the dock's place; none closes.
 function setDockMode(next, view = null, instant = false) {
   const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body'), strip = $('dash-apps-strip');
   if (!bar) return;
   if (next && state.drawerOpen) setDrawer(false);
+  if (next && $('composer').classList.contains('open')) { $('text').blur(); openField(false); }
+  if (next && mindCtrl?.isFocused?.()) mindCtrl.focus(null);
   const card = Boolean(next && view?.el), row = Boolean(next && view?.els);
   dockMode = next;
   for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m || (m === 'apps' && String(next || '').startsWith('app:')));
-  $('dash').classList.toggle('dock-card-open', card);
+  $('main').classList.toggle('dock-card-open', card);
   clearTimeout(dockHide);
   if (card) {
     $('dash-panel-title').textContent = view.title;
@@ -2802,7 +2809,7 @@ function setDockMode(next, view = null, instant = false) {
     strip.replaceChildren(...view.els);
     strip.hidden = false;
     const baseW = parseFloat(getComputedStyle(bar).getPropertyValue('--home-w'));
-    const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth); // the one layout this takes
+    const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth);
     bar.style.setProperty('--pill-w', `${w}px`);
     bar.style.setProperty('--pill-k', (w / baseW).toFixed(4));
   } else {
@@ -2814,70 +2821,78 @@ function setDockMode(next, view = null, instant = false) {
   bar.classList.toggle('dock-card', card);
   bar.classList.toggle('dock-strip', row);
   if (card) view.opened?.();
-  // What closed is put away once the clip has closed over it.
   const putAway = () => {
-    if (!card) { panel.hidden = true; }
+    if (!card) panel.hidden = true;
     if (!row) { strip.hidden = true; strip.replaceChildren(); }
   };
   if (instant) { getComputedStyle(bar).clipPath; bar.classList.remove('snap'); putAway(); }
-  else dockHide = setTimeout(putAway, 520);
+  else dockHide = setTimeout(putAway, 480);
 }
 $('dash-panel-close')?.addEventListener('click', () => closeDock());
 
-// Moves elements to where a change puts them, sliding from where they were (FLIP): one layout, read once.
-function flip(els, change, duration = 460) {
-  const first = els.map(el => el.getBoundingClientRect());
-  for (const el of els) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
-  change();
-  if (reduced()) return;
-  els.forEach((el, i) => {
-    const a = first[i], b = el.getBoundingClientRect();
-    if (!a.width || !b.width) return;
-    const dx = a.left - b.left, dy = a.top - b.top;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).id = 'flip';
-  });
-}
-// The Threads card opens the same way, down from its pill into the list or the new-thread picker; the head's own
-// items slide to their places. Its pill's width is the head's own, kept while it is closed.
-let drawerHide = 0;
+// Quiet conversation switcher popover under the top-left context pill.
 function setDrawer(open) {
-  const next = open === 'new' ? 'new' : open ? 'list' : null;
-  if ((state.drawerMode ?? null) === next) return;
+  const next = Boolean(open);
+  if (state.drawerOpen === next) return;
   if (next && dockMode) closeDock();
-  const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), group = $('threads-group');
-  if (!stack || !d) return;
-  state.drawerMode = next;
-  state.drawerOpen = Boolean(next);
-  $('threads-pill').setAttribute('aria-expanded', String(next === 'list'));
-  $('threads-toggle').setAttribute('aria-expanded', String(next === 'list'));
-  $('threads-toggle').setAttribute('aria-label', next === 'list' ? 'Collapse threads' : 'Expand threads');
-  $('dash').classList.toggle('drawer-open', Boolean(next));
-  clearTimeout(drawerHide);
-  flip([$('threads-pill'), $('new'), $('threads-toggle')], () => {
-    if (next) { d.hidden = next !== 'list'; n.hidden = next !== 'new'; }
-    stack.classList.toggle('open', Boolean(next));
-    stack.classList.toggle('mode-list', next === 'list');
-    stack.classList.toggle('mode-new', next === 'new');
-    if (!next) stack.style.setProperty('--pill-w', `${Math.ceil(group.getBoundingClientRect().width)}px`);
-  });
-  if (!next) drawerHide = setTimeout(() => { d.hidden = true; n.hidden = true; }, reduced() ? 0 : 520);
+  if (next && mindCtrl?.isFocused?.()) mindCtrl.focus(null);
+  state.drawerOpen = next;
+  $('threads-popover').hidden = !next;
+  if (!next) $('threads-new').hidden = true;
+  $('ctx-btn')?.setAttribute('aria-expanded', String(next));
 }
-if ($('threads-group')) new ResizeObserver(([e]) => {
-  if (!state.drawerOpen) $('threads-stack').style.setProperty('--pill-w', `${Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? e.target.offsetWidth)}px`);
-}).observe($('threads-group'));
-$('threads-pill')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
-$('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
-$('dash')?.addEventListener('click', e => {
-  if (e.target === $('dash') || e.target === $('home-top')) {
-    if (state.drawerOpen) setDrawer(false);
-    if (dockMode) closeDock();
-  }
-});
+$('ctx-btn')?.addEventListener('click', () => setDrawer(!state.drawerOpen));
+// Tapping outside the popover or dock dismisses them calmly.
+document.addEventListener('pointerdown', e => {
+  if (state.drawerOpen && !e.target.closest('#threads-popover, #ctx-pill')) setDrawer(false);
+  if (dockMode && !e.target.closest('#dash-bar, #sheet')) closeDock();
+}, true);
+
+// Mount spatial Mind directly as the dashboard canvas when the State plugin is present (silent no-op otherwise).
+async function mountMindHost() {
+  const host = $('mind-host');
+  if (!host) return;
+  try {
+    const probe = await fetch('/mind/api/graph', { headers: auth, cache: 'no-store' });
+    if (!probe.ok) return;
+    const mod = await import('/mind.js');
+    if (typeof mod.mountMind !== 'function') return;
+    mindCtrl = mod.mountMind(host, {
+      embedded: true,
+      getSecret: () => secret,
+      onOpenThread: id => openThread(id, null, false, { stage: 'exchange' }),
+      onFocusChange: id => {
+        const on = Boolean(id);
+        $('main').classList.toggle('mind-focused', on);
+        if (on) {
+          setDrawer(false);
+          closeDock(true);
+          if (state.stage !== 'mini') setStageMode('mini');
+        }
+      },
+      onTalkAbout: ({ id, title, threads: linked }) => {
+        const live = (linked ?? []).find(t => !t.past);
+        if (live?.id) {
+          openThread(live.id, null, false, { stage: 'exchange' });
+          if (matchMedia('(pointer: fine)').matches) { openField(true); $('text').focus(); }
+        } else {
+          openFresh(store.get('harness', state.harnesses?.[0] ?? 'pi'), { project: id, projectTitle: title, focus: true });
+        }
+      },
+      onCanvasTap: () => {
+        setDrawer(false);
+        if (dockMode) closeDock();
+        if ($('composer').classList.contains('open') && !$('text').value.trim() && !attachments.length) { $('text').blur(); openField(false); }
+        const hasWaiting = !$('waiting').hidden && $('waiting-cards').childElementCount > 0;
+        if (state.stage !== 'mini' && !hasWaiting) setStageMode('mini');
+      },
+    });
+  } catch { /* No State/Mind plugin installed: calm warm paper ground carries on cleanly. */ }
+}
 
 drawUsage();
-// A reload in a thread stays in it; otherwise he starts at home.
-if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }
+mountMindHost();
+if (history.state?.thread) openThread(history.state.thread, null, true, { stage: 'exchange' });
 connect();
 
 // After a reload for a new version: the browser he had open, where it was.

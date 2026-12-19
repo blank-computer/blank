@@ -898,7 +898,8 @@ async function shownAt(threadId, e) {
 // A page in a frame: its scripts run; only a site of another origin keeps its own origin (no reach into this page).
 function frame(src) {
   const f = h('iframe');
-  f.sandbox = `allow-scripts allow-forms allow-popups allow-modals allow-downloads${new URL(src, location.href).origin !== location.origin ? ' allow-same-origin' : ''}`;
+  f.sandbox = `allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock${new URL(src, location.href).origin !== location.origin ? ' allow-same-origin' : ''}`;
+  f.allow = 'pointer-lock; fullscreen; autoplay; gamepad';
   f.src = src;
   return f;
 }
@@ -947,7 +948,7 @@ async function openItem(e) {
   if (e.kind === 'page' && e.url && shell) {
     if (!appsCache.length) await loadApps();
     const app = appFor(e.url);
-    if (app) return openApp(app.name, e.url, Boolean(app.full));
+    if (app) return openApp(app.name, e.url, app);
     openBrowser(e.url);
     web.fromShown = true;
     return;
@@ -2039,7 +2040,7 @@ function renderAppGrid(list) {
   grid.append(...apps.map(a => {
     const b = h('button');
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url, Boolean(a.full)) : launch(a.name); };
+    b.onclick = () => { closeSheet(); closeDock(true); a.url ? openApp(a.name, a.url, a) : launch(a.name); };
     return b;
   }));
   return grid;
@@ -2057,7 +2058,7 @@ function renderDockApps(list) {
     const b = h('button', 'dock-app');
     b.title = a.name;
     b.append(Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' }), h('span', null, a.name));
-    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url, Boolean(a.full)) : launch(a.name); };
+    b.onclick = () => { closeDock(true); a.url ? openApp(a.name, a.url, a) : launch(a.name); };
     return b;
   })] };
 }
@@ -2074,7 +2075,16 @@ function appGrid() {
 // session, so a sign-in in one holds in the other). On the phone in the
 // panel's one web view, full screen like the browser.
 // A plain browser tab has no web view of its own to give it (Gmail and the rest refuse to be framed): a new tab.
-function openApp(name, url, full = false) {
+function openApp(name, url, opts = {}) {
+  const full = Boolean(opts?.full), useFrame = Boolean(opts?.frame);
+  if (useFrame && shell?.kind !== 'android') {
+    const f = h('iframe');
+    f.allow = 'pointer-lock; fullscreen; autoplay; gamepad; microphone';
+    f.src = url;
+    web.el = f;
+    web.el.key = `app:${name}`;
+    return fill(f, { app: true, full });
+  }
   if (!['electron', 'android'].includes(shell?.kind)) return window.open(url, '_blank', 'noopener');
   web.el = webView(url);
   web.el.key = `app:${name}`;
@@ -2121,7 +2131,7 @@ globalThis.blankOpen = id => {
     const want = id.slice(4).toLowerCase();
     return loadApps().then(list => {
       const a = list.find(x => x.name?.toLowerCase() === want && x.url);
-      if (a) { closeSheet(); openApp(a.name, a.url, Boolean(a.full)); }
+      if (a) { closeSheet(); openApp(a.name, a.url, a); }
     });
   }
   return openThread(id);

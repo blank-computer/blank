@@ -955,7 +955,7 @@ const http = createServer(async (req, res) => {
       }
       return json(res, 200, sayIdentity());
     }
-    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command, full }) => ({ name, url, icon, program: Boolean(command), ...(full ? { full: true } : {}) })));
+    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, icon, command, full, frame }) => ({ name, url, icon, program: Boolean(command), ...(full ? { full: true } : {}), ...(frame ? { frame: true } : {}) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
       const file = join(root, 'apps', basename(path));
       return existsSync(file) ? sendFile(req, res, file, 'sandbox', null, 'private, max-age=3600') : res.writeHead(404).end();

@@ -146,7 +146,9 @@ function askPairing() {
 }
 
 // Every web view the page makes is hardened here, whatever its tag says.
-const pageAsks = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
+const pageAsks = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock']);
+const frameAsks = new Set(['pointerLock', 'fullscreen']);
+const webAuto = new Set(['clipboard-sanitized-write', 'pointerLock', 'fullscreen']);
 app.on('web-contents-created', (_, contents) => {
   keys(contents);
   contents.on('will-attach-webview', (e, prefs, params) => {
@@ -162,7 +164,9 @@ app.on('web-contents-created', (_, contents) => {
     contents.on('before-input-event', (e, i) => {
       if (i.type !== 'keyDown') return;
       if (i.key === 'Escape') {
-        contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {});
+        contents.executeJavaScript('Boolean(document.pointerLockElement)').then(locked => {
+          if (!locked) contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {});
+        }, () => {});
       } else if ((i.control || i.meta) && !i.alt && !i.shift && i.key.toLowerCase() === 'f') {
         e.preventDefault();
         contents.hostWebContents?.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }))").catch(() => {});
@@ -225,6 +229,8 @@ function keys(contents) {
     if (i.type !== 'keyDown') return;
     const mod = i.control || i.meta, k = i.key.toLowerCase(), w = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents);
     const act = k === 'f11' ? () => w?.setFullScreen(!w.isFullScreen())
+      : mod && !i.alt && !i.shift && k === 'f' && contents.getType() === 'window'
+        ? () => contents.executeJavaScript("dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }))").catch(() => {})
       : k === 'f5' || (mod && k === 'r') ? () => (i.shift ? contents.reloadIgnoringCache() : contents.reload())
       : mod && k === 'q' ? () => app.quit()
       : mod && (k === '=' || k === '+') ? () => zoom(contents, 0.5)
@@ -269,17 +275,17 @@ app.whenReady().then(async () => {
   const pageSession = session.defaultSession, webSession = session.fromPartition(WEB);
   // The page itself may record his voice, notify, copy and go full screen; only the page's own address may.
   const fromPage = url => target && origin(url) === origin(target);
-  pageSession.setPermissionRequestHandler((_, perm, done, d) => done(pageAsks.has(perm) && fromPage(d.requestingUrl)));
-  pageSession.setPermissionCheckHandler((_, perm, at) => pageAsks.has(perm) && fromPage(at));
+  pageSession.setPermissionRequestHandler((_, perm, done, d) => done((pageAsks.has(perm) && fromPage(d.requestingUrl)) || (frameAsks.has(perm) && web(d.requestingUrl))));
+  pageSession.setPermissionCheckHandler((_, perm, at) => (pageAsks.has(perm) && fromPage(at)) || (frameAsks.has(perm) && web(at)));
   // The web view keeps Electron's own user agent, as v1's does: Google lets it sign in (v1 holds his Gmail). Posing
   // as plain Chrome is what Google refuses, "This browser or app may not be secure" (test/drive.mjs google-views).
   webSession.setPermissionRequestHandler((_, perm, done, d) => {
-    if (perm === 'clipboard-sanitized-write') return done(true);
+    if (webAuto.has(perm)) return done(true);
     const wanted = kinds(perm, d.mediaTypes ?? []), site = origin(d.requestingUrl);
     if (!wanted || !web(site)) return done(false);
     ask(site, wanted).then(done, () => done(false));
   });
-  webSession.setPermissionCheckHandler((_, perm, at, d) => perm === 'clipboard-sanitized-write'
+  webSession.setPermissionCheckHandler((_, perm, at, d) => webAuto.has(perm)
     || Boolean(kinds(perm, d.mediaType && d.mediaType !== 'unknown' ? [d.mediaType] : [])?.every(k => choices[`${origin(at)} ${k}`] === true)));
   for (const s of [pageSession, webSession]) s.on('will-download', download);
   const url = await where();

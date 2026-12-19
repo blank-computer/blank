@@ -69,7 +69,7 @@ function createStage(canvas, card) {
   let palT = { ...pal };
   let mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   let focus = { x: innerWidth / 2, y: innerHeight * 0.42, a: 0.6 };
-  const fade = { mem: 0, mcp: 0, phone: 0, live: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
+  const fade = { mem: 0, mcp: 0, phone: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
   addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
 
   const PATHS = Object.fromEntries(HARN.map(h => [
@@ -79,10 +79,10 @@ function createStage(canvas, card) {
   const tokens = HARN.map(h => ({ ...h, b: body(innerWidth / 2, innerHeight * 0.42, { s: 0.55 }), glow: 0, ink: 1 }));
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
-  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, live: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
+  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
   // Where the pane sits follows the scene, unless the page says otherwise (setPane), e.g. while
   // a hovered choice previews another scene and the pane stays put.
-  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'ready', 'done'].includes(s) ? 'bottom' : 'center';
   let paneAt = null;
   function paneRect() {
@@ -1025,60 +1025,6 @@ function createStage(canvas, card) {
   }
 
   // =========================================================================
-  // Scene 4c: Live Speech-to-Speech Front Door — central voice orb orchestrating your threads.
-  // =========================================================================
-  const liveOrb = body(0, 0, { k: 85, z: 0.78 });
-  let livePlaced = false, liveBlend = 0;
-  function liveGeometry() {
-    const A = freeArea(), cx = (A.x0 + A.x1) / 2, cy = (A.y0 + A.y1) / 2;
-    const span = Math.min(185, (A.x1 - A.x0) * 0.28);
-    return { A, cx, cy: cy - 18, span, agentY: cy + 126 };
-  }
-  function layoutLive(sdt) {
-    const G = liveGeometry();
-    if (!livePlaced) { place(liveOrb, G.cx, G.cy + 14); livePlaced = true; }
-    liveOrb.to(G.cx, G.cy); liveOrb.ta = 1; liveOrb.ts = 1;
-    tokens.forEach((tk, i) => {
-      const tx = G.cx + (i - (tokens.length - 1) / 2) * (G.span * 0.8);
-      tk.b.to(tx, G.agentY); tk.b.ta = sdt > 0.1 ? 1 : 0; tk.b.ts = 0.74; tk.ink = 1; tk.glow *= 0.9;
-    });
-    focus.tx = G.cx; focus.ty = G.cy; focus.ta = 1.15;
-  }
-  function drawLive(t, dt) {
-    const G = liveGeometry(), M = fade.live;
-    const active = Boolean(data.liveActive);
-    liveBlend += ((active ? 1 : 0) - liveBlend) * (1 - Math.exp(-dt * 4));
-    const px = mouse.sx * 8, py = mouse.sy * 5;
-    const cx = liveOrb.x + px, cy = liveOrb.y + py;
-    const r = 44 + Math.sin(t * 1.3) * 1.2;
-
-    // Crisp hairline links from Live voice orb down to each harness
-    ctx.save();
-    ctx.globalAlpha = M * liveOrb.a;
-    tokens.forEach((tk, i) => {
-      const ax = tk.b.x + mouse.sx * 10, ay = tk.b.y + mouse.sy * 6 - tokenR() * tk.b.s - 6;
-      const sx = cx + (i - (tokens.length - 1) / 2) * 14, sy = cy + r + 8;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.bezierCurveTo(sx, lerp(sy, ay, 0.55), ax, lerp(sy, ay, 0.45), ax, ay);
-      ctx.strokeStyle = INK(0.16);
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      packet(cubic(sx, sy, sx, lerp(sy, ay, 0.55), ax, lerp(sy, ay, 0.45), ax, ay), (t / 1.5 + i * 0.27) % 1);
-    });
-
-    // One cobalt outline, breathing softly (the dock's Live ring), nothing else.
-    const breath = 0.5 + 0.5 * Math.sin(t * 1.3);
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(ACCENT, 0.04 + 0.03 * breath); ctx.fill();
-    ctx.strokeStyle = rgba(ACCENT, 0.7 + 0.25 * breath); ctx.lineWidth = 2; ctx.stroke();
-
-    text(active ? 'Live · ready to talk' : 'Live · real-time speech-to-speech', cx, cy - r - 64, `500 12.5px ${MONO}`, liveBlend > 0.4 ? rgba(pal.mark, 0.92) : INK(0.55), 'center');
-    ctx.restore();
-  }
-
-
-  // =========================================================================
   // Scene 5: make it yours. One breathing blank tile; rounded by default, morphs to square if chosen.
   // =========================================================================
   const tile = body(0, 0, { s: 0.8, k: 80, z: 0.7 });
@@ -1125,7 +1071,6 @@ function createStage(canvas, card) {
     else if (scene === 'memory') layoutMemory();
     else if (scene === 'mcp') layoutMcp(sdt);
     else if (scene === 'phone') layoutPhone(sdt);
-    else if (scene === 'live') layoutLive(sdt);
     else if (scene === 'scan') layoutScan(sdt);
     else if (['workbench', 'organize', 'custom'].includes(scene)) layoutOutputs(sdt, t);
     else layoutIdentity(sdt);
@@ -1133,7 +1078,6 @@ function createStage(canvas, card) {
     if (scene !== 'scan') orbs.forEach(o => { o.b.ta = 0; o.b.ts = 0.4; o.b.to(o.b.tx, o.b.ty); });
     if (scene !== 'mcp') { mcpState.nodes.forEach(nd => { nd.b.ta = 0; }); mcpState.hub.ta = 0; }
     if (scene !== 'phone') { phoneState.comp.ta = 0; phoneState.mob.ta = 0; }
-    if (scene !== 'live') liveOrb.ta = 0;
     const outputs = ['workbench', 'organize', 'custom'].includes(scene);
     if (!outputs) { out.mode = ''; [...out.tiles, ...out.repos].forEach(x => { x.b.ta = 0; }); out.trayA.ta = 0; }
 
@@ -1141,7 +1085,6 @@ function createStage(canvas, card) {
     fade.mem += ((scene === 'memory' ? 1 : 0) - fade.mem) * fk;
     fade.mcp += ((scene === 'mcp' ? 1 : 0) - fade.mcp) * fk;
     fade.phone += ((scene === 'phone' ? 1 : 0) - fade.phone) * fk;
-    fade.live += ((scene === 'live' ? 1 : 0) - fade.live) * fk;
     fade.scan += ((scene === 'scan' ? 1 : 0) - fade.scan) * fk;
     fade.fil += ((scene === 'agents' ? 1 : 0) - fade.fil) * fk;
     focus.x += ((focus.tx ?? focus.x) - focus.x) * (1 - Math.exp(-dt * 2.5));
@@ -1157,7 +1100,6 @@ function createStage(canvas, card) {
       stepBody(mcpState.hub, h);
       stepBody(phoneState.comp, h);
       stepBody(phoneState.mob, h);
-      stepBody(liveOrb, h);
       [...out.tiles, ...out.repos].forEach(x => stepBody(x.b, h));
       [out.trayA, out.sizeA, tile].forEach(b => stepBody(b, h));
     }
@@ -1169,7 +1111,6 @@ function createStage(canvas, card) {
     if (fade.mem > 0.01) drawMemory(t, dt);
     if (fade.mcp > 0.01 || mcpState.nodes.some(nd => nd.b.a > 0.02)) drawMcp(t, dt);
     if (fade.phone > 0.01 || phoneState.comp.a > 0.02) drawPhone(t, dt);
-    if (fade.live > 0.01 || liveOrb.a > 0.02) drawLive(t, dt);
     drawFilaments(t);
     drawTokens(t);
     if (tile.a > 0.01) drawIdentity(t, dt);
@@ -1238,7 +1179,6 @@ if (KIT_MODE) {
     phoneOs: qs.get('phone') || '',
     hostOsLabel: qs.get('os') || 'Linux',
     hostName: qs.get('host') || 'laptop-1',
-    liveActive: qs.get('active') === '1',
     shape: qs.get('shape') === 'square' ? 'square' : 'round',
   });
   if (qs.get('shape') === 'square') document.body.classList.add('square');
@@ -1255,15 +1195,15 @@ async function runOnboarding() {
   const inner = $('ob-inner'), stepsEl = $('ob-steps');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const rid = () => Math.random().toString(36).slice(2, 10);
-  const TOPICS = ['agents', 'memory', 'mcp', 'scan', 'outputs', 'phone', 'live', 'identity'];
+  const TOPICS = ['agents', 'memory', 'mcp', 'scan', 'outputs', 'phone', 'identity'];
   const PLACE = { center: 'at-agents', right: 'at-right', 'low-left': 'at-low-left', left: 'at-left', bottom: 'at-bottom' };
-  const placeOf = s => (s === 'memory' || s === 'mcp' || s === 'phone' || s === 'live') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const placeOf = s => (s === 'memory' || s === 'mcp' || s === 'phone') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'done'].includes(s) ? 'bottom' : 'center';
   const DIRECTIVE = /<!--\s*stage:\s*([\s\S]*?)-->/g;
 
   const st = {
-    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 }, platform: { os: 'linux', label: 'Linux', host: 'This computer' }, liveVoice: { configured: false, voice: 'marin' },
-    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', liveActive: false, shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 }, platform: { os: 'linux', label: 'Linux', host: 'This computer' },
+    scene: 'agents', mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
@@ -1307,7 +1247,6 @@ async function runOnboarding() {
     st.mcps = d.mcps || st.mcps;
     if (d.pair) { st.pair = d.pair; if (d.pair.origin) st.phoneConnected = true; }
     if (d.platform) st.platform = d.platform;
-    if (d.live) { st.liveVoice = d.live; if (d.live.configured) st.liveActive = true; }
     if (d.identity?.name && d.identity.name !== 'blank') st.name = d.identity.name;
     if (d.identity?.icon) syncIcon(d.identity.icon);
     if (typeof d.voice === 'boolean') {
@@ -1617,7 +1556,7 @@ What needs to be true when we're done (skip anything already true):
 - Where new work goes: by default each new creation gets one flat permanent folder in ~/workbench/<name>/. If my home is messy, offer a reversible tidy (\`node ~/blank/tools/organize.mjs\`; every move logged, \`undo\` puts it back) and do it now if I say yes. Don't ask how many computers I use.
 - MCP servers: blank keeps them once in ~/.blank/mcp.json for every agent. Servers from my other agents were already moved in (below); mention them in one line if there are any. Never offer a menu of example servers. If I name one, look up how to run it and add it straight away; if you can't find it quickly, ask me for the URL or command.
 - Phone: if I have one, the native Android app is the way in: Tailscale on both devices (on this computer: ${tsInstall}, then \`tailscale serve --bg http://127.0.0.1:${st.pair?.port || 5070}\`), install https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk, then paste the pairing link from Settings → Pair your phone. Only for an iPhone: open that link in Safari and Add to Home Screen.
-- Voice: offline speech-to-text is ${st.voice ? 'already installed' : 'not installed (Parakeet via sherpa-onnx + ffmpeg, about 480 MB: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.blank/models/parakeet-tdt-0.6b-v2-int8/)'}. Live speech-to-speech is ${st.liveVoice?.configured ? 'already connected' : 'optional and needs an OpenAI API key; a masked key box appears in this card when you show the live scene'}.
+- Voice: offline speech-to-text is ${st.voice ? 'already installed' : 'not installed (Parakeet via sherpa-onnx + ffmpeg, about 480 MB: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.blank/models/parakeet-tdt-0.6b-v2-int8/)'}.
 - Make it mine: rounded or square corners, and optionally a name and an icon. For an icon, write one simple <svg viewBox="0 0 512 512"> straight to ~/.blank/icon.svg in a single write, without reading blank's source or rendering previews.
 
 How to behave:
@@ -1635,7 +1574,6 @@ The stage behind this card follows one hidden line at the start of a reply (opti
 <!-- stage: organize items="a,b" repos="r1" -->                       tidying loose folders in, repos left alone
 <!-- stage: custom dir="~/path" -->  (dir=skip to leave folders as they are)
 <!-- stage: phone os=android|iphone [connected] -->                   computer and phone over Tailscale
-<!-- stage: live [active] -->                                         Live voice
 <!-- stage: identity shape=round|square name=Studio -->               corners, name, icon
 <!-- stage: done -->                                                  ready to open
 
@@ -1763,10 +1701,6 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
       <div class="ob-chat-head"><span class="ob-who"></span><div class="ob-switchers" id="ob-switchers"></div><button class="ob-back" id="ob-back" type="button">Back</button><button class="ob-btn primary small" id="open-btn" type="button" hidden>Open blank</button></div>
       <div class="ob-log" id="ob-log"><div class="ob-live md" id="ob-live" hidden></div><div class="ob-asks" id="ob-asks"></div>
         <div class="ob-working" id="ob-working" hidden><span class="ob-breath"><i></i><i></i><i></i></span><span class="ob-doing"></span><button class="ob-link" id="ob-stop" type="button">Stop</button></div></div>
-      <form class="ob-live-key" id="ob-live-key" hidden>
-        <input id="ob-live-in" type="password" autocomplete="off" spellcheck="false" placeholder="OpenAI API key (sk-…) — saved locally only">
-        <button type="submit" id="ob-live-save">Connect</button>
-      </form>
       <form class="ob-composer" id="ob-composer">
         <textarea id="ob-say" rows="1" placeholder="Message ${esc(name)}…" aria-label="Message ${esc(name)}"></textarea>
         <button class="ob-icon ob-mic" id="ob-mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 20 20"><path d="M3 8.5v3M6.5 6v8M10 3v14M13.5 6v8M17 8.5v3"/></svg></button>
@@ -1789,36 +1723,6 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
     const mic = inner.querySelector('#ob-mic');
     mic.hidden = !st.voice;
     mic.onclick = () => voice(mic);
-    const liveForm = inner.querySelector('#ob-live-key');
-    if (liveForm) {
-      liveForm.onsubmit = async e => {
-        e.preventDefault();
-        const inp = inner.querySelector('#ob-live-in'), btn = inner.querySelector('#ob-live-save');
-        const key = inp.value.trim();
-        if (!key) return;
-        btn.disabled = true; btn.textContent = 'Checking…';
-        const r = await fetch('/live/config', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: key }) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Could not reach blank.' }));
-        btn.disabled = false; btn.textContent = 'Connect';
-        if (!r?.ok) { note(r?.error || 'OpenAI rejected that key.', 'warn'); return; }
-        inp.value = '';
-        st.liveVoice = r; st.liveActive = true;
-        liveForm.hidden = true;
-        stage.updateData({ liveActive: true });
-        note('Live speech-to-speech connected.');
-        if (st.thread) {
-          const openAsk = [...asks.entries()].find(([, a]) => !a.el.classList.contains('settled'));
-          if (openAsk) {
-            const [qid, a] = openAsk;
-            settleAsk(qid, 'Connected Live voice');
-            send({ op: 'respond', thread: st.thread, id: qid, answer: 'Connected my OpenAI API key for Live voice!' });
-          } else {
-            const ref = rid(); st.mine.add(ref);
-            send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: 'I connected my OpenAI API key for Live voice — ready for the next step.' }], from: 'page', ref });
-          }
-          st.busy = true; st.doing = ''; showWorking();
-        }
-      };
-    }
     log.addEventListener('scroll', () => {
       const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       if (end) stuck = true; else if (log.scrollTop < lastTop - 2) stuck = false;
@@ -2087,12 +1991,9 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
         st.phoneConnected = Boolean(st.pair?.origin);
       }
     }
-    if (scene === 'live') {
-      if (rest.includes('active')) st.liveActive = true;
-    }
     if (scene === 'done') st.done = true;
     if (['identity', 'done'].includes(scene)) refreshIdentity();
-    if (['agents', 'memory', 'mcp', 'scan', 'workbench', 'organize', 'custom', 'phone', 'live', 'identity', 'done'].includes(scene)) showScene(scene);
+    if (['agents', 'memory', 'mcp', 'scan', 'workbench', 'organize', 'custom', 'phone', 'identity', 'done'].includes(scene)) showScene(scene);
   }
   const repoNames = () => st.customRepos?.length
     ? st.customRepos
@@ -2105,7 +2006,6 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
     if (scene === 'memory') return { byHarness: st.memory.byHarness, unified: st.unified, importing: st.importing, total: st.memory.totalExisting };
     if (scene === 'mcp') return { discovered: st.mcps.discovered, existing: st.mcps.existing, mcpNames: st.mcpItems, mcpUnified: st.mcpUnified };
     if (scene === 'phone') return { phoneConnected: st.phoneConnected, pairOrigin: st.pair?.origin || null, phoneOs: st.phoneOs, hostOsLabel: st.platform?.label, hostName: st.platform?.host };
-    if (scene === 'live') return { liveActive: st.liveActive || st.liveVoice?.configured };
     if (scene === 'scan') return { clusters: st.scan.clusters };
     if (['workbench', 'organize', 'custom'].includes(scene)) {
       return { customDir: st.customDir || '~/projects', toDir: st.toDir || '~/workbench/', itemNames: itemNames(), repoNames: repoNames() };
@@ -2118,8 +2018,6 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
     stage.setPane({ place: placeOf(st.scene), w: 404 });
     if (!commit) return;
     card.className = `ob-card chat ${PLACE[placeOf(scene)]}`;
-    const liveForm = inner.querySelector('#ob-live-key');
-    if (liveForm) liveForm.hidden = !(scene === 'live' && !st.liveVoice?.configured && !st.liveActive);
     syncOpenBtn();
     progress();
   }

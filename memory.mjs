@@ -327,7 +327,7 @@ function queryRows(db, terms, { minT, maxT, limit }) {
   const exactHits = runFts(andExpr, limit);
   const exactTotal = exactHits.length >= limit ? countFts(andExpr) : exactHits.length;
 
-  // Stage 2: when a multi-word query gets too few strict-AND hits (common with natural spoken queries from Live),
+  // Stage 2: when a multi-word query gets too few strict-AND hits (common with natural spoken queries),
   // fall back to BM25-ranked OR weighted by how many distinct query terms matched.
   if (exactHits.length >= limit || ftsTokens.length < 2) {
     return { hits: exactHits, total: exactTotal };

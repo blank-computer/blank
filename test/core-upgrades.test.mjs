@@ -1,6 +1,6 @@
 // Tests for memory FTS5 engine, incremental external import sync, unified MCP hub,
 // full Codex TOML MCP migration, guarded permission mode, dynamic ACP harness registry,
-// ACP parity (subagents/rate-limits/guarded), and Live continuity.
+// ACP parity (subagents/rate-limits/guarded).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,6 @@ import { importMcps, scanMcps } from '../onboarding.mjs';
 import { needsApproval } from '../harness/guard.mjs';
 import { allHarnessIds, isKnownHarness, loadHarness } from '../harness/registry.mjs';
 import { openAcp } from '../harness/acp.mjs';
-import { appendLiveLog, LIVE_TOOLS, liveInstructions, recentLiveTurns } from '../live.mjs';
 
 test('memory.mjs: FTS5 supports Porter stemming, cross-field matching, BM25 soft-OR fallback, and disposable cache rebuild', () => {
   const root = mkdtempSync(join(tmpdir(), 'blank-mem-'));
@@ -259,25 +258,6 @@ test('harness/acp.mjs: supports guarded mode, subagent tool tracking, loaded() c
   assert.deepEqual(replies, [[10, { outcome: { outcome: 'selected', optionId: 'a1' } }]]);
   assert.ok(events.some(e => e.type === 'usage' && e.limit === true && e.resets > Date.now()));
   assert.ok(events.some(e => e.type === 'turn.ended' && e.reason === 'limit'));
-});
-
-test('live.mjs: recentLiveTurns injects continuous spoken history and exposes switch_harness + call_mcp', () => {
-  const root = mkdtempSync(join(tmpdir(), 'blank-live-cont-'));
-  try {
-    appendLiveLog(root, { role: 'user', text: 'Let us redesign the dock today' });
-    appendLiveLog(root, { role: 'assistant', text: 'Got it, I can kick off a thread for that.' });
-    const recent = recentLiveTurns(root, 6);
-    assert.equal(recent.length, 2);
-    assert.equal(recent[0].role, 'person');
-    const inst = liveInstructions({ root, harnesses: ['claude', 'codex'], threads: [], mcps: [{ name: 'github', builtin: false, enabled: true }] });
-    assert.match(inst, /Recent Live conversation/);
-    assert.match(inst, /redesign the dock today/);
-    assert.match(inst, /github/);
-    assert.ok(LIVE_TOOLS.some(t => t.name === 'switch_harness'));
-    assert.ok(LIVE_TOOLS.some(t => t.name === 'call_mcp'));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('tools/mcp.mjs: memory_search works directly over stdio JSON-RPC without shelling out', async () => {

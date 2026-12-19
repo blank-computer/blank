@@ -16,13 +16,11 @@ import { mask } from './mask.mjs';
 import { command, rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
 import { allHarnessIds, isKnownHarness, loadHarness } from './harness/registry.mjs';
-import { searchMemory } from './memory.mjs';
 import { syncImportedSessions } from './import.mjs';
 import { createMcpHub, safeTarget } from './mcp-hub.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
 import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, importMcps, isOnboarded, markOnboarded, moveMcps, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
-import { appendLiveLog, createLiveSession, liveInstructions, liveStatus, readLiveConfig, saveLiveConfig } from './live.mjs';
 import { createUsageTracker } from './usage.mjs';
 
 const PORT = Number(process.env.BLANK_PORT ?? 5070);
@@ -695,225 +693,9 @@ const http = createServer(async (req, res) => {
         pair: { ...pair, port: PORT },
         platform: detectPlatform(),
         voice: Boolean(await voice()),
-        live: liveStatus(root),
         feedbackDismissed: feedbackDismissed(root),
         identity: identity(),
       });
-    }
-    if (path === '/live/config' && req.method === 'GET') return json(res, 200, liveStatus(root));
-    if (path === '/live/config' && req.method === 'POST') {
-      let opts = {};
-      try { opts = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
-      const out = await saveLiveConfig(root, opts);
-      if (!out.ok) return json(res, 400, out);
-      const status = liveStatus(root);
-      for (const send of windows) send({ op: 'live', live: status });
-      return json(res, 200, out);
-    }
-    if (path === '/live/session' && req.method === 'POST') {
-      const list = await threads();
-      const instructions = liveInstructions({ appName: identity().name, model: readLiveConfig(root).model, harnesses: detected, threads: list, root, mcps: mcpHub.listServers() });
-      const sess = await createLiveSession(root, { instructions });
-      if (!sess.ok) return json(res, sess.status || 502, { error: sess.error });
-      return json(res, 200, sess);
-    }
-    if (path === '/live/log' && req.method === 'POST') {
-      let a = {};
-      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
-      appendLiveLog(root, { role: a.role === 'user' ? 'user' : 'assistant', text: a.text });
-      return json(res, 200, { ok: true });
-    }
-    if (path === '/live/tool' && req.method === 'POST') {
-      let a = {};
-      try { a = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
-      const name = String(a.name || '');
-      const args = a.args && typeof a.args === 'object' ? a.args : {};
-      const known = tid => validId(tid) && existsSync(threadDir(tid));
-      const cleanMask = v => JSON.parse(JSON.stringify(v, (_, x) => typeof x === 'string' ? mask(x) : x));
-      try {
-        if (name === 'list_threads') {
-          const all = await threads();
-          const now = Date.now();
-          const isDashboardActive = t => !t.parent && !t.archived && (
-            t.busy || t.asked?.length || t.blocked || t.interrupted || (now - Math.max(t.last?.t ?? t.created ?? 0, t.restored ?? 0) < 864e5)
-          );
-          const list = all.filter(t => args.include_archived ? true : isDashboardActive(t)).slice(0, 25).map(t => ({
-            id: t.id, title: t.title || 'Untitled', harness: t.harness,
-            state: t.busy ? `working: ${t.doing?.text ?? 'busy'}` : t.asked?.length ? 'waiting' : t.blocked ? `blocked: ${t.blocked.kind}` : t.interrupted ? 'interrupted' : 'idle',
-            archived: t.archived,
-            asked: (t.asked || []).map(q => ({ id: q.id, question: q.questions?.[0]?.question || q.title || '', options: (q.questions?.[0]?.options || q.options || []).map(o => typeof o === 'string' ? o : o.label) })),
-            shown: (t.shown || []).slice(-6).reverse().map((s, idx) => ({ index: idx, seq: s.seq, kind: s.kind || '', title: s.title || s.name || s.path || s.url || '', url: s.url || null, hasFile: Boolean(s.path) })),
-            last: t.last?.text ? t.last.text.slice(0, 280) : null,
-          }));
-          return json(res, 200, cleanMask({ ok: true, threads: list }));
-        }
-        if (name === 'read_thread') {
-          const tid = String(args.thread_id || '');
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          const limit = Math.max(1, Math.min(30, Number(args.turns) || 10));
-          const slice = readLogSlice(tid, null, null, true);
-          const meta = readMetaCached(tid);
-          const events = slice.events.slice(-limit).map(e => {
-            if (e.type === 'prompt') return { role: 'user', text: (e.blocks || []).filter(b => b.type === 'text').map(b => b.text).join('\n').slice(0, 500) };
-            if (e.type === 'message') return { role: 'assistant', text: String(e.text || '').slice(0, 700) };
-            if (e.type === 'question.asked') return { role: 'question', id: e.id, question: e.questions?.[0]?.question || '' };
-            if (e.type === 'answered') return { role: 'answer', text: typeof e.answer === 'string' ? e.answer : JSON.stringify(e.answer) };
-            if (e.type === 'shown') return { role: 'shown', title: e.title || e.path || e.url || '' };
-            return null;
-          }).filter(Boolean);
-          return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', harness: meta.harness, events }));
-        }
-        if (name === 'start_thread') {
-          const prompt = String(args.prompt || '').trim();
-          if (!prompt) return json(res, 200, { ok: false, error: 'prompt is required' });
-          const pick = args.harness && isKnownHarness(args.harness, root) ? args.harness : (detected[0] || 'claude');
-          if (detected.length && !detected.includes(pick)) return json(res, 200, { ok: false, error: `Harness ${pick} is not installed here (${detected.join(', ')})` });
-          const tid = randomUUID().slice(0, 8);
-          mkdirSync(threadDir(tid), { recursive: true });
-          const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-          const cwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim().replace(/^~(?=\/|$)/, homedir()) : homedir();
-          try { mkdirSync(cwd, { recursive: true }); } catch {}
-          writeMeta(tid, { harness: pick, cwd, mode: 'auto', created: Date.now(), ...(title ? { title } : {}) });
-          await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: prompt }] });
-          changed(tid);
-          return json(res, 200, cleanMask({ ok: true, id: tid, title: title || 'New thread', harness: pick }));
-        }
-        if (name === 'send_to_thread') {
-          const tid = String(args.thread_id || ''), prompt = String(args.prompt || '').trim();
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          if (!prompt) return json(res, 200, { ok: false, error: 'prompt is required' });
-          const meta = readMetaCached(tid);
-          await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: prompt }] });
-          changed(tid);
-          return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', harness: meta.harness }));
-        }
-        if (name === 'answer_question') {
-          const tid = String(args.thread_id || ''), qid = String(args.question_id || ''), ans = String(args.answer || '').trim();
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          if (!qid || !ans) return json(res, 200, { ok: false, error: 'question_id and answer are required' });
-          await sendToThread(tid, { op: 'respond', id: qid, answer: ans });
-          changed(tid);
-          return json(res, 200, { ok: true, id: tid, question_id: qid });
-        }
-        if (name === 'stop_thread') {
-          const tid = String(args.thread_id || '');
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          if (await alive(tid, 300)) await sendToThread(tid, { op: 'interrupt' });
-          return json(res, 200, { ok: true, id: tid });
-        }
-        if (name === 'close_thread') {
-          const tid = String(args.thread_id || '');
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          const meta = readMetaCached(tid);
-          await archiveThread(tid);
-          await archiveIdleChildren(tid);
-          return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', archived: true }));
-        }
-        if (name === 'search_memory') {
-          const q = String(args.query || '').trim();
-          const since = typeof args.since === 'string' && args.since.trim() ? args.since.trim() : null;
-          if (!q && !since) return json(res, 200, { ok: false, error: 'query or since is required' });
-          const found = searchMemory({ root, query: q, since });
-          return json(res, 200, { ok: true, results: mask(found.text || '').slice(0, 3200) || 'No matching memories found.' });
-        }
-        if (name === 'show_in_view') {
-          const tid = String(args.thread_id || '').trim();
-          if (tid && known(tid)) {
-            const meta = readMetaCached(tid);
-            let shownList = Array.isArray(meta.shown) && meta.shown.length ? [...meta.shown].reverse() : [];
-            if (!shownList.length) {
-              const slice = readLogSlice(tid, null, null, true);
-              shownList = slice.events.filter(e => e.type === 'shown' && (e.path || e.url)).reverse();
-            }
-            const idx = Math.max(0, Number(args.index) || 0);
-            const item = shownList[idx];
-            if (item) {
-              const kind = item.kind || (item.url ? 'page' : /\.(png|jpe?g|gif|webp|svg)$/i.test(item.path || '') ? 'image' : /\.(mp4|webm|mov)$/i.test(item.path || '') ? 'video' : /\.(mp3|wav|ogg|m4a)$/i.test(item.path || '') ? 'audio' : /\.html?$/i.test(item.path || '') ? 'page' : 'file');
-              let src = item.url || '';
-              if (!src && item.seq) {
-                if (kind === 'page' && item.path) {
-                  src = `/shown/${tid}/${item.seq}.${mac(tid, item.seq)}/${encodeURIComponent(basename(item.path))}`;
-                } else {
-                  src = `/file?thread=${encodeURIComponent(tid)}&seq=${item.seq}${kind === 'video' || kind === 'audio' ? '&stream=1' : ''}`;
-                }
-              }
-              const mime = item.mime || ({ image: 'image/png', video: 'video/mp4', audio: 'audio/mpeg', page: 'text/html' })[kind] || '';
-              if (src) {
-                return json(res, 200, cleanMask({
-                  ok: true,
-                  stage: {
-                    kind: 'media',
-                    mediaKind: kind,
-                    threadId: tid,
-                    threadTitle: meta.title || 'Thread',
-                    title: args.title || item.title || (item.path ? basename(item.path) : '') || meta.title || 'Shown',
-                    src,
-                    mime,
-                    isUrl: Boolean(item.url),
-                  },
-                }));
-              }
-            }
-          }
-          if (typeof args.url === 'string' && /^https?:\/\//i.test(args.url.trim())) {
-            return json(res, 200, cleanMask({
-              ok: true,
-              stage: { kind: 'media', mediaKind: 'page', title: args.title || args.url.trim(), src: args.url.trim(), mime: 'text/html', isUrl: true },
-            }));
-          }
-          return json(res, 200, { ok: false, error: 'No shown item found for that thread (or pass a valid https URL).' });
-        }
-        if (name === 'show_question') {
-          const tid = String(args.thread_id || '').trim();
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          const meta = readMetaCached(tid);
-          const list = Array.isArray(meta.asked) ? meta.asked : [];
-          const q = (args.question_id ? list.find(x => x.id === args.question_id) : null) || list[0];
-          if (!q) return json(res, 200, { ok: false, error: 'That thread has no waiting question right now.' });
-          return json(res, 200, cleanMask({
-            ok: true,
-            stage: { kind: 'question', threadId: tid, threadTitle: meta.title || 'Thread', harness: meta.harness, question: q },
-          }));
-        }
-        if (name === 'open_thread') {
-          const tid = String(args.thread_id || '').trim();
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          const meta = readMetaCached(tid);
-          return json(res, 200, cleanMask({ ok: true, id: tid, title: meta.title || 'Untitled', stage: { kind: 'thread', threadId: tid, title: meta.title || 'Untitled' } }));
-        }
-        if (name === 'open_browser') {
-          const u = typeof args.url === 'string' && args.url.trim() ? args.url.trim() : null;
-          return json(res, 200, { ok: true, stage: { kind: 'browser', url: u } });
-        }
-        if (name === 'clear_view') {
-          return json(res, 200, { ok: true, stage: { kind: 'clear' } });
-        }
-        if (name === 'switch_harness') {
-          const tid = String(args.thread_id || '').trim();
-          const harness = String(args.harness || '').trim();
-          if (!known(tid)) return json(res, 200, { ok: false, error: `No thread ${tid}` });
-          if (!isKnownHarness(harness, root) || (detected.length && !detected.includes(harness))) {
-            return json(res, 200, { ok: false, error: `Harness ${harness} is not installed here (${detected.join(', ')})` });
-          }
-          await command(tid, { op: 'switch', harness }, 'switched');
-          const follow = typeof args.prompt === 'string' ? args.prompt.trim() : '';
-          if (follow) await sendToThread(tid, { op: 'prompt', blocks: [{ type: 'text', text: follow }] });
-          changed(tid);
-          return json(res, 200, cleanMask({ ok: true, id: tid, harness, continued: Boolean(follow) }));
-        }
-        if (name === 'call_mcp') {
-          const srv = typeof args.server === 'string' ? args.server.trim() : '';
-          const tool = typeof args.tool === 'string' ? args.tool.trim() : '';
-          if (!srv) return json(res, 200, cleanMask({ ok: true, servers: mcpHub.listServers() }));
-          if (!tool) return json(res, 200, cleanMask(await mcpHub.probe(srv)));
-          const resTool = await mcpHub.callTool(srv, tool, args.arguments && typeof args.arguments === 'object' ? args.arguments : {});
-          const text = Array.isArray(resTool?.content) ? resTool.content.map(c => c.text ?? '').filter(Boolean).join('\n') : JSON.stringify(resTool);
-          return json(res, 200, cleanMask({ ok: true, server: srv, tool, result: text.slice(0, 3200) }));
-        }
-        return json(res, 400, { ok: false, error: `Unknown tool ${name}` });
-      } catch (e) {
-        return json(res, 200, { ok: false, error: String(e?.message || e) });
-      }
     }
     if (path === '/onboarding/feedback' && req.method === 'POST') {
       return json(res, 200, dismissFeedback(root));
@@ -1149,7 +931,7 @@ function window(ws, req) {
       if (msg.deltas) { slim = true; deltaWindows.add(send); }
       live = Boolean(msg.stream);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
-      send({ op: 'hello', voice: Boolean(await voice()), live: liveStatus(root), corners: preferredCorners(root), version, harnesses: detected, identity: identity() });
+      send({ op: 'hello', voice: Boolean(await voice()), corners: preferredCorners(root), version, harnesses: detected, identity: identity() });
       const cutoff = Date.now() - 600_000;
       for (const n of recentNotifies) if (n.t >= cutoff) send(n);
       return;

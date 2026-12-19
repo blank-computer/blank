@@ -1,5 +1,5 @@
 // Unified MCP config, secret-safe ${ENV_VAR} expansion, per-harness translation,
-// and a lightweight shared MCP hub/multiplexer so every thread and Live voice
+// and a lightweight shared MCP hub/multiplexer so all threads
 // share one backend connection per configured MCP server instead of spawning
 // duplicate child processes per thread.
 import { spawn } from 'node:child_process';

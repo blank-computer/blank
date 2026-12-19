@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyOnboarding, isOnboarded, markOnboarded, preferredCorners, scanComputer, scanMcps } from '../onboarding.mjs';
-import { appendLiveLog, liveInstructions, liveStatus, saveLiveConfig } from '../live.mjs';
 import { setupNote } from '../harness/instructions.mjs';
 import { moveItem, moveStatus, undoMoves } from '../tools/organize.mjs';
 import { tidy } from '../tools/tidy.mjs';
@@ -167,39 +166,6 @@ test('onboarding defaults to rounded corners, records square choice, and surface
     assert.equal(setupNote(root), '');
   } finally {
     rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('live voice config saves locally with masked status and logs spoken turns to ground truth', async () => {
-  const prevEnv = process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_API_KEY;
-  const root = mkdtempSync(join(tmpdir(), 'blank-live-'));
-  try {
-    assert.equal(liveStatus(root).configured, false);
-    const saved = await saveLiveConfig(root, { apiKey: 'sk-proj-testkey1234567890abcd', voice: 'cedar', validate: false });
-    assert.equal(saved.ok, true);
-    assert.equal(saved.configured, true);
-    assert.equal(saved.voice, 'cedar');
-    assert.equal(saved.keyHint, 'sk-pro…abcd');
-    assert.equal('apiKey' in saved, false);
-
-    appendLiveLog(root, { role: 'user', text: 'Use key sk-proj-secret12345678901234 to deploy' });
-    appendLiveLog(root, { role: 'assistant', text: 'Started a Claude thread on it.' });
-    const day = new Date().toLocaleDateString('sv');
-    const logRaw = readFileSync(join(root, 'record', `live-${day}`, 'log.jsonl'), 'utf8');
-    assert.ok(logRaw.includes('[redacted]'));
-    assert.ok(!logRaw.includes('secret12345678901234'));
-    assert.ok(logRaw.includes('Started a Claude thread on it.'));
-
-    const inst = liveInstructions({ appName: 'blank', harnesses: ['claude'], threads: [] });
-    assert.ok(inst.includes('show_in_view'));
-    assert.ok(inst.includes('start_thread'));
-
-    const removed = await saveLiveConfig(root, { remove: true });
-    assert.equal(removed.configured, false);
-  } finally {
-    if (prevEnv !== undefined) process.env.OPENAI_API_KEY = prevEnv;
-    rmSync(root, { recursive: true, force: true });
   }
 });
 

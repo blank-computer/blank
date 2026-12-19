@@ -585,23 +585,3 @@ test('GET /limits: behind the secret, universal across harnesses, and 404 on unk
   const body = await all.json();
   assert.equal(typeof body, 'object');
 });
-
-test('POST /live/tool: start_thread, send_to_thread, list_threads, and close_thread work over real thread sockets', async () => {
-  assert.equal((await fetch(`http://${base}/live/tool`, { method: 'POST', body: '{}' })).status, 401);
-  const tool = (name, args = {}) => fetch(`http://${base}/live/tool`, {
-    method: 'POST',
-    headers: { ...auth, 'content-type': 'application/json' },
-    body: JSON.stringify({ name, args }),
-  }).then(r => r.json());
-
-  const started = await tool('start_thread', { harness: 'claude', title: 'Live spawned task', prompt: 'hello from live' });
-  assert.equal(started.ok, true, started.error);
-  assert.ok(started.id);
-  const sent = await tool('send_to_thread', { thread_id: started.id, prompt: 'follow up from live' });
-  assert.equal(sent.ok, true, sent.error);
-  const listed = await tool('list_threads');
-  assert.equal(listed.ok, true);
-  assert.ok(listed.threads.some(t => t.id === started.id && t.title === 'Live spawned task'));
-  const closed = await tool('close_thread', { thread_id: started.id });
-  assert.equal(closed.ok, true, closed.error);
-});

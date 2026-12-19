@@ -81,9 +81,7 @@
 .download { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4v11m-5-5 5 5 5-5M5 20h14'/></svg>"); }
 .copy { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='11' height='11' rx='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></svg>"); }
 .copy.copied { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 13l4 4L19 7'/></svg>"); }
-.live-mute-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='3' width='6' height='11' rx='3'/><path d='M5 11a7 7 0 0 0 14 0M12 18v3'/></svg>"); }
-.live-mute-ico[aria-pressed="true"] { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 5.5a3 3 0 0 1 6 0v5.5M15 14a3 3 0 0 1-5.82 1.05M5 11a7 7 0 0 0 11.4 5.45M19 11a7 7 0 0 1-.46 2.5M12 18v3M3 3l18 18'/></svg>"); }
-.live-words-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M4 7h16M4 12h12M4 17h14'/></svg>"); }
+.replies-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M4 7h16M4 12h12M4 17h14'/></svg>"); }
 .icon, .mic { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--control); height: var(--control); border-radius: var(--r-round); }
 .icon::before, .mic::before { content: ''; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 @media (hover: hover) { .icon:hover { background: var(--fill); } }
@@ -159,13 +157,11 @@ a { color: var(--accent-mark); }
 #bar::after { content: ''; position: absolute; left: calc(12px - var(--dock-w)); right: 12px; bottom: 0; height: 1px; background: var(--sep); }
 /* The dashboard's dock: the floating island at the foot, and the card it grows into (Usage, Settings, or more apps than
    fit in it). #dash-bar is laid out at the card's own size; a clip moved by the compositor (never a width, height or
-   radius) shows only the dock until a card opens, the dock's icons staying on as the card's foot. Its five places are
-   44px each; Live's bead sits in the middle one, and while Live is on the four icons around it swap in place for its
-   controls, so the dock never changes width. Apps puts the person's apps in the dock's own place. */
+   radius) shows only the dock until a card opens, the dock's icons staying on as the card's foot. */
 :root { --dock-h: 58px; --home-w: 248px; --pill-w: var(--home-w); --dock-gap: max(24px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); }
 /* On phones, keep the floating dock slightly lower (28px) so it stays clear of the Working/Stop row above it. */
 @media (max-width: 759px) { :root { --dock-gap: max(28px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); } }
-#dash-bar { position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 28; width: min(calc(100% - 24px), 500px);
+#dash-bar { --home-w: 198px; --pill-w: var(--home-w); position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 28; width: min(calc(100% - 24px), 500px);
   max-height: calc(100% - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--dock-gap) - 20px);
   display: flex; flex-direction: column; pointer-events: none;
   --pill-r: min(var(--r-pill), calc(var(--dock-h) / 2)); --card-r: var(--r-surface);
@@ -224,38 +220,10 @@ a { color: var(--accent-mark); }
 #dash-bar .icon { width: 42px; height: 42px; color: var(--muted); }
 @media (hover: hover) { #dash-bar .icon:hover { background: var(--fill); color: var(--ink); } }
 #dash-bar .icon.active { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* A place holds its icon and, under it, Live's control for that place; one gives way to the other by scale and fade. */
+#dash-bar.no-apps { --home-w: 152px; }
 .slot { position: relative; width: 44px; height: 44px; flex: none; }
 .slot > * { position: absolute; inset: 1px; transition: opacity 0.22s, transform 0.42s var(--ease-fluid), visibility 0s, background-color 0.2s, color 0.2s; }
-.slot > .live-ctrl, #dash-bar.dock-live .slot > .home-nav { opacity: 0; transform: scale(0.55); visibility: hidden; pointer-events: none; transition: opacity 0.16s, transform 0.3s var(--ease-fluid), visibility 0s 0.3s; }
-#dash-bar.dock-live .slot > .live-ctrl { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity 0.24s 0.06s, transform 0.42s var(--ease-fluid) 0.04s, visibility 0s; }
-#dash-bar .live-mute-ico[aria-pressed="true"] { color: var(--record); background: color-mix(in srgb, var(--record) 12%, transparent); }
-#dash-bar .live-words-ico[aria-pressed="true"] { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-#dash-bar .live-end-ico { color: var(--record); }
-#dash-bar .live-end-ico:hover { background: color-mix(in srgb, var(--record) 12%, transparent); color: var(--record); }
-/* Live: the places beside the bead turn into its three controls ([mute] (bead) [words] [end], his word, 19 Dec); the
-   dock narrows to them by its clip and its row slides to keep them centred, both moved by the compositor. Its state is
-   said to screen readers only: nothing in the dock moves for show. */
-#dash-bar.dock-live { --pill-w: 202px; --pill-k: 0.8145; }
-#dash-bar.dock-live:not(.dock-strip) #dash-home { transform: translateX(-23px); }
-#dash-bar.no-apps.dock-live:not(.dock-strip) #dash-home { transform: none; }
-#dash-bar.no-apps.dock-live { --pill-k: 1; }
-#dash-home [hidden] { display: none !important; }
-#live-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#dash.dock-card-open :is(#home-top, #home-stage, #feedback) { opacity: 0; pointer-events: none; transition: opacity 0.24s; }
-/* Live: a quiet cobalt outline ring in the dock's middle place. Only while Live is on does the WebGL orb mount over it. */
-.live-hero { position: relative; display: grid; place-items: center; flex: none; width: 48px; height: 44px; border-radius: min(var(--r-pill), 22px); touch-action: manipulation; }
-.bead { position: relative; width: 22px; height: 22px; border-radius: 50%; display: block;
-  border: 2px solid var(--accent-deep); background: transparent;
-  transition: transform 0.3s var(--ease-fluid), border-color 0.2s, box-shadow 0.2s; }
-.live-hero:hover .bead { border-color: var(--accent-mark); box-shadow: 0 0 0 3px rgb(100 128 250 / 0.14); }
-.live-hero:active .bead { transform: scale(0.92); }
-.live-hero.live-on .bead { transform: scale(1.12); border-color: var(--accent-mark); box-shadow: 0 0 0 4px rgb(100 128 250 / 0.18); }
-.live-hero > .orb-canvas { position: absolute; left: 7px; top: 5px; width: 34px; height: 34px; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
-.live-hero.orb-ready > .orb-canvas { opacity: 1; }
-
-/* Calm voice-first home screen: ONE unified fluidly morphing Threads card up top,
-   open centre space for Live, and a minimal symmetric morphing dock at the foot. */
+#dash.dock-card-open :is(#home-top, #feedback) { opacity: 0; pointer-events: none; transition: opacity 0.24s; }
 #main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px);
   display: flex; flex-direction: column; align-items: center; overflow: clip;
   margin-top: calc(0px - var(--shell-top, 0px));
@@ -306,67 +274,8 @@ a { color: var(--accent-mark); }
 #list:has(#threads:empty):has(#invite[hidden]) { display: none; }
 /* No duplicate "Threads" heading inside the unified card (the top header already names it). */
 #list > .label { display: none; }
-/* With the card open it has the dashboard to itself; while it or Live is open the one-time note keeps out of the way. */
-#dash.drawer-open :is(#home-stage, #feedback), #dash.live-active #feedback { display: none; }
-/* The open centre: empty and calm until Live pulls something into view (a picture, a page, a question), its words
-   (when asked for) or what it has just done. It scrolls in itself, edge to edge and on under the Live bar and the dock
-   (what scrolls passes under their frost, and its cards' soft shadows never meet its edge); what it shows keeps to the
-   column, centred while it fits and from its top when it does not. */
-#dash > #home-stage { flex: 1 1 auto; align-self: stretch; max-width: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  margin: 0 -16px calc(0px - var(--dash-foot)); padding: 16px 16px calc(var(--dash-foot) + 16px);
-  display: flex; flex-direction: column; align-items: center; gap: 14px; }
-:where(#home-stage) > * { max-width: var(--col); margin-block: auto; }
-.live-surface { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; animation: enter 0.22s ease-out; }
-.live-controls { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.live-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: 100%; }
-.live-chips:empty { display: none; }
-.live-chip { padding: 6px 12px; border-radius: var(--r-pill); background: var(--frost-solid);
-  box-shadow: var(--frost-shadow); font: 500 12.5px var(--ui); color: var(--ink); }
-button.live-chip:hover { filter: brightness(1.03); }
-.live-words { flex: none; width: 100%; max-width: 560px; max-height: min(190px, 34vh); overflow-y: auto; padding: 12px 14px; border-radius: var(--c);
-  background: var(--frost-solid); box-shadow: var(--frost-shadow); }
-.live-words:empty::before { content: 'Words appear here as you talk.'; color: var(--muted); font-size: 14px; }
-.live-w { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
-.live-w:last-child { margin-bottom: 0; }
-.live-w.mine { color: var(--accent-mark); font-weight: 500; }
-#live-card-slot { width: 100%; margin-block: auto; }
-.stage-card { width: 100%; border-radius: var(--c-surface); overflow: hidden; background: var(--frost-solid); box-shadow: var(--frost-shadow); animation: enter 0.2s ease-out; }
-.stage-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--sep); }
-.stage-card-title { font: 500 14px var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stage-card-head .close { flex: none; width: 32px; height: 32px; color: var(--muted); }
-.stage-card-head .close::before { width: 18px; height: 18px; }
-.stage-card-body { padding: 12px; }
-.stage-card-body img, .stage-card-body video { display: block; width: 100%; max-height: 52vh; object-fit: contain; border-radius: var(--c-s); background: #111; }
-.stage-card-body iframe { display: block; width: 100%; height: min(52vh, 480px); border: 0; border-radius: var(--c-s); background: #fff; }
-.stage-card-body .ask { margin: 0; box-shadow: none; background: transparent; }
+#dash.drawer-open #feedback { display: none; }
 
-/* Live's controls live directly inside #dash-bar around the orb (no separate bar above the dock). */
-
-/* Inline Live voice setup card inside center stage */
-.live-setup-card { width: 100%; max-width: 420px; padding: 18px 20px; border-radius: var(--c-surface);
-  background: var(--frost-solid); box-shadow: var(--frost-shadow); animation: enter 0.2s ease-out; }
-.live-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.live-badge { display: inline-flex; align-items: center; gap: 8px; font: 500 15px var(--title); }
-.live-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
-.live-dot.idle { animation: none; opacity: 0.65; }
-.live-lead { margin: 0 0 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }
-.live-setup { display: flex; flex-direction: column; gap: 8px; }
-.live-label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
-.live-setup input, .live-setup select, .live-settings input, .live-settings select { width: 100%; padding: 9px 12px; border-radius: var(--c-s); border: 1px solid var(--sep-strong); background: rgb(255 255 255 / 0.65); font-size: 14px; }
-.live-err { margin: 2px 0 0; font-size: 13px; color: var(--record); }
-.live-note { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
-.live-settings { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.live-settings-row { display: flex; gap: 8px; align-items: center; }
-.live-settings-row input { flex: 1; min-width: 0; }
-
-/* Live, from inside a thread: a small frosted pill under the thread's head (clear of its ⋯), back to the dashboard;
-   the thread's first words keep below it. */
-#app.live-on:not(.home) #log { padding-top: 44px; }
-#live-pill { position: fixed; top: calc(var(--app-top, 0px) + var(--shell-top, 0px) + var(--bar) + 8px); left: 50%; translate: -50% 0; z-index: 45;
-  display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: var(--r-pill);
-  background: var(--frost-solid); box-shadow: var(--frost-shadow);
-  font: 500 13px var(--ui); color: var(--ink); }
-.live-pill-status { color: var(--muted); font-weight: 400; }
 .titles { flex: 1; min-width: 0; }
 #title { margin: 0; font: 500 16px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #model { margin: 0; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -897,9 +806,9 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; }
 .field > span { font-size: 13.5px; font-weight: 500; color: var(--muted); }
-.field input, .field select, .live-settings input, .live-settings select { flex: 1; min-width: 0; min-height: 40px; padding: 0 14px; border-radius: var(--c-s); border: 1px solid rgb(255 255 255 / 0.72); background: rgb(255 255 255 / 0.62); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04); font-size: 14.5px; outline: none; transition: border-color 0.16s, background-color 0.16s; }
-.field input:focus, .field select:focus, .live-settings input:focus, .live-settings select:focus { border-color: var(--accent); background: rgb(255 255 255 / 0.88); }
-.field select, .live-settings select { appearance: none; -webkit-appearance: none; padding-right: 34px;
+.field input, .field select { flex: 1; min-width: 0; min-height: 40px; padding: 0 14px; border-radius: var(--c-s); border: 1px solid rgb(255 255 255 / 0.72); background: rgb(255 255 255 / 0.62); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04); font-size: 14.5px; outline: none; transition: border-color 0.16s, background-color 0.16s; }
+.field input:focus, .field select:focus { border-color: var(--accent); background: rgb(255 255 255 / 0.88); }
+.field select { appearance: none; -webkit-appearance: none; padding-right: 34px;
   background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233D3B3B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
   background-repeat: no-repeat; background-position: right 11px center; background-size: 15px 15px; }
 .value { font-size: 15px; }

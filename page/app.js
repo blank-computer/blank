@@ -7,7 +7,6 @@ import { renderMarkdown } from './markdown.js';
 import { mark, harnessName } from './marks.js';
 import { canRecord, startRecording, stopRecording, recording, readying } from './voice.js';
 import { makeBrowser } from './browse.js';
-import { createLive } from './live.js';
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -23,7 +22,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], limits: {}, voice: null, live: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false };
+const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -120,7 +119,6 @@ function receive(msg) {
     state.version ??= msg.version;
     if (msg.identity) ownIdentity(msg.identity);
     if (msg.corners) { state.corners = msg.corners; corners(); }
-    if (msg.live) state.live = msg.live;
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); syncDockSlots(); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
   else if (msg.op === 'threads') {
@@ -129,7 +127,6 @@ function receive(msg) {
   }
   else if (msg.op === 'thread') gotThread(msg.thread);
   else if (msg.op === 'identity') ownIdentity(msg.identity);
-  else if (msg.op === 'live') { state.live = msg.live; syncDockSlots(); }
   else if (msg.op === 'created') { creating.get(msg.ref)?.(msg.thread); creating.delete(msg.ref); }
   else if (msg.op === 'switched') flash(`Switched to ${harnessName(msg.harness)}. Send a message to continue.`);
   else if (msg.op === 'read') gotRead(msg);
@@ -143,16 +140,7 @@ function receive(msg) {
 // ---- the dashboard: Waiting on you, Working, Threads ----
 function gotThread(updated) {
   const idx = state.threads.findIndex(t => t.id === updated.id);
-  const prev = idx >= 0 ? state.threads[idx] : null;
   if (idx >= 0) state.threads[idx] = updated; else state.threads.unshift(updated);
-  if (live.isActive() && !updated.archived) {
-    const newAsked = (updated.asked || []).find(q => !q.offer && !(prev?.asked || []).some(p => p.id === q.id));
-    if (newAsked) {
-      live.notifyThreadEvent({ id: updated.id, title: updated.title || 'Thread', kind: 'asked', text: newAsked.questions?.[0]?.question || newAsked.title || '' });
-    } else if (prev?.busy && !updated.busy && updated.last?.text) {
-      live.notifyThreadEvent({ id: updated.id, title: updated.title || 'Thread', kind: 'done', text: updated.last.text.slice(0, 260) });
-    }
-  }
   gotThreads(state.threads);
 }
 function gotThreads(threads, full = false) {
@@ -439,7 +427,6 @@ function enter(entry, pop) {
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
   $('app').classList.remove('home');
-  live.syncView();
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
@@ -475,7 +462,6 @@ function goHome(pop) {
   syncViewing();
   $('app').classList.add('home');
   $('dash').scrollTop = state.dashTop;
-  live.syncView();
   drawBar(); drawWorking(); drawDash();
 }
 addEventListener('popstate', e => {
@@ -1817,7 +1803,6 @@ function drawInstructions(instBox, files) {
 // Built once and kept, at home in the dock's card and in a thread's sheet alike; opening it again only asks for what
 // may have changed, and draws again only what did, once the card has finished opening.
 let settingsView = null;
-const capital = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 function buildSettingsContent() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
@@ -1838,7 +1823,7 @@ function buildSettingsContent() {
   const drawValues = () => {
     const hs = settingsCache.harnesses, signed = hs?.filter(x => x.signedIn).length;
     if (vals.agents) vals.agents.textContent = hs ? `${signed} signed in` : '';
-    if (vals.voice) vals.voice.textContent = state.live?.configured ? capital(state.live.voice || 'marin') : state.live ? 'Not set up' : '';
+    if (vals.voice) vals.voice.textContent = state.voice == null ? '' : state.voice ? 'On' : 'Not set up';
     const m = settingsCache.mcps;
     if (vals.mcp) vals.mcp.textContent = m ? `${1 + (m.servers?.length ?? 0)} · shared` : '';
     const inst = settingsCache.instructions;
@@ -1852,70 +1837,16 @@ function buildSettingsContent() {
       ? 'On: recordings are heard on this computer, offline.'
       : 'Not set up yet. Ask any agent to set up voice (it downloads a ~480 MB offline speech model).';
   };
-  const liveBox = h('div', 'live-settings');
-  const drawLiveSettings = info => {
-    const st = info || state.live || {};
-    const statusLine = h('p', 'hint', st.configured ? `Connected (${st.keyHint || 'OpenAI'}) · ${st.model || 'gpt-realtime-2.1'}` : 'Not connected yet — add an OpenAI API key to talk live.');
-    const keyRow = h('div', 'live-settings-row');
-    const keyIn = Object.assign(h('input'), { type: 'password', placeholder: st.configured ? 'Replace OpenAI API key (sk-…)' : 'OpenAI API key (sk-…)', autocomplete: 'off', spellcheck: false });
-    const saveKey = h('button', 'fill', 'Save');
-    const errLine = h('p', 'live-err'); errLine.hidden = true;
-    const modelSel = h('select');
-    const models = st.models || ['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gpt-realtime-2', 'gpt-realtime'];
-    for (const m of (st.model && !models.includes(st.model) ? [st.model, ...models] : models)) {
-      modelSel.append(Object.assign(h('option', null, m), { value: m, selected: m === (st.model || 'gpt-realtime-2.1') }));
-    }
-    modelSel.onchange = async () => {
-      if (!st.configured) return;
-      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ model: modelSel.value }) }).then(x => x.json()).catch(() => null);
-      if (r?.ok) { state.live = r; drawLiveSettings(r); flash(`Live model set to ${r.model}.`); }
-    };
-    const voiceSel = h('select');
-    for (const v of (st.voices || ['marin', 'cedar', 'ash', 'ballad', 'coral', 'sage', 'verse'])) {
-      const o = Object.assign(h('option', null, v[0].toUpperCase() + v.slice(1)), { value: v, selected: v === (st.voice || 'marin') });
-      voiceSel.append(o);
-    }
-    voiceSel.onchange = async () => {
-      if (!st.configured) return;
-      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ voice: voiceSel.value }) }).then(x => x.json()).catch(() => null);
-      if (r?.ok) { state.live = r; drawValues(); flash(`Live voice set to ${r.voice}.`); }
-    };
-    saveKey.onclick = async () => {
-      const val = keyIn.value.trim();
-      if (!val) return;
-      saveKey.disabled = true; saveKey.textContent = 'Checking…'; errLine.hidden = true;
-      const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: val, model: modelSel.value, voice: voiceSel.value }) }).then(x => x.json()).catch(() => ({ ok: false, error: 'Could not save key.' }));
-      saveKey.disabled = false; saveKey.textContent = 'Save';
-      if (!r?.ok) { errLine.textContent = r?.error || 'Rejected.'; errLine.hidden = false; return; }
-      state.live = r;
-      syncDockSlots();
-      drawLiveSettings(r);
-      drawValues();
-      flash('Live voice connected.');
-    };
-    keyRow.append(keyIn, saveKey);
-    const parts = [statusLine, keyRow, field('Model', modelSel), field('Voice', voiceSel), errLine];
-    if (st.configured && st.source === 'file') {
-      const rm = h('button', 'wide', 'Remove API key');
-      rm.onclick = async () => {
-        const r = await fetch('/live/config', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ remove: true }) }).then(x => x.json()).catch(() => null);
-        if (r?.ok) { state.live = r; syncDockSlots(); drawLiveSettings(r); drawValues(); flash('Live voice key removed.'); }
-      };
-      parts.push(rm);
-    }
-    liveBox.replaceChildren(...parts);
-  };
-  drawLiveSettings(state.live);
   const pages = {
     agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
-    voice: ['Live voice', [subcard(null, liveBox), subcard('Local voice', localVoice)]],
+    voice: ['Dictation', [subcard('Local voice', localVoice)]],
     mcp: ['MCP servers', [subcard(null, mcpBox), h('p', 'hint page-note', 'Set once in ~/.blank/mcp.json and shared by every agent on this computer. Ask any agent to add a server.')]],
     instructions: ['Instructions', [subcard(null, instBox)]],
     devices: ['Devices', [subcard(null, pairBox)]],
   };
   const look = [
     ['look-ico', 'Corners', seg('corners', state.corners || 'rounded', [['rounded', 'Rounded'], ['square', 'Square']], corners)],
-    ['live-words-ico', 'Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })],
+    ['replies-ico', 'Replies', seg('replies', 'whole', [['whole', 'Whole'], ['live', 'Live']], () => { const on = streamOn(); send({ op: 'stream', on }); if (!on) clearLive(); })],
   ];
   // Asked at once; what comes back is drawn once the card has finished opening, so nothing is laid out while it moves.
   let calm = 0;
@@ -2017,7 +1948,7 @@ function settingsPanel() {
   for (const [id, [title, els]] of Object.entries(pages)) mountPage(id, title, els);
   const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
   list.append(
-    group(row('agents', 'agents-ico', 'Agents'), row('voice', 'voice-ico', 'Live voice'), row('mcp', 'plug', 'MCP servers')),
+    group(row('agents', 'agents-ico', 'Agents'), row('voice', 'voice-ico', 'Dictation'), row('mcp', 'plug', 'MCP servers')),
     group(...look.map(lookRow)),
     group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
     pluginGroup,
@@ -2387,21 +2318,13 @@ function appIconEl(a) {
   }
   return Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' });
 }
-// Adaptive opening dock: only show Live when configured and Apps when at least one app exists,
-// sizing the pill cleanly around the visible slots with zero empty gaps.
 function syncDockSlots() {
-  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot'), liveBtn = $('home-live'), railApps = $('apps');
+  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot'), railApps = $('apps');
   if (!bar) return;
-  const hasApps = appsLoaded ? visibleApps(appsCache).length > 0 : (appsCache.length > 0 || true);
-  const hasLive = state.live ? Boolean(state.live.configured) : true;
+  const hasApps = !appsLoaded || visibleApps(appsCache).length > 0;
   if (appsSlot) appsSlot.hidden = !hasApps;
   if (railApps) railApps.hidden = !hasApps;
-  if (liveBtn) liveBtn.hidden = !hasLive;
   bar.classList.toggle('no-apps', !hasApps);
-  const slots = (hasApps ? 1 : 0) + 3; // apps? + browser + settings + usage
-  const count = slots + (hasLive ? 1 : 0);
-  const w = slots * 44 + (hasLive ? 48 : 0) + Math.max(0, count - 1) * 2 + 16;
-  bar.style.setProperty('--home-w', `${w}px`);
   if (!hasApps && dockMode === 'apps') closeDock(true);
 }
 async function loadApps() {
@@ -2855,7 +2778,7 @@ function setDockMode(next, view = null, instant = false) {
   if (row) {
     strip.replaceChildren(...view.els);
     strip.hidden = false;
-    const baseW = parseFloat(getComputedStyle(bar).getPropertyValue('--home-w')) || 248;
+    const baseW = parseFloat(getComputedStyle(bar).getPropertyValue('--home-w'));
     const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth); // the one layout this takes
     bar.style.setProperty('--pill-w', `${w}px`);
     bar.style.setProperty('--pill-k', (w / baseW).toFixed(4));
@@ -2923,31 +2846,10 @@ if ($('threads-group')) new ResizeObserver(([e]) => {
 $('threads-pill')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('dash')?.addEventListener('click', e => {
-  if (e.target === $('dash') || e.target === $('home-stage') || e.target === $('home-top')) {
+  if (e.target === $('dash') || e.target === $('home-top')) {
     if (state.drawerOpen) setDrawer(false);
     if (dockMode) closeDock();
   }
-});
-
-const live = createLive({
-  headers: () => auth,
-  getStatus: () => state.live,
-  onStatus: s => { state.live = s; },
-  onOpenThread: id => openThread(id),
-  onOpenBrowser: url => openBrowser(url),
-  onAnswerQuestion: (tid, qid, ans) => send({ op: 'respond', thread: tid, id: qid, answer: ans }),
-  renderQuestionCard: (item, onPick) => {
-    const q = { ...item.question, thread: item.threadId, title: item.threadTitle, harness: item.harness };
-    return askCard(q, (tid, id, ans) => { onPick(tid, id, ans); });
-  },
-  onStage: () => setDrawer(false), // what it pulls into view is seen, not left under the open Threads card
-  flash,
-});
-globalThis.blank.orb = () => live.orb(); // for the proofs: how the dock's orb is drawn and what it hears
-$('home-live')?.addEventListener('click', () => {
-  if (state.drawerOpen) setDrawer(false);
-  if (dockMode) closeDock();
-  live.toggle();
 });
 
 drawUsage();

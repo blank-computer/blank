@@ -23,7 +23,7 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
 ## Why blank
 
 - **One memory that belongs to no harness.** Every thread's conversation is kept verbatim as local JSONL in `~/.blank`: what you send, each agent's replies, its `ask`s, and copies of the files it `show`s you. Tool calls and their output are not kept. A disposable SQLite FTS5 index accelerates keyword and chronological search (`node ~/blank/search.mjs` and the `memory_search` tool) and can be deleted and rebuilt from the JSONL files at any time. No summaries, no embeddings, no vendor's session store: switch labs, or stop using blank, and the memory stays readable.
-- **One shared MCP hub (`~/.blank/mcp.json`).** Configure an MCP server once and share it across Claude Code, Codex, Antigravity, and Live voice through `mcp-hub.mjs` instead of duplicating configs and processes per harness.
+- **One shared MCP hub (`~/.blank/mcp.json`).** Configure an MCP server once and share it across Claude Code, Codex, and Antigravity through `mcp-hub.mjs` instead of duplicating configs and processes per harness.
 - **Make it yours without forking.** Say what you want changed and the agent you are talking to writes it into your own files, outside the code, where updates never touch them:
   - the system's name and icon (`name`, `icon.png` or `icon.svg`)
   - a theme (`theme.css`, loaded after the built-in styles, so it can restyle any part of the interface)
@@ -33,7 +33,7 @@ Free, MIT licensed, no account, no cloud of ours, no frontend build step. Websit
   - plugins (`plugins/`: your own server routes, tools for agents, and words for the threads you choose)
 
   You keep taking updates and keep your changes. The code itself is small plain ES modules with no build step, so an agent can read the whole thing.
-- **Phone, desk, and voice as equals.** The same threads and the same interface on both: a web page, an Electron desk app and an Android app, all talking to the server on your computer privately over Tailscale. Optional real-time speech-to-speech **Live** voice (`live.mjs`) acts as a calm front door that dispatches work to background threads and pulls visuals into view, alongside optional offline speech-to-text.
+- **Phone, desk, and voice as equals.** The same threads and the same interface on both: a web page, an Electron desk app and an Android app, all talking to the server on your computer privately over Tailscale. Optional offline dictation runs on your computer.
 - **Each lab's own runtime, signed in with your own account.** blank drives the official harnesses: Claude Code through Anthropic's official Agent SDK, Codex through `codex app-server`, and Antigravity over the Agent Client Protocol — plus any declarative ACP CLI in `~/.blank/harnesses.json`. You sign in through each harness's own flow; blank never reads or stores a credential.
 - **Usage limits in one place.** Each signed-in harness's own usage windows (5-hour, weekly and the like, as the harness reports them) and plan, side by side.
 - **Switch labs mid-thread.** Continue a thread with another harness; the new agent receives up to the latest 48,000 characters of the conversation and is told how to search the rest (see [what carries over](#switch-agents-in-a-thread)).
@@ -171,7 +171,6 @@ Small, plain ES modules, zero frontend build step:
 server.mjs       serves the page and relays between windows and threads (127.0.0.1:5070)
 thread.mjs       one thread: runs a harness, writes its log, answers on a socket
 harness/         one adapter per harness (claude, codex, antigravity/ACP, pi/RPC, custom ACP registry)
-live.mjs         optional real-time speech-to-speech voice front door (WebRTC Realtime)
 memory.mjs       disposable SQLite FTS5 cache over verbatim JSONL ground truth
 mcp-hub.mjs      shared MCP hub translating ~/.blank/mcp.json across every harness
 tools/mcp.mjs    the kernel tools every agent gets: show, ask, notify, browser, title, memory_search, thread_*

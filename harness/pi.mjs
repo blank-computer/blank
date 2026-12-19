@@ -119,7 +119,7 @@ export function signIn({ provider = 'openai-codex', agentDir = defaultAgent, sta
       const dev = /Open\s+(https:\/\/\S+)\s+and enter code:\s*([A-Z0-9-]{4,})/i.exec(clean);
       if (dev) return succeed({ url: dev[1], code: dev[2], done, close });
       const urlOnly = /Open this URL to sign in:\s*(https:\/\/\S+)/i.exec(clean);
-      if (urlOnly && /paste the final redirect URL|Complete (?:sign-in|login) in your browser/i.test(clean)) {
+      if (urlOnly && /paste the final (?:redirect )?URL|(?:Continue with .+?|Complete (?:sign-in|login)) in your browser/i.test(clean)) {
         return succeed({ url: urlOnly[1], paste: true, send, done, close });
       }
     };

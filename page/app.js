@@ -2263,8 +2263,13 @@ const expiresWhen = t => {
   return t - Date.now() < 6 * 864e5 ? when(t) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 const leftOf = w => Math.max(0, Math.round((1 - w.used) * 100));
+function spanOf(name) {
+  const n = String(name).replace(/\s*\(.*\)$/, ''), m = /^(\d+) (minute|hour|day)s?$/.exec(n);
+  return /^Week\b/i.test(n) ? 7 * 864e5 : m ? m[1] * { minute: 6e4, hour: 36e5, day: 864e5 }[m[2]] : null;
+}
 function usageGroup(harness, live) {
   const card = h('section', 'subcard usage-group');
+  card.dataset.harness = harness;
   const head = h('div', 'usage-head'), who = h('div', 'usage-who');
   who.append(mark(harness), h('span', 'usage-name', harnessName(harness)));
   head.append(who);
@@ -2275,9 +2280,12 @@ function usageGroup(harness, live) {
     card.append(h('p', 'usage-empty', 'No numbers yet'));
   } else {
     const bars = h('div', 'usage-bars');
+    const now = Date.now();
     for (const w of windows) {
       const left = leftOf(w), low = left < 20, hit = w.used >= 1;
       const row = h('div', `usage-row${low ? ' high' : ''}`);
+      row.dataset.harness = harness;
+      row.dataset.window = w.name;
       const top = h('div', 'usage-row-head'), right = h('div', 'usage-row-right');
       top.append(h('span', 'usage-win', w.name));
       if (hit && w.resets) right.append(h('span', 'usage-reset', `Continues ${when(w.resets)}`));
@@ -2287,6 +2295,16 @@ function usageGroup(harness, live) {
       const track = h('div', 'usage-track'), fill = h('div', 'usage-fill');
       fill.style.width = `${left}%`;
       track.append(fill);
+      const span = w.resets > now ? spanOf(w.name) : null;
+      if (span) {
+        const pace = Math.max(0, Math.min(1, (w.resets - now) / span));
+        if (pace > 0.02 && pace < 0.98) {
+          const tick = h('span', 'usage-pace');
+          tick.style.left = `${(pace * 100).toFixed(1)}%`;
+          tick.title = `Linear pace · ${Math.round(pace * 100)}% of window left`;
+          track.append(tick);
+        }
+      }
       row.append(top, track);
       bars.append(row);
     }

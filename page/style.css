@@ -691,7 +691,7 @@ button.rowi:active { background: var(--fill); }
 .mcp-empty, .mcp-note { margin: 8px 0 0; }
 .mcp-note { margin: 0 4px; }
 .plug { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5'/></svg>"); }
-/* Usage: one calm grouped card per agent, with roomy horizontal quota lines showing remaining allowance and reset time. */
+/* Usage: one calm grouped card per agent, with inline graphite gauges (Opus 5.5 Inline Gauge), a subtle linear pace tick, and cobalt reserved for tight windows. */
 .usage-card { display: flex; flex-direction: column; gap: 12px; }
 .usage-group { gap: 12px; }
 .usage-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -699,19 +699,20 @@ button.rowi:active { background: var(--fill); }
 .usage-who .mark { width: 18px; height: 18px; flex: none; }
 .usage-name { font: 500 15px/1.2 var(--title); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .usage-plan { font: 500 12px/1.2 var(--ui); color: var(--muted); white-space: nowrap; }
-.usage-bars { display: flex; flex-direction: column; gap: 12px; }
-.usage-row { display: flex; flex-direction: column; gap: 6px; }
-.usage-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.usage-win { font: 500 13.5px/1.25 var(--ui); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage-row-right { display: inline-flex; align-items: baseline; gap: 8px; flex: none; }
-.usage-reset { font: 400 12px/1.2 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.usage-pct { font: 600 13.5px/1.2 var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; min-width: 3.1em; text-align: right; }
+.usage-bars { display: flex; flex-direction: column; gap: 0; margin: -6px 0 -4px; }
+.usage-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 3.1em; column-gap: 12px; align-items: center; padding: 8px 0; }
+.usage-row + .usage-row { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.usage-row-head, .usage-row-right { display: contents; }
+.usage-win { grid-column: 1; grid-row: 1; font: 500 13.5px/1.25 var(--ui); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-reset { grid-column: 1; grid-row: 2; margin-top: 2px; font: 400 11.5px/1.2 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-pct { grid-column: 3; grid-row: 1 / span 2; font: 500 13.5px/1.2 var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
 .usage-row.high .usage-pct { color: var(--accent-mark); }
-.usage-track { height: 7px; border-radius: var(--r-pill); background: var(--fill-2); overflow: hidden; }
-.usage-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent-fill); transition: width 0.35s var(--ease-fluid); }
-.usage-row.high .usage-fill { background: var(--accent-mark); }
+.usage-track { position: relative; grid-column: 2; grid-row: 1 / span 2; height: 3px; border-radius: 2px; background: var(--fill-2); }
+.usage-fill { height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--ink) 78%, transparent); transition: width 0.35s var(--ease-fluid); }
+.usage-row.high .usage-fill { background: var(--accent-deep); }
+.usage-pace { position: absolute; top: -3px; bottom: -3px; width: 1.5px; margin-left: -0.75px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 42%, transparent); box-shadow: 0 0 0 1px var(--frost-solid); pointer-events: none; }
 .usage-empty { margin: 0; font: 400 13px/1.3 var(--ui); color: var(--muted); }
-.usage-meta { margin: 0; padding-top: 8px; border-top: 1px solid var(--sep); font: 400 12px/1.35 var(--ui); color: var(--muted); }
+.usage-meta { margin: 0; padding-top: 9px; border-top: 1px solid var(--sep); font: 400 12px/1.35 var(--ui); color: var(--muted); }
 /* Native app card rings (e.g. Health recovery/strain/sleep). */
 .rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; padding-top: 4px; }
 .rg { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; min-width: 0; }

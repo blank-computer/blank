@@ -202,3 +202,34 @@ test('live voice config saves locally with masked status and logs spoken turns t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('moveMcps brings harness MCP servers into blank and switches the originals off with backups', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { moveMcps } = await import('../onboarding.mjs');
+  const home = mkdtempSync(join(tmpdir(), 'blank-mv-')), root = join(home, '.blank');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { higgs: { command: 'higgs', args: ['mcp'] } }, other: 1 }));
+  mkdirSync(join(home, '.codex'));
+  writeFileSync(join(home, '.codex', 'config.toml'), 'model = "x"\n\n[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\n\n[mcp_servers.higgs]\ncommand = "higgs"\nenabled = true\n');
+  mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'antigravity', 'mcp_config.json'), JSON.stringify({ mcpServers: { linear: { serverUrl: 'x', url: 'https://mcp.linear.app/mcp' } } }));
+
+  const r = moveMcps(root, home);
+  assert.deepEqual(r.added.sort(), ['higgs', 'linear']);
+  const mine = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8')).mcpServers;
+  assert.equal(mine.higgs.command, 'higgs');
+  const claude = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8'));
+  assert.deepEqual(claude.mcpServers, {});
+  assert.equal(claude._blankMovedMcpServers.higgs.command, 'higgs');
+  assert.equal(claude.other, 1);
+  const toml = readFileSync(join(home, '.codex', 'config.toml'), 'utf8');
+  assert.match(toml, /\[mcp_servers\.linear\]\nenabled = false\n/);
+  assert.match(toml, /\[mcp_servers\.higgs\]\ncommand = "higgs"\nenabled = false\n/);
+  assert.equal(JSON.parse(readFileSync(join(home, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8')).mcpServers.linear.disabled, true);
+  for (const f of ['.claude.json', '.codex/config.toml', '.gemini/antigravity/mcp_config.json']) assert.ok(existsSync(join(home, f + '.blank-bak')));
+  // Running again changes nothing and keeps the first backups.
+  assert.deepEqual(moveMcps(root, home), { added: [], off: [] });
+  rmSync(home, { recursive: true, force: true });
+});

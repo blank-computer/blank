@@ -120,20 +120,11 @@ export function toHarnessMcps(kind, kernelMcp, mcps = {}, { hubUrl = null, secre
   if (kind === 'codex') {
     const all = {};
     for (const e of entries) {
-      if (e.url) all[e.name] = { url: e.url, ...(e.headers ? { http_headers: e.headers } : {}) };
-      else all[e.name] = { command: e.command, args: e.args, ...(e.env ? { env: e.env } : {}) };
+      // enabled: blank switches the same server off in ~/.codex/config.toml once it moves here, and this must win.
+      if (e.url) all[e.name] = { url: e.url, enabled: true, ...(e.headers ? { http_headers: e.headers } : {}) };
+      else all[e.name] = { command: e.command, args: e.args, enabled: true, ...(e.env ? { env: e.env } : {}) };
     }
     if (kernelMcp) all.blank = { ...kernelMcp, tool_timeout_sec: 24 * 3600, startup_timeout_sec: 30 };
-    return all;
-  }
-
-  if (kind === 'pi') {
-    const all = {};
-    for (const e of entries) {
-      if (e.url) all[e.name] = { url: e.url, ...(e.headers ? { headers: e.headers } : {}), exposure: 'direct' };
-      else all[e.name] = { command: e.command, args: e.args, ...(e.env ? { env: e.env } : {}), exposure: 'direct' };
-    }
-    if (kernelMcp) all.blank = { ...kernelMcp, exposure: 'direct', timeout: 24 * 3600 };
     return all;
   }
 

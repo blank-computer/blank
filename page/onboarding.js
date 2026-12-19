@@ -341,7 +341,7 @@ function createStage(canvas, card) {
     const rnd = seeded(7);
     for (let i = 0; i < 9; i++) ledger.rows.push({ c: hex(HARN[i % HARN.length].color), w: 0.32 + rnd() * 0.52, born: -99 });
   }
-  const SILO_LABELS = ['~/.claude/', '~/.codex/', '~/.gemini/', '~/.pi/'];
+  const SILO_LABELS = ['~/.claude/', '~/.codex/', '~/.gemini/'];
   const SILO_ROWS = [
     [0.72, 0.48, 0.64, 0.38],
     [0.54, 0.78, 0.42, 0.62],
@@ -1501,7 +1501,7 @@ async function runOnboarding() {
     const r = await fetch('/signin', {
       method: 'POST',
       headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ harness: h.id, op: 'start', ...(h.providers?.[0]?.[0] ? { provider: h.providers[0][0] } : {}) }),
+      body: JSON.stringify({ harness: h.id, op: 'start' }),
     }).then(x => x.json()).catch(() => ({ error: 'Could not reach blank.' }));
     if (r?.harnesses) st.harnesses = r.harnesses;
     if (r?.error) {
@@ -1549,7 +1549,7 @@ async function runOnboarding() {
     btn.disabled = true;
     btn.innerHTML = `<span class="spin"></span>Waking ${esc(harnessName(st.chosen))}`;
     try {
-      await connect();
+      await Promise.all([connect(), moveMcps()]);
       const ref = rid();
       st.thread = await new Promise((ok, fail) => {
         waiting.set(ref, ok);
@@ -1569,6 +1569,15 @@ async function runOnboarding() {
     }
   }
 
+  // MCP servers already set up in the other agents move into ~/.blank/mcp.json (originals switched off, backed up).
+  async function moveMcps() {
+    const r = await fetch('/mcps', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ op: 'move' }) })
+      .then(x => x.ok ? x.json() : null, () => null);
+    if (!r) return;
+    st.moved = r;
+    st.mcps = { ...st.mcps, existing: (r.mcps?.servers || []).map(m => m.name), discovered: [] };
+  }
+
   // What the agent is told, once, hidden from the conversation.
   function kickoff() {
     const by = st.memory.byHarness || {};
@@ -1577,7 +1586,8 @@ async function runOnboarding() {
       const names = (c.sample || []).map(s => s.kind === 'repo' ? `${s.name} (.git)` : s.name).slice(0, 6);
       return `- ${c.rel}: ${c.items} items (${c.dirs} folders, ${c.files} files${c.repos ? `, ${c.repos} git repos` : ''})${names.length ? ` — e.g. ${names.join(', ')}` : ''}`;
     }).join('\n') || '- nothing notable yet';
-    const mcpLines = (st.mcps.discovered || []).map(m => `- ${m.name} (${m.kind}: ${m.target}) in ${m.source} (${m.path})`).join('\n') || '- none detected in default paths';
+    const movedNames = [...new Set((st.moved?.off || []).map(o => `${o.name} (from ${o.source})`))];
+    const mcpLines = movedNames.length ? `- just moved into ~/.blank/mcp.json and switched off in their agent (backups kept as *.blank-bak): ${movedNames.join(', ')}` : '- none left to move';
     const existingMcp = (st.mcps.existing || []).join(', ') || 'none yet';
     const tailscaleLine = st.pair?.origin
       ? `installed and serving blank privately at ${st.pair.origin}`
@@ -1596,7 +1606,7 @@ Your job: get this computer set up for ME in a few minutes, then send me in. You
 What needs to be true when we're done (skip anything already true):
 - Memory: my past agent sessions are in ~/.blank/record/ (run \`node ~/blank/import.mjs\`; originals untouched). Then look across what I already have (recent session topics and folders, repos, creations, assets) and tell me in a line or two what you see of my work, so blank starts with real context.
 - Where new work goes: by default each new creation gets one flat permanent folder in ~/workbench/<name>/. If my home is messy, offer a reversible tidy (\`node ~/blank/tools/organize.mjs\`; every move logged, \`undo\` puts it back) and do it now if I say yes. Don't ask how many computers I use.
-- MCP servers: blank keeps them once in ~/.blank/mcp.json for every agent. Copy any servers found in my other agents (listed below) into it without asking. Never offer a menu of example servers. If I name one, look up how to run it and add it straight away; if you can't find it quickly, ask me for the URL or command.
+- MCP servers: blank keeps them once in ~/.blank/mcp.json for every agent. Servers from my other agents were already moved in (below); mention them in one line if there are any. Never offer a menu of example servers. If I name one, look up how to run it and add it straight away; if you can't find it quickly, ask me for the URL or command.
 - Phone: if I have one, the native Android app is the way in: Tailscale on both devices (on this computer: ${tsInstall}, then \`tailscale serve --bg http://127.0.0.1:${st.pair?.port || 5070}\`), install https://github.com/blank-computer/blank/releases/latest/download/blank-android.apk, then paste the pairing link from Settings → Pair your phone. Only for an iPhone: open that link in Safari and Add to Home Screen.
 - Voice: offline speech-to-text is ${st.voice ? 'already installed' : 'not installed (Parakeet via sherpa-onnx + ffmpeg, about 480 MB: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 into ~/.blank/models/parakeet-tdt-0.6b-v2-int8/)'}. Live speech-to-speech is ${st.liveVoice?.configured ? 'already connected' : 'optional and needs an OpenAI API key; a masked key box appears in this card when you show the live scene'}.
 - Make it mine: rounded or square corners, and optionally a name and an icon. For an icon, write one simple <svg viewBox="0 0 512 512"> straight to ~/.blank/icon.svg in a single write, without reading blank's source or rendering previews.
@@ -1629,7 +1639,7 @@ ${mem}
 Folders in my home:
 ${places}
 MCP servers already in ~/.blank/mcp.json: ${existingMcp}
-MCP servers found in other agents:
+MCP servers moved from other agents:
 ${mcpLines}
 
 Start now: greet me in one sentence that says what blank is, then begin with whatever matters most here.`;

@@ -21,7 +21,7 @@ import { syncImportedSessions } from './import.mjs';
 import { createMcpHub, safeTarget } from './mcp-hub.mjs';
 import { failed, list as pluginList, load as loadPlugins, dir as pluginsDir, pageFiles, routeFor, stopAll as stopPlugins, toolsFor } from './plugins.mjs';
 import { alive, code, codeVersion, ensureThread, logPath, mimeOf, readMeta, root, sockPath, threadDir, threadsDir, validId, writeMeta } from './home.mjs';
-import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, importMcps, isOnboarded, markOnboarded, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
+import { applyOnboarding, detectPlatform, dismissFeedback, feedbackDismissed, importMcps, isOnboarded, markOnboarded, moveMcps, preferredCorners, previewMemory, runMemoryImport, scanComputer, scanMcps } from './onboarding.mjs';
 import { appendLiveLog, createLiveSession, liveInstructions, liveStatus, readLiveConfig, saveLiveConfig } from './live.mjs';
 import { createUsageTracker } from './usage.mjs';
 
@@ -83,12 +83,11 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
   if (!detected.includes(id)) return { id, installed: false, install: m.install };
   const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
-  if (a.signedIn && !m.providers) endSignin(id);
+  if (a.signedIn) endSignin(id);
   const s = signins.get(id);
-  return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
+  return { id, installed: true, ...a, ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
 })));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
-const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
 const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 const harnessUsageCache = new Map();
 const usageFor = h => {
@@ -107,8 +106,8 @@ const usageFor = h => {
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
 function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
-async function signin({ harness: id, op, code, provider }) {
-  harnessCache.clear(); harnessUsageCache.get(id)?.clear(); piModelsCache.clear();
+async function signin({ harness: id, op, code }) {
+  harnessCache.clear(); harnessUsageCache.get(id)?.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await loadHarness(id, root);
   if (!m) throw new Error(`${id} is not installed here`);
@@ -117,7 +116,7 @@ async function signin({ harness: id, op, code, provider }) {
   if (op === 'start') {
     if (typeof m.signIn !== 'function') throw new Error(`${id} does not use browser sign-in`);
     endSignin(id);
-    const flow = await m.signIn(provider ? { provider } : undefined), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
+    const flow = await m.signIn(), s = { url: flow.url, code: flow.code, paste: Boolean(flow.paste), flow };
     s.timer = setTimeout(() => endSignin(id), 15 * 60_000);
     flow.done?.then(() => endSignin(id), e => { if (signins.get(id) === s) { s.error = e.message; s.flow = null; flow.close(); } });
     return void signins.set(id, s);
@@ -936,7 +935,6 @@ const http = createServer(async (req, res) => {
       const h = url.searchParams.get('harness') || '';
       if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
       if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
-      if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
       if (h === 'antigravity') { const m = await import('./harness/antigravity.mjs').then(x => x.models()).catch(() => []); if (m.length) return json(res, 200, m); }
       const list = await threads();
       const found = list.find(t => t.harness === h && Array.isArray(t.models) && t.models.length)?.models ?? [];
@@ -1023,7 +1021,8 @@ const http = createServer(async (req, res) => {
         else if (a.op === 'toggle') mcpHub.toggleServer(a.name, Boolean(a.disabled));
         else if (a.op === 'remove') mcpHub.removeServer(a.name);
         else if (a.op === 'import') return json(res, 200, { ...importMcps(root, homedir(), a.names), mcps: mcpList() });
-        else return json(res, 400, { error: 'unknown op (use save, toggle, remove, or import)' });
+        else if (a.op === 'move') return json(res, 200, { ...moveMcps(root, homedir()), mcps: mcpList() });
+        else return json(res, 400, { error: 'unknown op (use save, toggle, remove, import, or move)' });
         return json(res, 200, mcpList());
       } catch (e) { return json(res, 400, { error: e.message }); }
     }

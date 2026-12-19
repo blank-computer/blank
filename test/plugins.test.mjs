@@ -35,7 +35,7 @@ before(async () => {
   env.BLANK_PORT = base.split(':')[1];
   auth = { authorization: `Bearer ${readFileSync(join(home, 'secret'), 'utf8').trim()}` };
 });
-after(() => server?.kill());
+after(() => { server?.kill(); rmSync(home, { force: true }); rmSync(real, { recursive: true, force: true }); });
 
 const outside = async (name, args) => (await fetch(`http://${base}/mcp`, { method: 'POST', headers: auth,
   body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: args } }) }).then(r => r.json())).result.content[0].text;

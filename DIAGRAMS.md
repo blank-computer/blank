@@ -63,7 +63,7 @@ title From a spoken word to a reply
 pill mic "Voice" accent
 card stt "Transcribe" "on the PC"
 group harness "Harness"
-  card agent "Agent" "Claude, Codex, Pi"
+  card agent "Agent" "Claude, Codex, Antigravity"
   stack tools "Tools" "MCP hub"
 card log "log.jsonl" "ground truth" meter=62%
 pill page "Page"

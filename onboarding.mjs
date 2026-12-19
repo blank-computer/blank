@@ -165,7 +165,6 @@ export function scanMcps(home = homedir(), root = null) {
     ['Claude Code', join(home, '.claude', 'settings.json')],
     ['Antigravity', join(home, '.gemini', 'antigravity', 'mcp_config.json')],
     ['Antigravity CLI', join(home, '.gemini', 'antigravity-cli', 'mcp_config.json')],
-    ['Pi', join(home, '.pi', 'agent', 'mcp.json')],
     ['Gemini', join(home, '.gemini', 'settings.json')],
     ['Cursor', join(home, '.cursor', 'mcp.json')],
     ['Claude Desktop', join(home, '.config', 'Claude', 'claude_desktop_config.json')],
@@ -224,6 +223,72 @@ export function importMcps(root, home = homedir(), names = null) {
     renameSync(`${file}.tmp`, file);
   }
   return { added, total: Object.keys(current).length };
+}
+
+// Once a server lives in ~/.blank/mcp.json, the copies in Claude Code, Codex and Antigravity are switched off (never
+// deleted) so nothing runs twice. Each file is backed up once beside itself (<file>.blank-bak) before the first change.
+// Claude Code has no per-server off switch, so its entries move under "_blankMovedMcpServers" in the same file.
+const backupOnce = file => { const bak = `${file}.blank-bak`; if (!existsSync(bak)) writeFileSync(bak, readFileSync(file), { mode: 0o600 }); };
+const writeAtomic = (file, text) => { writeFileSync(`${file}.blank-tmp`, text, { mode: 0o600 }); renameSync(`${file}.blank-tmp`, file); };
+export function switchOffHarnessMcps(home, names) {
+  const want = new Set(names), off = [];
+  for (const file of [join(home, '.claude.json'), join(home, '.claude', 'settings.json')]) {
+    if (!existsSync(file)) continue;
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      let changed = false;
+      for (const scope of [raw, ...Object.values(raw?.projects ?? {})]) {
+        if (!scope?.mcpServers || typeof scope.mcpServers !== 'object') continue;
+        for (const name of Object.keys(scope.mcpServers)) {
+          if (!want.has(name)) continue;
+          scope._blankMovedMcpServers = { ...(scope._blankMovedMcpServers ?? {}), [name]: scope.mcpServers[name] };
+          delete scope.mcpServers[name];
+          changed = true; off.push({ name, source: 'Claude Code' });
+        }
+      }
+      if (changed) { backupOnce(file); writeAtomic(file, JSON.stringify(raw, null, 2) + '\n'); }
+    } catch {}
+  }
+  for (const file of [join(home, '.gemini', 'antigravity', 'mcp_config.json'), join(home, '.gemini', 'antigravity-cli', 'mcp_config.json')]) {
+    if (!existsSync(file)) continue;
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      let changed = false;
+      for (const [name, cfg] of Object.entries(raw?.mcpServers ?? {})) {
+        if (!want.has(name) || !cfg || cfg.disabled) continue;
+        cfg.disabled = true; changed = true; off.push({ name, source: 'Antigravity' });
+      }
+      if (changed) { backupOnce(file); writeAtomic(file, JSON.stringify(raw, null, 2) + '\n'); }
+    } catch {}
+  }
+  const toml = join(home, '.codex', 'config.toml');
+  if (existsSync(toml)) {
+    try {
+      const lines = readFileSync(toml, 'utf8').split('\n');
+      let changed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const m = /^\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\]\s*$/.exec(lines[i]);
+        const name = m && (m[1] || m[2] || m[3]);
+        if (!name || !want.has(name)) continue;
+        let j = i + 1, at = -1;
+        for (; j < lines.length && !/^\s*\[/.test(lines[j]); j++) if (/^\s*enabled\s*=/.test(lines[j])) at = j;
+        if (at >= 0 && /=\s*false\b/.test(lines[at])) continue;
+        if (at >= 0) lines[at] = 'enabled = false'; else lines.splice(i + 1, 0, 'enabled = false');
+        changed = true; off.push({ name, source: 'Codex' });
+      }
+      if (changed) { backupOnce(toml); writeAtomic(toml, lines.join('\n')); }
+    } catch {}
+  }
+  return off;
+}
+
+/** Bring every MCP server found in the other agents into ~/.blank/mcp.json, then switch the originals off. */
+export function moveMcps(root, home = homedir()) {
+  const { added } = importMcps(root, home);
+  let mine = {};
+  try { const raw = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8')); mine = raw?.mcpServers ?? raw ?? {}; } catch {}
+  const off = switchOffHarnessMcps(home, Object.keys(mine).filter(n => n !== 'blank'));
+  return { added, off };
 }
 
 export function isOnboarded(root) {

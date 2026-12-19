@@ -1657,14 +1657,6 @@ $('more').onclick = () => {
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
-  if (t.harness === 'pi' && !known) {
-    fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
-      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
-      const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
-      const select = choice(using ? options : [['', 'Use Pi default'], ...options], using, picked => { if (picked) set({ model: picked }); });
-      model.replaceWith(select);
-    }).catch(() => {});
-  }
   if (t.harness === 'codex' && !known) {
     fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
@@ -1790,15 +1782,14 @@ function drawPair(wrap, info) {
   };
   const showLink = h('button', 'link', 'Show link');
   showLink.onclick = () => showLink.replaceWith(h('code', null, link));
-  const parts = [];
+  // The native Android app comes first: it is the way in on a phone; the link is what it asks for.
+  const parts = shell?.kind === 'android' ? [] : [h('p', 'hint', 'On Android, install the app first, then paste the link into it.'),
+    pairOf(Object.assign(h('a', 'link', 'Get the Android app (APK)'), { href: APK_URL, target: '_blank', rel: 'noopener' }))];
   if (origin) {
     parts.push(pairOf(showLink, copyOf(link, 'Copy link')));
   } else {
     const cmd = `tailscale serve --bg http://127.0.0.1:${info?.port ?? 5070}`;
     parts.push(pairOf(h('code', null, cmd), copyOf(cmd)), pairOf(showLink, copyOf(link, 'Copy local')));
-  }
-  if (shell?.kind !== 'android') {
-    parts.push(pairOf(Object.assign(h('a', 'link', 'Android APK'), { href: APK_URL, target: '_blank', rel: 'noopener' })));
   }
   wrap.replaceChildren(...parts);
 }
@@ -2077,9 +2068,8 @@ async function harnesses(box, list) {
 const pairOf = (...els) => { const p = h('div', 'pair'); p.append(...els); return p; };
 function harnessRow(box, x) {
   const row = h('div', 'harness'), name = h('p', 'from'), s = x.signin, NAME = harnessName(x.id);
-  let chosenProvider = x.providers?.[0]?.[0];
   const act = async (op, code) => {
-    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code, ...(op === 'start' && chosenProvider ? { provider: chosenProvider } : {}) }) })
+    const r = await fetch('/signin', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ harness: x.id, op, code }) })
       .then(r => r.json(), () => null);
     if (!r) return flash('Offline: try again once it is back.');
     if (r.error) flash(r.error);
@@ -2113,10 +2103,7 @@ function harnessRow(box, x) {
     return row.append(button('Cancel', 'cancel', 'link')), row;
   }
   if (s?.error) row.append(h('p', 'needs', s.error));
-  if (x.providers?.length) {
-    row.append(field('Provider', choice(x.providers, chosenProvider, v => { chosenProvider = v; })));
-  }
-  if (x.signedIn !== true || s?.error || x.providers?.length) row.append(button(s?.error ? 'Sign in again' : x.signedIn && x.providers?.length ? 'Add provider' : 'Sign in', 'start'));
+  if (x.signedIn !== true || s?.error) row.append(button(s?.error ? 'Sign in again' : 'Sign in', 'start'));
   if (x.signedIn) {
     const out = h('button', 'link', 'Sign out');
     // Twice, so a stray tap does nothing.

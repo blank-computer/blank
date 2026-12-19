@@ -327,7 +327,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         ...(sessionId ? { resume: sessionId } : {}),
         ...(model ? { model } : {}), ...(effort ? { effort } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append },
-        settingSources: [], skills: [], disallowedTools: NOISE,
+        settingSources: [], skills: [], disallowedTools: NOISE, strictMcpConfig: true,
         // No claude.ai connectors; no memory of Claude Code's own: the record is the memory.
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
         // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json.

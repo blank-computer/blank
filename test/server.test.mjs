@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,7 +51,7 @@ before(async () => {
   secret = readFileSync(join(home, 'secret'), 'utf8').trim();
   auth.authorization = `Bearer ${secret}`;
 });
-after(() => server?.kill());
+after(() => { server?.kill(); rmSync(home, { recursive: true, force: true }); });
 
 test('HTTP without the secret in a header is refused', async () => {
   assert.equal((await fetch(`http://${base}/file?thread=shown1&seq=2`)).status, 401);
@@ -335,7 +335,7 @@ test('Settings, Harnesses: sign-in needs the secret, and a harness it knows', as
   assert.match((await r.json()).error, /not installed/);
   // The first screen asks this: all four, each installed or not, and each installed one signed in, not, or not known.
   const list = await fetch(`http://${base}/harnesses`, { headers: auth }).then(r => r.json());
-  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity', 'pi']);
+  assert.deepEqual(list.map(x => x.id), ['claude', 'codex', 'antigravity']);
   assert.ok(list.every(x => x.installed === false ? x.install : [true, false, null].includes(x.signedIn)), JSON.stringify(list));
   assert.match(await fetch(`http://${base}/`).then(r => r.text()), /id="welcome"/);
 });

@@ -12,7 +12,7 @@ import { load as loadPlugins, toolsFor } from '../plugins.mjs';
 
 const id = process.argv[2];
 const TOOLS = [
-  { name: 'show', description: 'Put a file (a picture, film, sound, page or any file) or a web address in front of the person, in this thread.',
+  { name: 'show', description: 'Put a file (a picture, film, sound, page or any file) or a web address in front of the person, in this thread. Whenever you make something they can see or hear, show it; never describe a file they cannot see.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'the file, absolute or relative to the thread\'s folder' }, url: { type: 'string' }, title: { type: 'string' } } } },
   { name: 'ask', description: 'Leave the person a question; it waits for their answer while you carry on. Their answer arrives later as a message starting \'Answer to "<question>":\'. Ask only what is truly theirs to decide. With offer: true it is an improvement you offer to the system (a fix, a small tool, a cleanup) rather than a question blocking your work: it waits in the dashboard\'s Offered section, apart from what waits on them.',
     inputSchema: { type: 'object', required: ['question'], properties: { question: { type: 'string' }, offer: { type: 'boolean' },
@@ -35,26 +35,27 @@ const TOOLS = [
       path: { type: 'string', description: 'upload: a file' }, paths: { type: 'array', items: { type: 'string' }, description: 'upload: several files' },
       text: { type: 'string', description: 'type: what to type' }, submit: { type: 'boolean', description: 'type: press Enter after' },
       key: { type: 'string', description: 'key: Enter, Escape, Tab, ArrowDown, PageDown…' }, dy: { type: 'number', description: 'scroll: pixels down, negative for up (default most of a screen)' } } } },
-  { name: 'title', description: 'Check or update this thread\'s short title on the dashboard (3–6 clear, concise words naming what is being worked on). Leave `title` out to read the current title; pass `title` to set or update it.',
+  { name: 'title', description: 'Check or update this thread\'s short title on the dashboard (3–6 clear, concise words naming what is being worked on). Set it on your first reply and update it whenever the work shifts. Leave `title` out to read; pass `title` to set.',
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '3–6 clear, concise words naming what is being worked on here' } } } },
   { name: 'thread_list', description: 'The person\'s other threads, newest activity first: id, title, harness, folder, whether it is working, and its latest words. Threads put away only with `all`. Use it to find the thread that owns a piece of work before you message it.',
     inputSchema: { type: 'object', properties: { all: { type: 'boolean', description: 'include threads that were put away' } } } },
   { name: 'thread_read', description: 'Another thread\'s conversation: what the person and the agents said, questions, shown files and turn ends, each with its number. The latest 30, or everything after `after`.',
     inputSchema: { type: 'object', required: ['thread'], properties: { thread: { type: 'string', description: 'the thread\'s id' }, after: { type: 'number', description: 'only what came after this number' } } } },
   { name: 'thread_message', description: 'Say something to another of the person\'s threads—or omit `thread` to start a new child thread (optionally on another harness or model). '
-      + 'Use this instead of shelling out to another agent CLI. It arrives there as a message from this thread and is kept in blank\'s memory. '
+      + 'Use this instead of shelling out to another agent CLI. Child threads stay hidden from the person\'s dashboard: you own them, so orchestrate them, read their results, and show or report what they made here. '
+      + 'It arrives there as a message from this thread and is kept in blank\'s memory. '
       + 'A working thread takes it at its next step; an idle or new one starts a turn. '
       + 'If it answers within 40 seconds the answer (and the child\'s thread id) is returned here, otherwise thread_read it later. Write it so it stands alone: the other thread knows nothing of this conversation. '
       + 'Never send thanks or an acknowledgement, and never give another thread work the person did not ask for.',
     inputSchema: { type: 'object', required: ['text'], properties: {
       thread: { type: 'string', description: 'the id of the thread to tell; leave out to start a new child thread' },
       text: { type: 'string', description: 'what to say, complete in itself' },
-      harness: { type: 'string', description: 'when starting a new child thread: which harness (claude, codex, antigravity); defaults to this thread\'s harness' },
+      harness: { type: 'string', description: 'when starting a new child thread: which harness (claude, codex, antigravity, pi); defaults to this thread\'s harness' },
       model: { type: 'string', description: 'when starting a new child thread: model id (optional)' },
       effort: { type: 'string', description: 'when starting a new child thread: reasoning effort (optional)' },
       cwd: { type: 'string', description: 'when starting a new child thread: working folder (optional; defaults to this thread\'s folder)' },
       title: { type: 'string', description: 'when starting a new child thread: short title (optional)' } } } },
-  { name: 'memory_search', description: 'Search the person\'s verbatim ground-truth memory across all threads and imported/Live history (ranked with stemming and soft matching), or read one thread or time window cleanly.',
+  { name: 'memory_search', description: 'Search the person\'s verbatim ground-truth memory in ~/.blank/ (threads/ and record/, ranked with stemming and soft matching), or read one thread or time window cleanly. Check it before guessing what they mean, decided, or worked on; their newest word wins.',
     inputSchema: { type: 'object', properties: {
       query: { type: 'string', description: 'Keywords or quoted phrases to search for.' },
       since: { type: 'string', description: 'Optional start window: 24h, 7d, 2w, or YYYY-MM-DD.' },

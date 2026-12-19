@@ -297,18 +297,48 @@ function swipeAway(el, t) {
 }
 let lastShelfSig = '';
 function drawDash() {
-  // Child threads stay tucked under their parent unless they are actively working or waiting on you.
-  const tucked = t => Boolean(t.parent && !t.busy && !t.asked?.length && !t.blocked && !t.interrupted);
-  const busy = state.threads.filter(t => t.busy && state.online && !tucked(t));
-  const rest = state.threads.filter(t => !busy.includes(t) && !tucked(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
-  $('busy').hidden = !busy.length;
-  $('busy-rows').replaceChildren(...busy.map(t => {
+  // Child threads belong visually underneath their parent — never masquerading as top-level main sessions
+  // and never vanishing the moment they finish. Only orphaned children (parent archived/missing) stand alone.
+  const active = t => !t.archived && !archiving.has(t.id) && (t.busy || t.asked.length || t.blocked || t.interrupted
+    || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - Math.max(t.last?.t ?? t.created, t.restored ?? 0) < 864e5);
+  const byId = new Map(state.threads.map(t => [t.id, t]));
+  const hasVisibleParent = t => Boolean(t.parent && byId.has(t.parent) && active(byId.get(t.parent)));
+  const kidsOf = parentId => state.threads
+    .filter(c => c.parent === parentId && active(c))
+    .sort((a, b) => (b.busy ? 1 : 0) - (a.busy ? 1 : 0) || (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
+
+  const top = state.threads.filter(t => active(t) && !hasVisibleParent(t));
+  const isWorking = t => Boolean(state.online && (t.busy || kidsOf(t.id).some(c => c.busy)));
+  const busy = top.filter(isWorking);
+  const shelf = top.filter(t => !busy.includes(t)).sort((a, b) => (b.last?.t ?? b.created) - (a.last?.t ?? a.created));
+
+  const stopBtn = t => {
     const stop = h('button', 'icon stop');
     stop.setAttribute('aria-label', 'Stop');
     stop.onclick = e => { e.stopPropagation(); send({ op: 'interrupt', thread: t.id }) || flash('Offline: stop once it is back.'); };
-    return row(t, doingLine(t.doing, h('span', 'row-line')), stop);
-  }));
-  const quietRow = t => {
+    return stop;
+  };
+  const childRows = parentId => {
+    const kids = kidsOf(parentId);
+    if (!kids.length) return null;
+    const wrap = h('div', 'child-rows');
+    for (const c of kids) {
+      const el = c.busy && state.online
+        ? row(c, doingLine(c.doing, h('span', 'row-line')), stopBtn(c))
+        : quietRow(c, false);
+      el.classList.add('child-row');
+      wrap.append(el);
+    }
+    return wrap;
+  };
+  const withKids = (parentEl, parentId) => {
+    const kids = childRows(parentId);
+    if (!kids) return parentEl;
+    const group = h('div', 'thread-group');
+    group.append(parentEl, kids);
+    return group;
+  };
+  const quietRow = (t, nest = true) => {
     const line = h('span', 'row-line');
     if (t.blocked || t.interrupted) line.append(h('span', 'needs', ({ signin: 'signed out', limit: 'usage limit', failed: 'failed' })[t.blocked?.kind] ?? 'interrupted'));
     else line.append(h('span', 'what', t.last?.text.replace(/\s+/g, ' ') ?? ''));
@@ -317,19 +347,22 @@ function drawDash() {
     const visuals = (t.shown ?? []).filter(s => s.seq > (seen[t.id] ?? 0));
     const el = row(t, line, needs ? h('span', 'asked', String(needs)) : unread ? h('span', 'dot') : null, previewStrip(t.id, visuals));
     if (!t.archived && !t.busy) swipeAway(el, t);
-    return el;
+    return nest ? withKids(el, t.id) : el;
   };
-  // Only active sessions are on the dashboard: one that needs him, has a reply he has not seen, or was used or
-  // restored in the last day. Everything older or put away stays in ground-truth memory for any agent to search or restore.
-  const active = t => !t.archived && !archiving.has(t.id) && (t.asked.length || t.blocked || t.interrupted
-    || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - Math.max(t.last?.t ?? t.created, t.restored ?? 0) < 864e5);
-  const shelf = rest.filter(active);
+
+  $('busy').hidden = !busy.length;
+  $('busy-rows').replaceChildren(...busy.map(t => {
+    const el = t.busy && state.online ? row(t, doingLine(t.doing, h('span', 'row-line')), stopBtn(t)) : quietRow(t, false);
+    return withKids(el, t.id);
+  }));
+
   if (!archiving.size) {
-    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length];
+    const keyOf = t => [t.id, t.title, t.harness, t.busy, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length,
+      ...kidsOf(t.id).map(c => [c.id, c.title, c.busy, c.last?.seq, c.blocked?.kind, seen[c.id]])];
     const shelfSig = JSON.stringify(shelf.map(keyOf));
     if (shelfSig !== lastShelfSig) {
       lastShelfSig = shelfSig;
-      $('threads').replaceChildren(...shelf.map(quietRow));
+      $('threads').replaceChildren(...shelf.map(t => quietRow(t, true)));
     }
   } else lastShelfSig = '';
   drawWaiting();
@@ -340,9 +373,11 @@ function drawDash() {
   $('invite').hidden = !empty;
   // Compact top Threads stack card summary (icons + count + waiting badge)
   const visible = [...busy, ...shelf];
+  const activeWorking = state.online ? state.threads.filter(t => !t.archived && t.busy).length : 0;
   const iconsEl = $('threads-icons');
   if (iconsEl) {
-    const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
+    const allVis = [...visible, ...visible.flatMap(t => kidsOf(t.id))];
+    const uniq = [...new Set(allVis.map(t => t.harness))].slice(0, 3);
     iconsEl.replaceChildren(...uniq.map(id => mark(id)));
   }
   const sumEl = $('threads-summary');
@@ -350,7 +385,7 @@ function drawDash() {
     const parts = [];
     if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
     else parts.push('Threads');
-    if (busy.length) parts.push(`${busy.length} working`);
+    if (activeWorking) parts.push(`${activeWorking} working`);
     sumEl.textContent = parts.join(' · ');
   }
   const waitCount = state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0);

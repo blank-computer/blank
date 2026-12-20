@@ -1,8 +1,9 @@
 // Dynamic harness registry: built-ins (claude, codex, antigravity, pi) plus any
 // declarative ACP-speaking CLI defined in $BLANK_HOME/harnesses.json.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { root as defaultRoot } from '../home.mjs';
 import { acpServer, mcpServers, openAcp } from './acp.mjs';
 import { aboveGitRoot, globalInstructions, instructionFiles, openingPrompt, personInstructions } from './instructions.mjs';
@@ -90,7 +91,13 @@ function makeCustomAcpAdapter(spec) {
   };
 }
 
+// The person's own layer may replace a harness's engine: $BLANK_HOME/harness/<id>.mjs is loaded in place of the
+// built-in (or custom) adapter of that id. Remove the file to switch back; nothing in core changes.
 export async function loadHarness(id, base = defaultRoot) {
+  if (isKnownHarness(id, base)) {
+    const own = join(base, 'harness', `${id}.mjs`);
+    if (existsSync(own)) return import(pathToFileURL(own).href);
+  }
   if (BUILTIN_HARNESSES.includes(id)) return import(`./${id}.mjs`);
   const custom = customHarnesses(base)[id];
   if (custom) return makeCustomAcpAdapter(custom);

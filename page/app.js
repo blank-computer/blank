@@ -1744,10 +1744,10 @@ $('more').onclick = () => {
   // A list where the harness reported its models (live, from ACP) or where they are known; the one in use stays on it.
   const known = t.models ?? started?.models ?? state.threads.find(x => x.harness === t.harness && x.models?.length)?.models ?? MODELS[t.harness];
   const using = t.model ?? started?.model ?? t.using ?? '';
-  const model = known
+  let modelControl = known
     ? choice([...(using ? [] : [['', 'Use default']]), ...known, ...(using && !known.some(([v]) => v === using) ? [[using, using]] : [])], using, model => model && set({ model }))
     : Object.assign(h('input'), { value: t.model ?? '', placeholder: started?.model ?? 'default' });
-  if (!known) model.onchange = () => model.value.trim() && set({ model: model.value.trim() });
+  if (!known) modelControl.onchange = () => modelControl.value.trim() && set({ model: modelControl.value.trim() });
   const defaultEffort = t.defaultEffort ?? started?.defaultEffort ?? state.threads.find(x => x.harness === t.harness && x.defaultEffort)?.defaultEffort ?? null;
   const knownEfforts = t.efforts ?? started?.efforts ?? state.threads.find(x => x.harness === t.harness && x.efforts?.length)?.efforts ?? EFFORTS[t.harness] ?? [];
   const effortSelect = (def, list) => {
@@ -1755,17 +1755,24 @@ $('more').onclick = () => {
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
-  if (t.harness === 'pi' && !known) {
+  if (t.harness === 'pi') {
     fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
-      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      if (!models?.length || !modelControl.isConnected || $('sheet').hidden || state.view !== v) return;
+      const cur = modelControl.value;
+      if (cur !== (using ?? '') && cur !== (t.model ?? '')) return;
       const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
-      const select = choice(using ? options : [['', 'Use Pi default'], ...options], using, picked => { if (picked) set({ model: picked }); });
-      model.replaceWith(select);
+      const nextOpts = using ? options : [['', 'Use Pi default'], ...options];
+      if (modelControl.tagName === 'SELECT' && JSON.stringify([...modelControl.options].map(o => [o.value, o.textContent])) === JSON.stringify(nextOpts)) return;
+      const select = choice(nextOpts, using, picked => { if (picked) set({ model: picked }); });
+      const focused = document.activeElement === modelControl;
+      modelControl.replaceWith(select);
+      modelControl = select;
+      if (focused) select.focus();
     }).catch(() => {});
   }
   if (t.harness === 'codex' && !known) {
     fetch('/codex/models', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
-      if (!models?.length || !model.isConnected || $('sheet').hidden || state.view !== v || model.value !== (t.model ?? '')) return;
+      if (!models?.length || !modelControl.isConnected || $('sheet').hidden || state.view !== v || modelControl.value !== (t.model ?? '')) return;
       const syncEffort = id => {
         const row = models.find(([m]) => m === id) ?? models.find(([, label]) => /\(default\)$/.test(label)) ?? models[0];
         if (!row || (!row[2] && !row[3]?.length) || !effortControl.isConnected) return;
@@ -1778,8 +1785,9 @@ $('more').onclick = () => {
       const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
       const select = choice(using ? options : [['', 'Use Codex default'], ...options], using, picked => { if (picked) { set({ model: picked }); syncEffort(picked); } });
       if (!using) select.options[0].disabled = true;
-      const focused = document.activeElement === model;
-      model.replaceWith(select);
+      const focused = document.activeElement === modelControl;
+      modelControl.replaceWith(select);
+      modelControl = select;
       if (focused) select.focus();
       syncEffort(using);
     }).catch(() => {}); // Keep manual entry if Codex cannot list models.
@@ -1837,11 +1845,22 @@ $('more').onclick = () => {
   }
   const mainCard = subcard('Thread',
     field('Name', name),
-    field('Model', model),
+    field('Model', modelControl),
     field('Effort', effortControl),
     t.harness === 'claude' ? field('Fast', choice([['on', 'on'], ['off', 'off']], t.fast === false ? 'off' : 'on', v => set({ fast: v === 'on' }))) : null,
     field('Mode', choice([['auto', 'Acts without asking'], ['ask', 'Asks before acting']], t.mode ?? 'auto', mode => set({ mode }))),
   );
+  const piProviders = t.harness === 'pi' ? h('button', 'wide', 'Providers') : null;
+  if (piProviders) piProviders.onclick = () => {
+    const box = h('div');
+    box.filter = x => x.id === 'pi';
+    box.append(h('p', 'hint', 'Loading…'));
+    sheet('Pi providers', [
+      subcard(null, box),
+      h('p', 'hint page-note', 'Sign in with your own subscriptions to switch models inside Pi. blank never sees a password or a token.'),
+    ]);
+    harnesses(box);
+  };
   const parts = [mainCard];
   if (statsBox || resets.childElementCount) {
     parts.push(subcard('Activity', statsBox, resets));
@@ -1855,9 +1874,10 @@ $('more').onclick = () => {
     mo.observe(resets, { childList: true });
   }
   if (family.length) parts.push(subcard('Related', ...family));
-  if (!fresh) {
+  if (!fresh || piProviders) {
     const acts = h('div', 'sub-actions');
-    acts.append(switcher, away);
+    if (piProviders) acts.append(piProviders);
+    if (!fresh) acts.append(switcher, away);
     parts.push(acts);
   }
   sheet('This thread', parts);
@@ -2110,10 +2130,11 @@ async function harnesses(box, list) {
   if (list?.some(x => x.signin && !x.signin.error)) box.again = setTimeout(() => harnesses(box), 3000); // until it is done
   else if (box.watch) box.again = setTimeout(() => harnesses(box), 5000); // the first screen: one signed in from a terminal shows too
   box.onlist?.(list);
-  const sig = JSON.stringify(list);
+  const shown = list && box.filter ? list.filter(box.filter) : list;
+  const sig = JSON.stringify(shown);
   if (sig === box.sig) return; // the same: a code being typed stays
   box.sig = sig;
-  box.replaceChildren(...list ? list.map(x => harnessRow(box, x)) : [h('p', 'hint', 'Not known while offline.')]);
+  box.replaceChildren(...shown ? shown.map(x => harnessRow(box, x)) : [h('p', 'hint', 'Not known while offline.')]);
 }
 const pairOf = (...els) => { const p = h('div', 'pair'); p.append(...els); return p; };
 function harnessRow(box, x) {
@@ -2149,7 +2170,7 @@ function harnessRow(box, x) {
     copy.onclick = () => navigator.clipboard?.writeText(s.url).then(() => { copy.textContent = 'Copied'; }, () => flash('Copy it by hand.'));
     row.append(h('p', 'hint', `Sign in to ${NAME} with your subscription on its own page (here, or on any device).`), pairOf(open, copy));
     if (s.code) row.append(h('p', 'hint', 'Then type this code there:'), pairOf(h('code', null, s.code)),
-      h('p', 'hint', 'If it says this way of signing in is off, turn on device code sign-in in ChatGPT\'s security settings and press Sign in again.'));
+      ...(x.id === 'codex' || /openai\.com/i.test(s.url ?? '') ? [h('p', 'hint', 'If it says this way of signing in is off, turn on device code sign-in in ChatGPT\'s security settings and press Sign in again.')] : []));
     if (s.paste) {
       const code = Object.assign(h('input'), { placeholder: 'Paste redirect URL or code', autocomplete: 'off', spellcheck: false });
       const go = h('button', 'wide', 'Send the code');

@@ -49,7 +49,11 @@ const cli = (args, dir) => new Promise(done => execFile('pi', [...agentArgs(dir)
 // `pi --list-models` prints configured models without calling any provider API or reading credentials here.
 export const providers = [
   ['openai-codex', 'ChatGPT / Codex'],
+  ['openai', 'ChatGPT / OpenAI'],
   ['google-ai-ultra', 'Google AI Ultra'],
+  ['xai', 'SuperGrok / X Premium'],
+  ['meta', 'Meta Muse'],
+  ['kimi-coding', 'Kimi Code'],
 ];
 
 export function parseModels(out) {
@@ -71,7 +75,7 @@ export function parseModels(out) {
 export function signedIn(out) {
   const list = parseModels(out);
   const provs = [...new Set(list.map(([k]) => k.split('/')[0]).filter(Boolean))];
-  const plan = provs.length === 1 ? provs[0] : provs.length > 1 ? `${provs.length} providers` : null;
+  const plan = provs.length ? (provs.length <= 3 ? provs.join(', ') : `${provs.length} providers`) : null;
   return { signedIn: list.length > 0, plan };
 }
 
@@ -567,10 +571,22 @@ export function open({ thread, resume, freshAt, reconstruct, cwd, model, effort,
       return enqueue(async () => {
         const rejected = {};
         if ('model' in patch) {
+          const prev = model;
           try {
-            if (current && patch.model) await applyModel(current, patch.model);
+            if (current && patch.model) {
+              try { await applyModel(current, patch.model); }
+              catch {
+                disconnect();
+                model = patch.model;
+                await connect();
+              }
+            }
             model = patch.model;
-          } catch (e) { rejected.model = e.message; }
+          } catch (e) {
+            model = prev;
+            if (current) disconnect();
+            rejected.model = e.message;
+          }
         }
         if ('effort' in patch) {
           try {

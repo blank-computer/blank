@@ -328,8 +328,49 @@ test('pi: both sessions and model discovery load only enabled extensions', async
     assert.equal(arg(r, '--agent-dir'), agentDir);
     assert.deepEqual(r.opts().args.filter(a => a.endsWith('/pi-ext.mjs')), [join(root, 'plugins/enabled/pi-ext.mjs')]);
   }
-  assert.deepEqual(providers, [['openai-codex', 'ChatGPT / Codex'], ['google-ai-ultra', 'Google AI Ultra']]);
+  assert.deepEqual(providers, [
+    ['openai-codex', 'ChatGPT / Codex'],
+    ['openai', 'ChatGPT / OpenAI'],
+    ['google-ai-ultra', 'Google AI Ultra'],
+    ['xai', 'SuperGrok / X Premium'],
+    ['meta', 'Meta Muse'],
+    ['kimi-coding', 'Kimi Code'],
+  ]);
+  assert.deepEqual(signedIn('provider model\ngoogle-ai-ultra gemini-4-neon\nopenai-codex gpt-5\n'), {
+    signedIn: true, plan: 'google-ai-ultra, openai-codex',
+  });
   await assert.rejects(signIn({ provider: 'github-copilot' }), /Unknown/);
+});
+
+test('pi: live set(model) reconnects on newly added provider and rolls back on unknown model', async () => {
+  let launches = 0;
+  const rpc = fakeRpc({
+    get_state: { model: { provider: 'google-ai-ultra', id: 'gemini-4-neon' }, thinkingLevel: 'medium' },
+    get_available_models: () => ({
+      models: launches < 2
+        ? [{ provider: 'google-ai-ultra', id: 'gemini-4-neon' }]
+        : [{ provider: 'google-ai-ultra', id: 'gemini-4-neon' }, { provider: 'openai-codex', id: 'gpt-5' }],
+    }),
+    get_available_thinking_levels: { levels: ['low', 'medium', 'high'] },
+    prompt: { disposition: 'handled' },
+    set_model: ({ provider, modelId }) => {
+      if (provider === 'openai-codex' && launches >= 2) return { provider, id: modelId };
+      throw new Error(`Model not found: ${provider}/${modelId}`);
+    },
+  });
+  const factory = opts => { launches++; return rpc.factory(opts); };
+  const events = [];
+  const session = open({ thread: 'reconn', cwd: root, server: factory, emit: e => events.push(e) });
+  await session.prompt(blocks('hi'));
+  const sessionFile = events[0].session;
+  assert.equal(launches, 1);
+  // Newly added provider: first set_model fails on stale RPC process, reconnects resuming same session file and succeeds.
+  assert.deepEqual(await session.set({ model: 'openai-codex/gpt-5' }), {});
+  assert.equal(launches, 2);
+  assert.equal(arg(rpc, '--session'), sessionFile);
+  // Truly unknown model: fails and rejects cleanly.
+  const bad = await session.set({ model: 'missing/model' });
+  assert.match(bad.model, /Model not found/);
 });
 
 test('pi: CLI, sign-in and LF-only RPC isolate the agent directory, drain stderr and serialize large writes', async t => {

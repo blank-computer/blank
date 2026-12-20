@@ -13,7 +13,7 @@ import { once } from 'node:events';
 
 const extension = fileURLToPath(new URL('../harness/pi-blank-ext.mjs', import.meta.url));
 const lastTool = data => data.messages.findLast(m => m.role === 'tool')?.content;
-const readId = data => /\b([\da-f-]+) read ~\d+ can release/.exec(lastTool(data))?.[1];
+const readId = data => /id=([\da-f-]+) \([^)]*\) read ~\d+ can release/.exec(lastTool(data))?.[1];
 const payload = 'original-only-marker ' + 'unique fixture data '.repeat(1000);
 const call = (name, args) => ({ name, arguments: JSON.stringify(args) });
 
@@ -86,7 +86,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   await send('prompt', {message:'first'});
   assert.equal(requests.length, 4);
   assert.ok(target, String(lastTool(requests[2])).slice(0,300));
-  assert.match(lastTool(requests[2]), new RegExp(`${target} read ~\\d+ can release · fixture\\.txt`));
+  assert.match(lastTool(requests[2]), new RegExp(`id=${target} \\([^)]*\\) read ~\\d+ can release · fixture\\.txt`));
   assert.ok(requests[0].tools.some(t => t.function.name === 'context_retrieve'));
   for (const req of requests) {
     assert.doesNotMatch(JSON.stringify(req.messages), /OLD_MOUNT/);
@@ -123,7 +123,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   assert.ok(summary.summary);
   replies.push(call('context_inspect',{view:'released'}),call('context_retrieve',{id:target,offset:0,limit:96}),'done');
   await send('prompt',{message:'lookup'});
-  assert.match(lastTool(requests.at(-2)), new RegExp(`${target} read .*compacted`));
+  assert.match(lastTool(requests.at(-2)), new RegExp(`id=${target} \\(#\\d+\\) read .*compacted`));
   assert.ok(lastTool(requests.at(-1)).endsWith(payload.slice(0,96)));
   assert.equal(JSON.stringify(requests.at(-1)).split('original-only-marker').length,2);
   await stop();

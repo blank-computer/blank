@@ -85,15 +85,15 @@ describe('State workbench', () => {
     const {exec} = fixture();
     const list = (await exec('inspect',{view:'releasable',limit:1})).content[0].text;
     assert.match(list,/2 matches; next offset 1/);
-    assert.match(list,/other bash/);
+    assert.match(list,/id=other .* bash/);
     const all = (await exec('inspect',{})).content[0].text;
     assert.doesNotMatch(all,/private|Noah|original|in flight|other output|supersecret/);
-    assert.match(all,/out read .*1img can release · demo\.txt/);
-    assert.match(all,/other bash .*can release · echo/);
-    assert.match(all,/sibling bash .*protected/);
+    assert.match(all,/id=out .* read .*1img can release · demo\.txt/);
+    assert.match(all,/id=other .* bash .*can release · echo/);
+    assert.match(all,/id=sibling .* bash .*protected/);
     const filtered = (await exec('inspect',{tool:'read',contains:'demo.txt'})).content[0].text;
     assert.match(filtered,/1 matches/);
-    assert.doesNotMatch(filtered,/other bash/);
+    assert.doesNotMatch(filtered,/id=other/);
     assert.match((await exec('inspect',{contains:'payload'})).content[0].text,/1 matches/);
     assert.match((await exec('inspect',{contains:'private'})).content[0].text,/0 matches/);
   });
@@ -181,8 +181,8 @@ describe('State workbench', () => {
 
     // view=turns lists u1 as releasable and u2 as current (protected), without leaking prompt text.
     const turnsList = (await exec('inspect', { view: 'turns' })).content[0].text;
-    assert.match(turnsList, /#u1 u1 .*can release · read/);
-    assert.match(turnsList, /#u2 u2 .*current/);
+    assert.match(turnsList, /id=u1 \(turn #1\) .*can release · read/);
+    assert.match(turnsList, /id=u2 \(turn #2\) .*current/);
     assert.doesNotMatch(turnsList, /Build the rocket|dinner|ROCKET_CODE|private reasoning/);
 
     // Cannot release current turn or drop a lone toolResult.
@@ -213,7 +213,7 @@ describe('State workbench', () => {
     const afterDrop = applyEdits().filter(r => r.sourceEntry.id !== 'sys');
     assert.deepEqual(afterDrop.map(r => r.sourceEntry.id), ['u2', 'a3']);
     const relList = (await exec('inspect', { view: 'released', contains: 'Rocket engine' })).content[0].text;
-    assert.match(relList, /u1 turn#u1 .*turn · dropped · Rocket engine built and verified/);
+    assert.match(relList, /id=u1 .* turn#u1 .*turn · dropped · Rocket engine built and verified/);
 
     // A bad shared note must not obscure the original question.
     branch.findLast(e => e.customType === 'state-index').data.note = 'Dinner plans';

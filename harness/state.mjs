@@ -221,8 +221,8 @@ function inspect({ view = 'largest', offset = 0, limit = 16, tool, contains, exc
     const page = items.slice(offset, offset + limit), next = offset + page.length;
     return answer([
       header,
-      `turns: ${items.length} active${next < items.length ? `; next offset ${next}` : ''}. Pass a turn id to context_release (note indexes it; drop=true frees to 0 tokens).`,
-      ...page.map(r => `#u${r.num} ${r.id} ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} (${r.count} msg) ${r.st}${r.label ? ` · ${r.label}` : ''}`),
+      `turns: ${items.length} active${next < items.length ? `; next offset ${next}` : ''}. Pass the value after id= to context_release (note indexes it; drop=true frees to 0 tokens).`,
+      ...page.map(r => `id=${r.id} (turn #${r.num}) ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} (${r.count} msg) ${r.st}${r.label ? ` · ${r.label}` : ''}`),
     ].join('\n'));
   }
 
@@ -251,8 +251,8 @@ function inspect({ view = 'largest', offset = 0, limit = 16, tool, contains, exc
     const page = items.slice(offset, offset + limit), next = offset + page.length;
     return answer([
       header,
-      `released: ${items.length} matches${next < items.length ? `; next offset ${next}` : ''}. All originals stay retrievable by id via context_retrieve.`,
-      ...page.map((r, idx) => `#${items.length - (offset + idx)} ${r.id} ${r.name} ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} ${r.st}${r.cue ? ` · ${r.cue}` : ''}`),
+      `released: ${items.length} matches${next < items.length ? `; next offset ${next}` : ''}. Pass the value after id= to context_retrieve for the original.`,
+      ...page.map((r, idx) => `id=${r.id} (#${items.length - (offset + idx)}) ${r.name} ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} ${r.st}${r.cue ? ` · ${r.cue}` : ''}`),
     ].join('\n'));
   }
 
@@ -282,8 +282,8 @@ function inspect({ view = 'largest', offset = 0, limit = 16, tool, contains, exc
   const page = index.slice(offset, offset + limit), next = offset + page.length;
   return answer([
     header,
-    `${view}: ${index.length} matches${next < index.length ? `; next offset ${next}` : ''}. # = position, u = user turn in projection; ~text tokens exclude images and reasoning.`,
-    ...page.map(r => `#${r.i + 1} u${r.turn} ${r.id} ${r.name} ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} ${r.state}${r.cue ? ` · ${r.cue}` : ''}`),
+    `${view}: ${index.length} matches${next < index.length ? `; next offset ${next}` : ''}. Pass the value after id= to context_release; pos = projection slot, turn = user turn; ~text tokens exclude images and reasoning.`,
+    ...page.map(r => `id=${r.id} (pos #${r.i + 1}, turn #${r.turn}) ${r.name} ~${Math.ceil(r.chars / 4)}${r.images ? ` +${r.images}img` : ''} ${r.state}${r.cue ? ` · ${r.cue}` : ''}`),
   ].join('\n'));
 }
 

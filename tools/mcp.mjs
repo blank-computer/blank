@@ -58,7 +58,7 @@ const TOOLS = [
       effort: { type: 'string', description: 'when starting a new child thread: reasoning effort (optional)' },
       cwd: { type: 'string', description: 'when starting a new child thread: working folder (optional; defaults to this thread\'s folder)' },
       title: { type: 'string', description: 'when starting a new child thread: short title (optional)' } } } },
-  { name: 'memory_search', description: 'Search the person\'s verbatim ground-truth memory in ~/.blank/ (threads/ and record/, ranked with stemming and soft matching), or read one thread or time window cleanly. Check it before guessing what they mean, decided, or worked on; their newest word wins.',
+  { name: 'memory_search', description: 'Search the person\'s verbatim ground-truth memory in ~/.blank/ (threads/ and record/, ranked with stemming and soft matching), or read one thread or time window cleanly. Results distinguish the person, agents, workers and parent threads. Check it before guessing what they mean, decided, or worked on; their newest word wins.',
     inputSchema: { type: 'object', properties: {
       query: { type: 'string', description: 'Keywords or quoted phrases to search for.' },
       since: { type: 'string', description: 'Optional start window: 24h, 7d, 2w, or YYYY-MM-DD.' },

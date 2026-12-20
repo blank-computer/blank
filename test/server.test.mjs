@@ -562,6 +562,13 @@ test('cross-thread kernel tools (thread_list, thread_read, thread_message): behi
     assert.match(spawned.result.content[0].text, /render preview/);
     const childMeta = JSON.parse(readFileSync(join(home, 'threads', childId, 'meta.json'), 'utf8'));
     assert.equal(childMeta.parent, 'sender1');
+    const log = id => readFileSync(join(home,'threads',id,'log.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    for (const to of ['peer1', childId]) {
+      const prompt = log(to).find(e => e.type === 'prompt');
+      assert.equal(prompt.sender, 'sender1');
+      assert.equal(!!prompt.fromParent, to === childId);
+      assert.ok(log('sender1').some(e => e.type === 'sent' && e.to === to && e.promptSeq === prompt.seq));
+    }
     assert.equal(childMeta.model, 'claude-sonnet-4-6');
     assert.equal(childMeta.title, 'Child task');
     const listedWithChild = JSON.parse((await call('thread_list')).result.content[0].text);

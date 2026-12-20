@@ -138,6 +138,11 @@ function fallbackTitle(blocks) {
 }
 function summarize(e) {
   if (e.type === 'thread.started') { meta.using = e.model ?? null; if (e.session) meta.session = e.session; if (e.models?.length) meta.models = e.models; if (e.defaultEffort) meta.defaultEffort = e.defaultEffort; if (e.efforts?.length) meta.efforts = e.efforts; }
+  else if (e.type === 'model.selected' && meta.harness === 'pi') {
+    meta.model = meta.using = e.model;
+    meta.effort = e.effort ?? null;
+    delete meta.routed;
+  }
   // A new prompt from the person starts a fresh turn: clear the previous turn's visual preview strip.
   else if (e.type === 'prompt' && [null, 'page', 'answer', 'carry'].includes(e.from ?? null) && meta.shown?.length) { meta.shown = []; return summarize(e) || true; }
   // His own message answers the agent's open questions in words (offers wait until answered or discarded).
@@ -328,7 +333,7 @@ function buildHandoff(reason = 'a harness switch') {
 
 // ref: the window's own name for what it sent, so it knows its words came back.
 // voice: the recording the words were heard from, kept with them.
-function say(blocks, from, files, { ref, voice } = {}) {
+function say(blocks, from, files, { ref, voice, sender } = {}) {
   linkCreation(meta.cwd);
   if (staleSession) { staleSession = false; session = openSession(); }
   // Only the actual request goes into the log. After a switch, the new harness is given the history from that same log once.
@@ -340,6 +345,7 @@ function say(blocks, from, files, { ref, voice } = {}) {
   const { queued, steering } = session.prompt(lastBlocks) ?? {};
   const logged = blocks.map(b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, path: b.path } : b);
   emit({ type: 'prompt', blocks: logged, from: from ?? null, ...(files?.length ? { files } : {}), ...(queued ? { queued: true } : {}), ...(steering ? { steering: true } : {}),
+    ...(from === 'agent' && validId(sender) ? { sender, ...(meta.parent === sender ? { fromParent: true } : {}) } : {}),
     ...(ref ? { ref: String(ref) } : {}), ...(voice ? { voice: String(voice) } : {}) });
 }
 
@@ -462,6 +468,11 @@ async function handle(socket, msg) {
       const blocks = Array.isArray(msg.blocks) ? msg.blocks : [{ type: 'text', text: String(msg.text ?? '') }];
       const files = Array.isArray(msg.files) ? msg.files.map(String) : [];
       return say(withFiles(blocks, files), msg.from, files, msg);
+    }
+    case 'sent': {
+      if (!validId(msg.to) || !Number.isSafeInteger(msg.promptSeq) || msg.promptSeq < 1) throw new Error('Invalid delivery link');
+      emit({ type: 'sent', to: msg.to, promptSeq: msg.promptSeq });
+      return reply({ op: 'sent' });
     }
     case 'read': {
       // Log lines from..to in one answer, for scrolling back; with no from, the last 200 up to to.

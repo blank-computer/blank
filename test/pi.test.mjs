@@ -165,6 +165,24 @@ test('pi: steers when busy with images, sets model/effort, aborts, and bridges e
   assert.deepEqual(rpc.requests.find(r => r.type === 'set_thinking_level').payload, { level: 'high' });
 });
 
+test('pi: persist a handoff only after the destination answers, revert on failure without replay', async () => {
+  for (const ok of [true, false]) {
+    const rpc = fakeRpc({get_state:{ model:{provider:'local',id:'alpha'}, thinkingLevel:'low' }});
+    const events = [];
+    const session = open({ thread:'one', model:'local/alpha', effort:'low', cwd:'/tmp', emit:e=>events.push(e), server:rpc.factory });
+    await session.prompt([{type:'text',text:'switch to beta'}]);
+    rpc.push({type:'agent_start'});
+    rpc.push({type:'tool_execution_end',toolName:'switch_model',result:{details:{previous:'local/alpha',target:'local/beta',effort:'medium'}}});
+    assert.ok(!events.some(e=>e.type==='model.selected'));
+    rpc.push({type:'message_end',message:{role:'assistant',provider:'local',model:'beta',content:[],stopReason:ok?'stop':'error'}});
+    rpc.push({type:'agent_settled'});
+    assert.deepEqual(events.filter(e=>e.type==='model.selected'), [{type:'model.selected', model:ok?'local/beta':'local/alpha', effort:ok?'medium':'low'}]);
+    assert.equal(events.at(-1).reason,ok?'done':'error');
+    assert.equal(rpc.requests.filter(r=>r.type==='prompt').length,1);
+    session.close();
+  }
+});
+
 test('pi: signedIn, piEvents rate limits, MCP formatting, and Pi session import', async () => {
   assert.deepEqual(signedIn('Warning: No models available. Use /login to log into a provider.'), { signedIn: false, plan: null });
   assert.deepEqual(parseModels('provider   model\nanthropic  claude-sonnet-4-5\nopenai     gpt-5\n'), [
@@ -422,6 +440,7 @@ test('pi: guarded allows safe commands, asks on dangerous and nested calls, fail
     for (const toolName of ['mcp__blank__browser', 'mcp__blank__mcp_call', 'codemode']) {
       assert.ok((await call({ toolName, input: {} }, denied)).block);
     }
+    assert.ok((await call({ toolName: 'switch_model', input: { target: 'local/alpha' } }, denied)).block);
     assert.ok((await call({ toolName: 'bash', input: { command: 'git reset --hard' } }, {})).block);
     assert.ok((await call({ toolName: 'mcp__blank__custom', input: { path: '~/.ssh/config' } }, denied)).block);
   }

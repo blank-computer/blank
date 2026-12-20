@@ -10,6 +10,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { root as defaultRoot } from './home.mjs';
 
 const SCHEMA_VERSION = '1';
+// Bumped when the meaning of stored rows changes (source labels, reply pairing): rows are re-read from the
+// logs once, without a schema change, so processes still running older code keep working on the same file.
+const LABELS_VERSION = '2';
+// The header the server writes on a message from another thread; only trusted on prompts whose from is 'agent'.
+const SENDER = /^Message from (parent )?thread ([a-z0-9-]{1,64}) \("/;
 const EXHAUST = /"type":"(?:thinking|tool\.started|tool\.ended|usage|subagent\.started|subagent\.ended|job\.started|job\.ended|notice|compaction)"/;
 const HOME_PATH = /(?:(?<![\w/])~\/|(?<![\w/:])\/(?:home|Users)\/[^/\s'"`<>)\]]+\/)[^\s'"`<>)\]]+/g;
 
@@ -74,12 +79,22 @@ function makePathResolver() {
 }
 
 // Ground-truth events as { who, person, text } (null for tool steps, thinking, housekeeping).
+// who names the true source, never a claim made inside the text: person, answer, agent (this thread's
+// own agent), worker (a sub-agent inside the turn), from parent <id> / from thread <id> (another thread's
+// agent, by sender id or a legacy header), from agent (any other machine-written prompt), shown, asked.
 export function entryOf(e) {
   if (e.type === 'prompt' && e.from !== 'limit' && e.from !== 'welcome') {
     const text = (e.blocks ?? []).map(b => b.text ?? (b.path ? `[${b.type}: ${b.path}]` : `[${b.type}]`)).join('\n').trim();
-    return text ? { who: e.from === 'agent' ? 'agent' : e.from === 'answer' ? 'answer' : 'person', person: his(e), text } : null;
+    if (!text) return null;
+    if (e.from === 'agent') {
+      if (e.sender) return { who: `from ${e.fromParent ? 'parent' : 'thread'} ${e.sender}`, person: false, sent: true, text };
+      const m = SENDER.exec(text); // pre-link logs
+      return { who: m ? `from ${m[1] ? 'parent' : 'thread'} ${m[2]}` : 'from agent', person: false, sent: true, text };
+    }
+    return { who: e.from === 'answer' ? 'answer' : 'person', person: his(e), text };
   }
-  if (e.type === 'message' && e.role === 'assistant' && e.text?.trim()) return { who: 'agent', person: false, text: e.text };
+  if (e.type === 'message' && e.role === 'assistant' && e.text?.trim()) return { who: e.parent ? 'worker' : 'agent', person: false, text: e.text };
+  if (e.type === 'sent') return { who: 'sent', person: false, text: `to thread ${e.to} #${e.promptSeq}` };
   if (e.type === 'shown') { const s = shownLabel(e); return s ? { who: 'shown', person: false, text: s } : null; }
   if (e.type === 'question.asked') {
     const text = (e.questions ?? []).map(q => q.question).filter(Boolean).join('; ');
@@ -108,13 +123,16 @@ function buildRows(events) {
     if (!item) continue;
     let reply = null;
     const shown = [];
+    // A turn is opened by the person or by another thread's message; its reply is this thread's own
+    // agent's last words in it (never a sub-agent's), so a delegated task is recalled with its result.
+    const turn = item.person || item.sent;
     for (let j = i + 1; j < events.length; j++) {
       const next = events[j];
-      if (item.person && next.type === 'shown') shown.push(shownLabel(next));
-      if (item.person && next.type === 'message' && next.role === 'assistant') reply = next.text;
-      if (item.person && next.type === 'turn.ended' && (reply || shown.length)) break;
-      if (item.person && his(next) && (reply || shown.length)) break;
-      if (!item.person && his(next)) { reply = entryOf(next)?.text ?? null; break; }
+      if (turn && next.type === 'shown') shown.push(shownLabel(next));
+      if (turn && next.type === 'message' && next.role === 'assistant' && !next.parent) reply = next.text;
+      if (turn && next.type === 'turn.ended') break;
+      if (turn && next.type === 'prompt' && !next.steering && !next.queued && (his(next) || next.from === 'agent')) break;
+      if (!turn && his(next)) { reply = entryOf(next)?.text ?? null; break; }
     }
     rows.push({
       t: Number(e.t) || 0,
@@ -180,6 +198,12 @@ function initSchema(db) {
       END;
     `);
     db.prepare('INSERT OR REPLACE INTO meta(key, val) VALUES (?, ?)').run('version', SCHEMA_VERSION);
+  }
+  if (db.prepare('SELECT val FROM meta WHERE key = ?').get('labels')?.val !== LABELS_VERSION) {
+    // Let syncIndex replace stale rows in its normal transaction. Never empty
+    // a working index between searches or lose an unreadable log's old rows.
+    db.exec('UPDATE files SET mtime_ms = -1;');
+    db.prepare('INSERT OR REPLACE INTO meta(key, val) VALUES (?, ?)').run('labels', LABELS_VERSION);
   }
 }
 
@@ -390,6 +414,17 @@ export function searchMemory({
   const hasWindow = Number.isFinite(minT) || Number.isFinite(maxT);
   const inWindow = e => !hasWindow || (e.t >= minT && e.t <= maxT);
   const warnings = [];
+  // Who started a thread is in its meta.json; recall names it, so a child's words are never read as a thread of the person's own.
+  const parents = new Map();
+  const parentOf = where => {
+    if (!parents.has(where)) {
+      let parent = null;
+      try { parent = JSON.parse(readFileSync(join(root, where, 'meta.json'), 'utf8')).parent ?? null; } catch {}
+      parents.set(where, typeof parent === 'string' && parent ? parent : null);
+    }
+    return parents.get(where);
+  };
+  const lineage = where => parentOf(where) ? ` (child of ${parentOf(where)})` : '';
 
   const printGroundTruth = (events, out = []) => {
     for (const e of events) {
@@ -413,7 +448,13 @@ export function searchMemory({
     try { raw = readFileSync(file, 'utf8'); } catch { return { text: '', warnings, error: `no thread ${ref}` }; }
     const { events, bad } = parseLog(raw);
     if (bad > 0) warnings.push(`warning: skipped ${bad} unreadable line${bad === 1 ? '' : 's'} in ${relative(root, file)}`);
-    const out = [`=== ${relative(root, join(file, '..'))} ===`];
+    const where = relative(root, join(file, '..'));
+    const out = [`=== ${where} ===${lineage(where)}`];
+    if (where.startsWith('threads/')) {
+      const id = where.slice('threads/'.length);
+      const kids = readdirSync(join(root, 'threads')).filter(n => n !== id && parentOf(`threads/${n}`) === id).sort();
+      if (kids.length) out.push(`children: ${kids.join(', ')}`);
+    }
     printGroundTruth(events, out);
     return { text: out.join('\n') + '\n', warnings };
   }
@@ -442,7 +483,7 @@ export function searchMemory({
     threads.sort((a, b) => a.t - b.t);
     const out = [];
     for (const th of threads) {
-      out.push(`=== ${th.where} ===`);
+      out.push(`=== ${th.where} ===${lineage(th.where)}`);
       printGroundTruth(th.events, out);
     }
     return { text: out.length ? out.join('\n') + '\n' : '', warnings };
@@ -455,7 +496,7 @@ export function searchMemory({
     const { hits, total } = queryRows(db, parsedTerms, { minT, maxT, limit });
     const out = [];
     for (const h of hits) {
-      out.push(`${stamp(h.t)}  ${h.where_id}  ${h.who}:`);
+      out.push(`${stamp(h.t)}  ${h.where_id}${lineage(h.where_id)}  ${h.who}:`);
       out.push(`  ${short(h.text).replaceAll('\n', '\n  ')}`);
       if (h.shown) {
         for (const s of h.shown.split('\n').filter(Boolean)) out.push(`  [shown] ${short(s, 200)}`);
@@ -463,7 +504,8 @@ export function searchMemory({
       if (h.reply) out.push(`  → ${short(h.reply, 300).replaceAll('\n', '\n    ')}`);
     }
     if (total > limit) out.push(`(${total - limit}+ matches; add words to narrow)`);
-    return { text: out.length ? out.join('\n') + '\n' : '', warnings };
+    return { text: out.length ? out.join('\n') + '\n' : '', warnings,
+      hits: hits.map(h => ({ where: h.where_id, t: h.t, who: h.who, person: Boolean(h.person), parent: parentOf(h.where_id), hasReply: Boolean(h.reply) })) };
   } finally {
     try { db.close(); } catch {}
   }

@@ -118,7 +118,7 @@ Sharing is the folder: put it in a git repository and anyone can `node ~/blank/t
 
 ## Direction
 
-Every Pi session includes **State**, a context workbench. The model can inspect its working set, put completed tool results away and retrieve originals from the current branch. No required memory files or background summariser. See [DIRECTION.md](DIRECTION.md).
+Every Pi session includes the **State workbench**. A small meter tells the model how full its context is. It can set aside completed turns or tool results and recover the originals from the current branch. In State mode you can also ask the main thread to switch to a connected model and continue with the same working context. See [model handoffs](DIRECTION.md#trying-a-handoff) and [checking recall](MEMORY.md).
 
 ## Getting started
 

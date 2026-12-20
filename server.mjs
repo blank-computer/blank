@@ -668,6 +668,12 @@ const http = createServer(async (req, res) => {
       if (!creating && a.to === a.from) return json(res, 400, { error: 'that is this thread' });
       const senderMeta = (() => { try { return readMeta(a.from); } catch { return {}; } })();
       let to = a.to;
+      // The receiving prompt is the record. Link back to it rather than copying
+      // its text; don't claim delivery until the recipient persisted the event.
+      const deliver = (words, steer) => say(to, words, {
+        steer, sender: a.from,
+        delivered: promptSeq => ask(a.from, { op: 'sent', to, promptSeq }),
+      });
       if (creating) {
         const harness = a.harness ? String(a.harness).trim() : (senderMeta.harness || detected[0]);
         if (!isKnownHarness(harness, root) || (detected.length && !detected.includes(harness))) {
@@ -687,7 +693,7 @@ const http = createServer(async (req, res) => {
         const fromTitle = senderMeta.title || 'untitled';
         const words = `Message from parent thread ${a.from} ("${fromTitle}"), started with thread_message. `
           + `What you reply in this turn is read back by that thread; use thread_message to ${a.from} only for something it needs to hear later.\n\n${text}`;
-        return json(res, 200, { text: await say(to, words, { steer: false }) });
+        return json(res, 200, { text: await deliver(words, false) });
       }
       const recent = (threadMsgs.get(a.from) ?? []).filter(t => Date.now() - t < THREAD_MSG_WINDOW);
       if (recent.length >= THREAD_MSG_MOST) return json(res, 429, { error: `This thread has sent ${THREAD_MSG_MOST} messages to other threads in ten minutes. Stop, and tell the person what you are trying to settle.` });
@@ -696,7 +702,7 @@ const http = createServer(async (req, res) => {
       const fromTitle = senderMeta.title || 'untitled';
       const words = `Message from thread ${a.from} ("${fromTitle}"), another of the person's threads, sent with thread_message. `
         + `What you reply in this turn is read back by that thread; use thread_message to ${a.from} only for something it needs to hear later.\n\n${text}`;
-      return json(res, 200, { text: await say(to, words, { steer: busy }) });
+      return json(res, 200, { text: await deliver(words, busy) });
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
     if (path === '/state-mode' && req.method === 'GET') return json(res, 200, { enabled: readStateMode() });

@@ -45,6 +45,7 @@ export function conversation(id, after) {
     const e = JSON.parse(line), who = e.from === 'agent' ? 'an agent' : e.from === 'answer' ? 'answer' : 'person';
     const text = e.type === 'prompt' ? `${who}: ${e.blocks.map(b => b.text ?? `[${b.type} ${b.path ?? ''}]`).join('\n')}`
       : e.type === 'message' && e.role === 'assistant' ? `agent: ${e.text}`
+      : e.type === 'sent' ? `sent to thread ${e.to} #${e.promptSeq}`
       : e.type === 'question.asked' ? `asked (id ${e.id}): ${e.questions.map(q => q.question + (q.options?.length ? ` [${q.options.map(o => o.label).join(' / ')}]` : '')).join('; ')}`
       : e.type === 'permission.asked' ? `asks permission (id ${e.id}): ${e.title} [${e.options.join(' / ')}]`
       : e.type === 'answered' ? `answered ${e.id}: ${typeof e.answer === 'string' ? e.answer : JSON.stringify(e.answer)}`
@@ -60,7 +61,7 @@ export function conversation(id, after) {
 // what comes next only (a new thread's log does not exist until its process is ready).
 // before: commands that go first on the same socket (settings). steer: words to a working thread, answered as soon
 // as it has them, never waiting out its turn.
-export async function say(id, text, { before = [], steer = false } = {}) {
+export async function say(id, text, { before = [], steer = false, sender, delivered } = {}) {
   await ensureThread(id);
   const ref = randomUUID(), s = connect(sockPath(id));
   const ended = new Promise(resolve => {
@@ -69,6 +70,7 @@ export async function say(id, text, { before = [], steer = false } = {}) {
     s.on('error', () => { clearTimeout(timer); resolve(null); });
     createInterface({ input: s }).on('error', () => {}).on('line', line => {
       const e = JSON.parse(line);
+      if (!ours && e.type === 'prompt' && e.ref === ref) delivered?.(e.seq);
       if (!ours && steer && e.type === 'prompt' && e.ref === ref) { clearTimeout(timer); return resolve(e.queued && !e.steering
         ? 'queued: it reads this when its current turn ends. read it later.'
         : 'accepted: it takes this at its next step without restarting. read it later.'); }
@@ -77,7 +79,7 @@ export async function say(id, text, { before = [], steer = false } = {}) {
       if (e.type === 'turn.ended' && !skip--) { clearTimeout(timer); resolve(reply ?? `(the turn ended: ${e.reason})`); }
     });
   });
-  s.write([...before, { op: 'sub', after: 1e12 }, { op: 'prompt', text, from: 'agent', ref }].map(m => JSON.stringify(m) + '\n').join(''));
+  s.write([...before, { op: 'sub', after: 1e12 }, { op: 'prompt', text, from: 'agent', sender, ref }].map(m => JSON.stringify(m) + '\n').join(''));
   const reply = await ended;
   s.destroy();
   return `thread ${id}\n\n${reply ?? (steer ? 'sent; not yet confirmed, read it to check' : `still working after ${WAIT_MS / 1000} seconds; read it later`)}`;

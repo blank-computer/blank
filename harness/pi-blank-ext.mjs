@@ -13,9 +13,11 @@ export default function blankPiExtension(pi) {
       const check = needsApproval(toolName, input);
       // These dispatch arbitrary nested actions. Inspecting the outer path or command is insufficient.
       const indirect = /^(?:mcp__blank__)?(?:browser|mcp_call|codemode)$/.test(toolName);
-      if (!check.dangerous && !indirect && (mode === 'guarded' || /^(read|ls|find|grep)$/.test(toolName))) return;
+      const handoff = toolName === 'switch_model' && input?.target;
+      if (!check.dangerous && !indirect && !handoff && (mode === 'guarded' || /^(read|ls|find|grep)$/.test(toolName))) return;
       const summary = input?.command || input?.path || JSON.stringify(input ?? {}).slice(0, 1000);
-      if (!ctx?.hasUI || !await ctx.ui.confirm(`Allow ${toolName}?`, summary)) {
+      const title = handoff ? `Send this working context to ${input.target}?` : `Allow ${toolName}?`;
+      if (!ctx?.hasUI || !await ctx.ui.confirm(title, summary)) {
         return { block: true, reason: 'Denied by user' };
       }
     });

@@ -43,9 +43,43 @@ describe('State workbench', () => {
     assert.deepEqual(fixture('').tools,{});
     assert.deepEqual(fixture('../x').hooks,{});
     const { tools, hooks } = fixture();
-    assert.deepEqual(Object.keys(tools),['context_inspect','context_release','context_retrieve']);
-    assert.deepEqual(Object.keys(hooks).sort(),['context','session_start','turn_end']);
+    assert.deepEqual(Object.keys(tools),['context_inspect','context_release','context_retrieve','switch_model']);
+    assert.ok(!fixture('worker').tools.switch_model);
+    assert.deepEqual(Object.keys(hooks).sort(),['before_agent_start','context','session_start','turn_end']);
     assert.equal(hooks.context({messages:[]}),undefined);
+  });
+  test('meter is hidden, bounded and prompt-only; no words or bookkeeping in the original', () => {
+    const {hooks,ctx,branch} = fixture();
+    assert.equal(hooks.before_agent_start({messageType:'custom'}, ctx), undefined);
+    ctx.getContextUsage = () => ({tokens:51000});
+    ctx.model = {contextWindow:272000};
+    const past = {type:'custom',customType:'state-index',data:{id:'old'}};
+    branch.push(past,past);
+    const {message} = hooks.before_agent_start({messageType:'user'},ctx);
+    assert.equal(message.display,false);
+    assert.equal(message.content, '[State before prompt: ~51000/272000 tokens · 1 active turns · 1 indexed]');
+    assert.equal(branch[1].message.content,'Noah said this');
+  });
+  test('handoff refuses unknown, unscoped, oversized, mixed-batch and image-incompatible requests', async () => {
+    const {ctx,branch,tools} = fixture();
+    const target = {id:'beta',provider:'test',contextWindow:100000, input:['text']};
+    ctx.model = {id:'alpha',provider:'test'};
+    ctx.modelRegistry = {getAvailable: () => [target]};
+    ctx.getContextUsage = () => ({tokens:97000});
+    const args = {target:'test/beta'};
+    const run = p => tools.switch_model.execute('move',p,undefined,undefined,ctx);
+    assert.match((await run({query:'BETA'})).content[0].text,/aim below 80000/);
+    await assert.rejects(run({target:'just-beta'}), /in-scope/);
+    ctx.scopedModels = [{model:ctx.model}];
+    await assert.rejects(run(args), /in-scope/);
+    ctx.scopedModels = [];
+    const calls = [{type:'toolCall',name:'switch_model',id:'move'}, {type:'toolCall',name:'context_release',id:'other'}];
+    branch.push(msg('next','assistant',{content:calls}));
+    await assert.rejects(run(args), /alone/);
+    calls.pop();
+    await assert.rejects(run(args), /target budget 80000/);
+    ctx.getContextUsage = () => ({tokens:5500});
+    await assert.rejects(run(args), /text-only/);
   });
   test('bounded index ranks visible text without reproducing private content', async () => {
     const {exec} = fixture();
@@ -136,7 +170,7 @@ describe('State workbench', () => {
     const applyTurnEnd = intent => {
       const out = hooks.turn_end({ outcome: 'completed', entries: [], toolResults: [{ toolName: 'context_release', ...intent }] }, ctx);
       for (const entry of out?.entries ?? []) {
-        if (entry.type === 'context_edit' && entry.replacement && typeof entry.replacement.content === 'string') {
+        if (entry.type === 'context_edit' && entry.targetId !== 'u1' && entry.replacement && typeof entry.replacement.content === 'string') {
           branch.push({ ...entry, id: `ed_${branch.length}`, replacement: { content: [text(entry.replacement.content)] } });
         } else {
           branch.push({ ...entry, id: `ed_${branch.length}` });
@@ -168,6 +202,11 @@ describe('State workbench', () => {
     assert.match(afterShelve[0].messages[0].content[0].text, /\[Released: context_retrieve u1 · turn .* · Rocket engine built and verified\]/);
     assert.equal(afterShelve[1].messages[0].content[0].text, '[Shelved — context_retrieve u1]');
 
+    const shelved = (await exec('inspect',{view:'released'})).content[0].text;
+    assert.match(shelved,/turn · shelved/);
+    assert.doesNotMatch(shelved,/Build the rocket/);
+    assert.match(shelved,/rocket\.js/);
+    assert.match((await exec('inspect',{view:'turns'})).content[0].text,/shelved \(can drop\)/);
     // Drop u1 to LITERAL 0 tokens in projection — still indexed in view=released and retrievable verbatim!
     const dropIntent = await exec('release', { ids: ['u1'], drop: true });
     applyTurnEnd(dropIntent);
@@ -176,6 +215,11 @@ describe('State workbench', () => {
     const relList = (await exec('inspect', { view: 'released', contains: 'Rocket engine' })).content[0].text;
     assert.match(relList, /u1 turn#u1 .*turn · dropped · Rocket engine built and verified/);
 
+    // A bad shared note must not obscure the original question.
+    branch.findLast(e => e.customType === 'state-index').data.note = 'Dinner plans';
+    const hit = (await exec('inspect', {view:'released', contains:'BUILD THE ROCKET', excerpts:true})).content[0].text;
+    assert.match(hit, /Dinner plans .*past input: "Build the rocket engine"/);
+    assert.doesNotMatch(hit, /ROCKET_CODE|private reasoning/);
     // Retrieve whole dropped turn + retrieve raw toolResult & image from inside the dropped turn!
     const backTurn = (await exec('retrieve', { id: 'u1' })).content[0].text;
     assert.match(backTurn, /USER:\nBuild the rocket engine/);

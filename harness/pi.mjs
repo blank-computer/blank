@@ -372,6 +372,14 @@ export function open({ thread, resume, freshAt, reconstruct, cwd, model, effort,
 
   function finish(end) {
     clearPreview();
+    if (run?.handoff) {
+      // Pi recorded setModel, but the destination never answered. Reopen the
+      // same history on the previous model next time. Never replay the prompt.
+      model = run.handoff.previous;
+      disconnect();
+      emit({ type: 'model.selected', model, effort });
+      emit({ type: 'notice', level: 'warn', text: `Handoff to ${run.handoff.target} did not complete. Next message uses ${model}.` });
+    }
     run = null;
     emit({ type: 'turn.ended', ...end });
   }
@@ -406,9 +414,20 @@ export function open({ thread, resume, freshAt, reconstruct, cwd, model, effort,
       clearPreview();
       run.answer = null;
     }
+    if (rec.type === 'tool_execution_end' && rec.toolName === 'switch_model' && !rec.isError) {
+      const details = rec.result?.details;
+      if (details?.target && details.previous) run.handoff = details;
+    }
     if (rec.type === 'message_end' && rec.message?.role === 'assistant') {
       run.answer = null;
       if (['error', 'aborted'].includes(rec.message.stopReason)) clearPreview();
+      else if (run.handoff) {
+        // Persist the selected model, not the physical route of a virtual model.
+        model = run.handoff.target;
+        effort = run.handoff.effort;
+        run.handoff = null;
+        emit({ type: 'model.selected', model, effort });
+      }
     }
     const events = piEvents(rec, run);
     if (rec.type === 'agent_settled') {

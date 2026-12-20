@@ -31,7 +31,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   writeFileSync(session, originals);
   writeFileSync(join(root, 'fixture.txt'), payload);
   writeFileSync(join(agent, 'settings.json'), JSON.stringify({ compaction: { keepRecentTokens: 100 }, retry: { enabled: false } }));
-  const requests = [], errors = [], replies = [];
+  const requests = [], errors = [], replies = [], switches = [];
   let target;
   const http = createServer(async (req, res) => {
     let body = '';
@@ -48,6 +48,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
       id:`chatcmpl-${n}`, object:'chat.completion.chunk', created:1, model:data.model,
       choices:[{index:0, delta:part, finish_reason:part.role ? null : isCall ? 'tool_calls' : 'stop'}],
     }) + '\n\n');
+    res.write('data: ' + JSON.stringify({ choices: [], usage: { prompt_tokens: 5200, completion_tokens: 12, total_tokens: 5212 } }) + '\n\n');
     res.end('data: [DONE]\n\n');
   });
   http.listen(0, '127.0.0.1');
@@ -59,7 +60,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   function start(model) {
     child = spawn('pi', ['--mode','rpc','--offline','--agent-dir',agent,'--session-dir',root,'--session',session,'--model',model,
       '--no-context-files','--no-skills','--tools','+codemode','--extension',extension], {
-      cwd:root, env:{PATH:process.env.PATH, HOME:root, BLANK_THREAD:'fixture'}, stdio:['pipe','pipe','pipe'],
+      cwd:root, env:{PATH:process.env.PATH, HOME:root, BLANK_THREAD:'one'}, stdio:['pipe','pipe','pipe'],
     });
     child.stderr.on('data', d => errors.push(String(d)));
     lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
@@ -71,6 +72,7 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
       assert.ok(!done, 'Pi stopped: '+errors.join(' '));
       const rec = JSON.parse(value);
       if (rec.type === 'extension_error' || rec.success === false || rec.message?.errorMessage) assert.fail(JSON.stringify(rec).slice(-1000));
+      if (rec.type === 'tool_execution_end' && rec.toolName === 'switch_model') switches.push(rec.result);
       if (type === 'prompt' ? rec.type === 'agent_settled' : rec.type === 'response' && rec.command === type) return rec.data;
     }
   }
@@ -99,8 +101,17 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   assert.equal(after[pos].content, expectedReceipt);
   assert.ok(!JSON.stringify(after).includes('original-only-marker'));
   t.diagnostic(`Original ${before[pos].content.length} characters → ${after[pos].content.length} character receipt; tool pairing and prefix intact.`);
-  await send('set_model',{provider:'local2',modelId:'beta'});
-  await send('prompt',{message:'switch'});
+  assert.match(JSON.stringify(requests[0].messages), /State before prompt/);
+  replies.push(call('switch_model', { query: 'beta' }), call('context_release', { ids: ['bbbbbbbb'], drop: true, note: 'Not relevant' }),
+    call('switch_model', { target: 'local2/beta' }), 'beta continues');
+  await send('prompt',{message:'Switch to beta and review the work.'});
+  assert.match(lastTool(requests.at(-3)), /local2\/beta .*window/);
+  assert.equal(requests.at(-2).model, 'alpha');
+  assert.match(lastTool(requests.at(-1)), /Switched to local2\/beta.*bbbbbbbb/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)), /Keep this user input/);
+  assert.match(JSON.stringify(requests.at(-1)), /Switch to beta and review the work/);
+  assert.equal(switches.at(-1).details.target, 'local2/beta');
+  assert.equal((await send('get_state')).model.id, 'beta');
   assert.equal(requests.at(-1).model, 'beta');
   assert.ok(!JSON.stringify(requests.at(-1)).includes('original-only-marker'));
   await stop();
@@ -120,8 +131,9 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   assert.ok(raw.startsWith(originals));
   const entries = raw.trim().split('\n').map(JSON.parse);
   assert.equal(entries.find(e=>e.id===target).message.content[0].text, payload);
-  assert.deepEqual(entries.filter(e=>e.type==='context_edit').map(e=>e.targetId),['aaaaaaaa',target]);
-  assert.equal(entries.filter(e=>e.type==='custom_message').length,1);
+  assert.deepEqual(entries.filter(e=>e.type==='context_edit').map(e=>e.targetId),['aaaaaaaa',target,'bbbbbbbb','cccccccc']);
+  assert.equal(entries.filter(e=>e.type==='custom_message' && e.customType === 'state-meter').length,4);
+  assert.equal(entries.find(e => e.type === 'message' && e.message.role === 'user' && JSON.stringify(e.message.content).includes('first')).message.content[0].text, 'first');
   assert.deepEqual(errors,[]);
 });
 
@@ -191,7 +203,11 @@ test('Pi RPC: whole-turn release (shelve → drop to 0 tokens) keeps wire gramma
   assert.ok(afterShelveStr.includes('Finished turn 1 work'));
   assert.ok(afterShelveStr.includes('[Shelved — context_retrieve turn1u]'));
 
-  // Turn 3: drop turn1u to 0 tokens, then retrieve it verbatim!
+  replies.push(call('context_inspect', { view: 'released' }), 'checked');
+  await send('prompt', { message: 'Check the shelf' });
+  assert.match(lastTool(requests.at(-1)), /turn1u .*turn · shelved/);
+
+  // Drop turn1u to 0 tokens, then retrieve it verbatim!
   replies.push(
     call('context_release', { ids: ['turn1u'], drop: true }),
     call('context_retrieve', { id: 'turn1u' }),

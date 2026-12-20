@@ -114,7 +114,11 @@ Updates never touch a plugin. If a plugin fails to load, blank skips it, shows t
 
 Sharing is the folder: put it in a git repository and anyone can `node ~/blank/tools/plugins.mjs install <address>`. It arrives **disabled**, because a plugin is code that runs as you, with everything you can reach: read it, or have an agent read it to you, then enable it.
 
-[PLUGINS.md](PLUGINS.md) is the whole API, and [`examples/plugins/hello`](examples/plugins/hello) is a whole plugin in thirty lines. Or just ask the agent you are talking to: every agent is told where plugins live and how they are written.
+[PLUGINS.md](PLUGINS.md) is the whole API, [`examples/plugins/hello`](examples/plugins/hello) is a whole plugin in thirty lines, and [`examples/plugins/state`](examples/plugins/state) is the experimental State memory & spatial canvas plugin. Or just ask the agent you are talking to: every agent is told where plugins live and how they are written.
+
+## Direction
+
+`main` runs Claude Code, Codex, and Antigravity (plus Pi when installed) so you can use the subscriptions you already pay for today. Longer term, blank is moving by subtraction toward **one minimal harness ([Pi](https://pi.dev))** and an experimental **State** working-memory & spatial layer on top of verbatim ground truth — read [`DIRECTION.md`](DIRECTION.md) or browse [`examples/plugins/state`](examples/plugins/state).
 
 ## Getting started
 
@@ -184,7 +188,8 @@ voice/           optional local speech to text (Parakeet via sherpa-onnx)
 shell/desk       the desk app (Electron)
 shell/android    the Android app; its APK is on each release
 shell/ios        the iPhone app (planned)
-examples/        a whole plugin to copy (examples/plugins/hello)
+examples/        opt-in plugins to copy (examples/plugins/hello, examples/plugins/state)
+DIRECTION.md     where blank is heading (Pi single-harness + experimental State)
 test/            npm test (fast offline tests, no live harness needed)
 ```
 

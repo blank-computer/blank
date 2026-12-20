@@ -15,7 +15,6 @@
 //   slider budget "Bench budget" 10..100 = 40  a control under the drawing; toggle id "Label" = off is the other kind
 //       bench meter=$budget items=$budget/6    what it drives, there and then, with nothing asked of any agent
 //       (any number or flag, as ghost=$on; "$budget" in words; budget = 85 in a scene sets it for that scene)
-//   view 3d                                    drawn in space, where a plugin serves /diagram3d.js (else as ever)
 //
 // What a scene names is lit and the rest dims. Nothing here measures the page: text widths are estimated, the layout
 // is plain rows and columns, and all motion is CSS (diagram.css). So a drawing is a pure function of its text:
@@ -171,7 +170,7 @@ export function parseDiagram(text) {
     const edgeFirst = arrow && !/\s/.test(masked.slice(0, arrow.index).trim()); // "title -> x" is an edge from a node called title
     if (!edgeFirst && word === 'title') { m.title = unquote(rest); continue; }
     if (!edgeFirst && /^(direction|dir|layout)$/.test(word)) { m.root.box = /^(down|col|vertical|tb|td)/i.test(rest) ? 'col' : 'row'; continue; }
-    if (!edgeFirst && word === 'view') { m.view = /3d/i.test(rest) ? '3d' : ''; continue; }
+    if (!edgeFirst && word === 'view') continue;
     if (!edgeFirst && (word === 'slider' || word === 'toggle')) {
       const [, id, label, tail] = /^([\w-]+)?\s*(?:"((?:\\.|[^"\\])*)")?(.*)$/.exec(rest);
       if (!id) { m.skipped.push(body); continue; }
@@ -648,26 +647,19 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
   const seen = new IntersectionObserver(entries => { for (const e of entries) e.target.see(e.isIntersecting); }, { threshold: 0.2 });
   const sized = new ResizeObserver(entries => { for (const e of entries) e.target.fit(e.contentRect.width); });
   const el = (tag, cls, label) => { const b = document.createElement(tag); b.className = cls; if (tag === 'button') b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
-  // The third dimension is not the core's. A plugin may serve /diagram3d.js (PLUGINS.md, page/); it is asked for only
-  // when a drawing says `view 3d`, and exports
-  //   mount(host, { model, layout, state, wide, reduce, open }) -> { update(state, fly), run(on), dispose(), dead }
-  // where model is parseDiagram's, layout the one as written (pos: where each node stands, paths: how each edge was
-  // routed) and state what draw() gives for the scene. Absent, or without WebGL, the drawing stays the SVG it is.
-  let kit;
-  const kit3d = () => (kit ??= import('/diagram3d.js').catch(() => null));
 
   customElements.define('blank-diagram', class extends HTMLElement {
     connectedCallback() {
-      if (!this.p) { this.k ??= 0; this.playing = !reduce.matches; this.draw(); } else this.space();
+      if (!this.p) { this.k ??= 0; this.playing = !reduce.matches; this.draw(); }
       seen.observe(this);
       if (!this.wide) sized.observe(this);
     }
-    disconnectedCallback() { seen.unobserve(this); sized.unobserve(this); clearTimeout(this.timer); this.inView = false; this.flat(); }
+    disconnectedCallback() { seen.unobserve(this); sized.unobserve(this); clearTimeout(this.timer); this.inView = false; }
     // Opened large it fills the window; in a reply it takes the column's width, and the page says when that changes.
     draw(width = room()) {
       const p = this.p = prepare(this.dataset.src ?? '');
       const { v, scale } = fitDiagram(p, this.wide ? { width: innerWidth - 68, height: innerHeight - 190 - 44 * p.m.controls.length, most: 1.8 } : { width, most: 1.25 });
-      if (this.dataset.fit !== String(v) || !this.querySelector('svg')) { this.flat(); this.dataset.fit = v; this.innerHTML = drawingOf(p, v).html; this.was = this.steps = this.chip = this.inputs = null; }
+      if (this.dataset.fit !== String(v) || !this.querySelector('svg')) { this.dataset.fit = v; this.innerHTML = drawingOf(p, v).html; this.was = this.steps = this.inputs = null; }
       const svg = this.querySelector('svg'), l = layoutOf(p, v);
       if (!svg) return;
       // A small drawing may grow a little to sit well in the column; a large one is only ever scaled down (by CSS).
@@ -678,7 +670,6 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
       if (p.stages.length > 1 && !this.steps) this.controls();
       if (p.m.controls.length && !this.inputs) this.knobs();
       this.show(this.k);
-      this.space();
     }
     fit(width) {
       if (!width || !this.p) return;
@@ -687,12 +678,9 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
     }
     see(inView) {
       this.inView = inView;
-      if (inView && this.stage?.dead) this.flat(); // the plugin gave its place to another drawing while this was out of view
-      this.stage?.run(inView);
-      if (inView) this.space();
       this.plan();
     }
-    // The quiet row beside the caption: made when a drawing has scenes to step, or a second view to offer.
+    // The quiet row beside the caption: made when a drawing has scenes to step.
     bar() {
       let foot = this.querySelector('.dg-foot');
       if (!foot) this.querySelector('svg').after(foot = el('div', 'dg-foot'));
@@ -766,7 +754,6 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
       const cap = this.querySelectorAll('.dg-cap')[this.k];
       if (cap && cap.textContent !== now.caption) cap.textContent = now.caption;
       this.was = now;
-      this.stage?.update(now, fly);
     }
     plan() {
       clearTimeout(this.timer);
@@ -776,45 +763,11 @@ if (globalThis.customElements && !customElements.get('blank-diagram')) {
       if (this.play) { this.play.classList.toggle('dg-on', this.playing); this.play.setAttribute('aria-label', this.playing ? 'Pause' : 'Play'); }
       if (run) this.timer = setTimeout(() => this.show(this.k + 1), this.p.stages[this.k].dur);
     }
-    // In space: when the drawing asks (`view 3d`) or he does (the chip), and a plugin can, its stage takes the SVG's
-    // place. Only while in view; whatever goes wrong leaves the SVG where it was.
-    async space() {
-      if ((this.view ?? this.p.m.view) !== '3d' || this.stage || this.turn || !this.inView) return;
-      const turn = this.turn = {}, mod = await kit3d(), over = () => this.turn !== turn || !this.isConnected;
-      if (!mod?.mount || over()) { if (this.turn === turn) this.turn = null; return; }
-      if (!this.chip) {
-        this.chip = el('button', 'dg-chip', 'Switch between 2D and 3D');
-        this.chip.innerHTML = '<span>2D</span><span>3D</span>';
-        this.chip.onclick = () => { this.view = this.stage ? '2d' : '3d'; if (this.stage) this.flat(); else this.space(); };
-        this.bar().prepend(this.chip);
-      }
-      const host = el('div', 'dg-3d');
-      this.querySelector('svg').before(host);
-      const stage = await Promise.resolve().then(() => mod.mount(host, { model: this.p.m, layout: layoutOf(this.p, Number(this.dataset.fit)), state: this.was, wide: Boolean(this.wide), reduce: reduce.matches, open: () => this.open() })).catch(() => null);
-      if (!stage || over()) { // no WebGL, or he moved on meanwhile
-        stage?.dispose();
-        host.remove();
-        if (!stage && this.turn === turn) { this.view = '2d'; this.chip.remove(); this.chip = null; }
-        if (this.turn === turn) this.turn = null;
-        return;
-      }
-      this.turn = null;
-      this.stage = stage;
-      this.classList.add('dg-in3d');
-      stage.update(this.was, false);
-    }
-    flat() {
-      this.turn = null;
-      this.stage?.dispose();
-      this.stage = null;
-      this.querySelector('.dg-3d')?.remove();
-      this.classList.remove('dg-in3d');
-    }
     // Opened large, over the page: the same text drawn again to fill the window, with its source to copy.
     open() {
       const dlg = el('dialog', 'dg-modal'), big = el('blank-diagram', 'diagram'), bar = el('div', 'dg-modal-bar');
       const copy = el('button', 'dg-btn dg-copy', 'Copy the diagram\u2019s text'), close = el('button', 'dg-btn dg-close', 'Close');
-      Object.assign(big, { wide: true, k: this.k, view: this.view });
+      Object.assign(big, { wide: true, k: this.k });
       big.dataset.src = this.dataset.src;
       copy.onclick = () => navigator.clipboard?.writeText(this.dataset.src).then(() => { copy.classList.add('dg-done'); setTimeout(() => copy.classList.remove('dg-done'), 1500); }).catch(() => {});
       close.onclick = () => dlg.close();

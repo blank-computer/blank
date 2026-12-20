@@ -87,10 +87,10 @@ export function signIn({ provider = 'openai-codex', agentDir = defaultAgent, sta
   if (!providers.some(([id]) => id === prov)) return Promise.reject(new Error(`Unknown Pi provider: ${prov}`));
   const cmd = ['pi', ...agentArgs(agentDir), 'auth', 'login', prov, '--no-browser'];
   const quote = word => "'" + word.replaceAll("'", "'\\''") + "'";
-  const args = process.platform === 'darwin'
-    ? ['-q', '/dev/null', ...cmd]
-    : ['-qefc', cmd.map(quote).join(' '), '/dev/null'];
-  const child = (start ?? spawn)('script', args, { env: piEnv(agentDir), stdio: ['pipe', 'pipe', 'pipe'] });
+  const [bin, args] = process.platform === 'darwin'
+    ? ['python3', ['-c', 'import os,pty,select,sys\npid,fd=pty.fork()\nif pid==0: os.execvp(sys.argv[1],sys.argv[1:])\nopen_in=True\nwhile True:\n r,_,_=select.select([fd]+([0] if open_in else []),[],[])\n if fd in r:\n  try: d=os.read(fd,4096)\n  except OSError: break\n  if not d: break\n  os.write(1,d)\n if 0 in r:\n  d=os.read(0,4096)\n  if not d: open_in=False\n  else: os.write(fd,d)\n_,st=os.waitpid(pid,0)\nsys.exit(os.waitstatus_to_exitcode(st))', ...cmd]]
+    : ['script', ['-qefc', cmd.map(quote).join(' '), '/dev/null']];
+  const child = (start ?? spawn)(bin, args, { env: piEnv(agentDir), stdio: ['pipe', 'pipe', 'pipe'] });
   const close = () => { try { child.kill(); } catch {} };
   let said = '', settled = false;
   let resolveDone, rejectDone;

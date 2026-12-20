@@ -329,7 +329,7 @@ function drawDash() {
   drawWaiting();
   const realCount = state.threads.filter(t => !t.parent && !t.archived && t.last).length;
   const fb = $('feedback');
-  if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 3;
+  if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 10;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
   // Compact top Threads stack card summary (icons + count + waiting badge)

@@ -83,7 +83,7 @@ const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root
   if (a.signedIn && !m.providers) endSignin(id);
   const s = signins.get(id);
   return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
-})).then(list => list.filter(x => x.id !== 'pi' || x.installed)));
+})).then(list => list.filter(x => !['antigravity', 'pi'].includes(x.id) || x.installed)));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
 const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
 const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];

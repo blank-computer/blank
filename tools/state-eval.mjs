@@ -73,7 +73,7 @@ export async function replay(test) {
   if(live.length!==1 || live[0].sourceEntry.id!=='current') throw Error('Release changed the wrong messages.');
   const inspect=async opts=>(await call('inspect',{view:'released',limit:40,...opts})).content[0].text;
   const index=await inspect({excerpts:true});
-  const listed=new Map(index.split('\n').slice(2).map(l=>[l.split(' ')[1], l]));
+  const listed=new Map(index.split('\n').slice(2).map(l=>[l.split(' ')[0].replace(/^id=/,''), l]));
   const cards=[];
   for(const c of test.cards) {
     const row=listed.get(c.id);
@@ -83,7 +83,7 @@ export async function replay(test) {
     if(c.text.length>23000 || !text.endsWith('USER:\n'+c.text)) throw Error(`Original unavailable or too long: ${c.id}`);
     if(test.answers.includes(c.id)) {
       const probe=c.text.slice(0,60);
-      if(!(await inspect({contains:probe})).includes(` ${c.id} turn#`)) throw Error(`Original search missed ${c.id}`);
+      if(!(await inspect({contains:probe})).includes(`id=${c.id} `)) throw Error(`Original search missed ${c.id}`);
     }
     cards.push({...c,excerpt});
   }

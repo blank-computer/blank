@@ -112,6 +112,10 @@
   .signin-box a { color: var(--ob-ink); font-weight: 500; text-decoration: underline; text-underline-offset: .18em; }
   .signin-box code { padding: 1px 5px; border-radius: 5px; background: rgba(18,18,18,.07); }
   .signin-box .ob-input { margin: 8px 0 0; }
+  .ob-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; margin: 0 0 14px; border-radius: calc(var(--ob-r-item) + 3px); background: rgba(18,18,18,.06); }
+  .ob-mode { all: unset; box-sizing: border-box; padding: 9px 10px; border-radius: var(--ob-r-item); text-align: center; cursor: pointer; font: 500 13px/1.2 var(--ui); color: var(--ob-muted); transition: background-color .2s, color .2s, box-shadow .2s; }
+  .ob-mode.chosen { background: rgba(255,255,255,.88); color: var(--ob-ink); box-shadow: 0 1px 4px rgba(18,18,18,.08); }
+  .ob-mode-note { margin: -6px 0 14px; font-size: 12.5px; line-height: 1.45; color: var(--ob-muted); }
 
   /* ---------- the conversation: the same pane, now a calm chat ---------- */
   .ob-card.chat { --w: 404px; --h: min(580px, calc(100vh - 96px)); }

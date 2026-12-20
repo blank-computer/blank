@@ -677,6 +677,7 @@ button.rowi:active { background: var(--fill); }
 .look-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 19v-7a7 7 0 0 1 7-7h7'/><path d='M9 19v-4a3 3 0 0 1 3-3h7' opacity='.5'/></svg>"); }
 .doc-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8l-5-5Z'/><path d='M14 3v5h5M9 13h6M9 17h4'/></svg>"); }
 .phone-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><rect x='7' y='3' width='10' height='18' rx='2.5'/><path d='M11 17.5h2'/></svg>"); }
+.state-ico { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8.5'/><circle cx='12' cy='12' r='3'/></svg>"); }
 /* MCP: each server the harnesses are given, its kind and address or command, on or off. */
 .mcp-row { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 0; }
 .mcp-row + .mcp-row { box-shadow: inset 0 1px var(--sep); }
@@ -877,3 +878,11 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .sites.agent-live::before { animation: browser-glimmer 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .sites.agent-live::before { animation: none; } }
 @media (min-width: 760px) { #bar-browser { display: none !important; } }
+
+/* Experimental State mode: one continuous Pi thread at the top of the dash, instant live toggle. */
+body.state-mode #threads-head #new,
+body.state-mode #threads-toggle,
+body.state-mode #threads-new,
+body.state-mode #threads-drawer { display: none !important; }
+body.state-mode #threads-group { padding: 0 16px !important; }
+body.state-mode #threads-pill { padding: 0 !important; }

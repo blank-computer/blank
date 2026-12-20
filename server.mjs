@@ -74,16 +74,50 @@ function cached(ttlMs, staleMs, load) {
     warm() { if (!value && !inflight) refresh().catch(() => {}); },
   };
 }
-const harnessCache = cached(60_000, 15_000, () => Promise.all(allHarnessIds(root).map(async id => {
-  const m = await loadHarness(id, root);
-  if (!m) return { id, installed: false, install: null };
-  if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
-  if (!detected.includes(id)) return { id, installed: false, install: m.install };
-  const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
-  if (a.signedIn && !m.providers) endSignin(id);
-  const s = signins.get(id);
-  return { id, installed: true, ...a, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
-})).then(list => list.filter(x => !['antigravity', 'pi'].includes(x.id) || x.installed)));
+const stateModeFile = join(root, 'state-mode');
+const readStateMode = () => existsSync(stateModeFile);
+function ensureOneThread() {
+  const dir = threadDir('one');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, 'meta.json');
+  if (!existsSync(file)) {
+    writeMeta('one', { harness: 'pi', cwd: homedir(), mode: 'auto', created: Date.now() });
+  } else {
+    const m = readMeta('one');
+    if (m.harness !== 'pi' || m.archived || m.parent) {
+      if (m.harness !== 'pi') for (const k of ['session', 'model', 'using', 'routed', 'models', 'effort', 'efforts', 'defaultEffort', 'limits', 'fast']) delete m[k];
+      delete m.archived;
+      delete m.parent;
+      writeMeta('one', { ...m, harness: 'pi' });
+    }
+  }
+}
+if (readStateMode()) ensureOneThread();
+const harnessCache = cached(60_000, 15_000, async () => {
+  const stateOn = readStateMode();
+  const ids = stateOn ? ['pi', 'claude'] : allHarnessIds(root).filter(id => id !== 'pi');
+  const list = await Promise.all(ids.map(async id => {
+    const m = await loadHarness(id, root);
+    if (!m) return { id, installed: false, install: null };
+    if (!detected.includes(id) && await m.detect().then(d => d.installed, () => false)) detected.push(id); // installed since the start
+    const role = stateOn && id === 'claude' ? { role: 'worker' } : {};
+    if (!detected.includes(id)) return { id, installed: false, install: m.install, ...role };
+    const a = await m.account().catch(e => ({ signedIn: null, note: `Not known: ${e.message}` }));
+    if (a.signedIn && !m.providers) endSignin(id);
+    const s = signins.get(id);
+    return { id, installed: true, ...a, ...role, ...(m.providers ? { providers: m.providers } : {}), ...(s ? { signin: { url: s.url, code: s.code, paste: s.paste, error: s.error } } : {}) };
+  }));
+  return stateOn ? list : list.filter(x => x.id !== 'antigravity' || x.installed);
+});
+async function setStateMode(enabled) {
+  const on = Boolean(enabled);
+  if (on) { writeFileSync(stateModeFile, '1\n'); ensureOneThread(); }
+  else { try { unlinkSync(stateModeFile); } catch {} }
+  harnessCache.clear();
+  for (const send of windows) send({ op: 'stateMode', enabled: on });
+  changed(on ? 'one' : null);
+  return { enabled: on, harnesses: await harnessList() };
+}
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
 const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
 const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
@@ -665,12 +699,19 @@ const http = createServer(async (req, res) => {
       return json(res, 200, { text: await say(to, words, { steer: busy }) });
     }
     if (path === '/harnesses' && req.method === 'GET') return json(res, 200, await harnessList());
+    if (path === '/state-mode' && req.method === 'GET') return json(res, 200, { enabled: readStateMode() });
+    if (path === '/state-mode' && req.method === 'POST') {
+      let opts = {};
+      try { opts = JSON.parse(await body(req) || '{}'); } catch { return json(res, 400, { error: 'the body must be JSON' }); }
+      return json(res, 200, await setStateMode(opts.enabled));
+    }
     if (path === '/onboarding/state' && req.method === 'GET') {
       const fresh = url.searchParams.get('fresh') === '1';
       const [harnesses, list, pair] = await Promise.all([harnessList(), threads(), pairCache.get(fresh)]);
       return json(res, 200, {
         onboarded: isOnboarded(root),
-        hasThreads: list.length > 0,
+        hasThreads: list.some(t => t.id !== 'one' || Boolean(t.last || t.session)),
+        stateMode: readStateMode(),
         harnesses,
         memory: previewMemory(root),
         scan: scanComputer(),
@@ -915,7 +956,7 @@ function window(ws, req) {
       if (msg.deltas) { slim = true; deltaWindows.add(send); }
       live = Boolean(msg.stream);
       if (msg.shell) shells.set(send, { kind: msg.shell === 'phone' ? 'phone' : 'desk', local: typeof msg.local === 'boolean' ? msg.local : localReq, used: msg.focused ? Date.now() : 0, since: ++hellos }); // a shell's web view: it can carry the agent's browser
-      send({ op: 'hello', voice: Boolean(await voice()), corners: preferredCorners(root), version, harnesses: detected, identity: identity() });
+      send({ op: 'hello', voice: Boolean(await voice()), corners: preferredCorners(root), stateMode: readStateMode(), version, harnesses: detected, identity: identity() });
       const cutoff = Date.now() - 600_000;
       for (const n of recentNotifies) if (n.t >= cutoff) send(n);
       return;

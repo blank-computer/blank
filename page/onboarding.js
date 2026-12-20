@@ -1242,6 +1242,7 @@ async function runOnboarding() {
     if (!res?.ok) return;
     const d = await res.json();
     st.harnesses = d.harnesses || [];
+    st.stateMode = Boolean(d.stateMode);
     st.memory = d.memory || st.memory;
     st.scan = d.scan || st.scan;
     st.mcps = d.mcps || st.mcps;
@@ -1306,20 +1307,50 @@ async function runOnboarding() {
   });
 
   // ---------- phase 1: choose the agent that will set you up ----------
+  async function toggleStateMode(enabled) {
+    const r = await fetch('/state-mode', {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }).then(x => x.ok ? x.json() : null, () => null);
+    if (!r) return;
+    st.stateMode = Boolean(r.enabled);
+    if (Array.isArray(r.harnesses)) st.harnesses = r.harnesses;
+    st.chosen = st.stateMode
+      ? (st.harnesses.find(h => h.id === 'pi' && h.signedIn)?.id ?? null)
+      : (st.harnesses.find(h => h.signedIn)?.id ?? null);
+    st.model = '';
+    if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; }
+    pickView();
+  }
   function pickView() {
     progress();
     stage.setScene('agents', { harnesses: harnessData() });
-    const signed = st.harnesses.some(h => h.signedIn);
+    if (st.stateMode && st.chosen && st.chosen !== 'pi') st.chosen = st.harnesses.find(h => h.id === 'pi' && h.signedIn)?.id ?? null;
+    const signed = st.stateMode
+      ? Boolean(st.harnesses.find(h => h.id === 'pi')?.signedIn)
+      : st.harnesses.some(h => h.signedIn);
     const name = st.chosen ? harnessName(st.chosen) : '';
     inner.className = 'ob-inner';
     inner.innerHTML = `
-      <h1>Choose your guide</h1>
-      <p class="lead">${signed ? 'The agent you pick will talk with you for a few minutes to set up your memory, your folders and your look.'
-        : 'blank works through your own subscriptions. Sign in to one agent; it will talk you through the rest.'}</p>
+      <h1>${st.stateMode ? 'State mode (one thread)' : 'Choose your guide'}</h1>
+      <div class="ob-modes" role="group" aria-label="Workspace mode">
+        <button type="button" class="ob-mode${!st.stateMode ? ' chosen' : ''}" id="mode-std" aria-pressed="${!st.stateMode}">Standard</button>
+        <button type="button" class="ob-mode${st.stateMode ? ' chosen' : ''}" id="mode-state" aria-pressed="${st.stateMode}">State · Experimental</button>
+      </div>
+      <p class="ob-mode-note">${st.stateMode
+        ? 'One continuous thread powered by Pi with a self-managed working context (no chat tabs). ChatGPT/Codex and Google AI Ultra live inside Pi; Claude Code runs quietly in the background. You can switch back to all threads anytime in Settings.'
+        : 'Multi-thread workspace over Claude Code, Codex, and Antigravity — works immediately with the harnesses you already use.'}</p>
+      <p class="lead">${st.stateMode
+        ? (signed ? 'Pi is ready. Setup will continue in the same single thread you’ll keep using.' : 'Sign in to a subscription inside Pi to begin. Claude Code below is optional for background tasks.')
+        : (signed ? 'The agent you pick will talk with you for a few minutes to set up your memory, your folders and your look.'
+          : 'blank works through your own subscriptions. Sign in to one agent; it will talk you through the rest.')}</p>
       <div class="rows" id="agent-list"></div>
       <div id="model-slot"></div>
       <div id="signin-slot"></div>
       <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${st.chosen ? '' : 'disabled'}>${st.chosen ? `Begin with ${esc(name)}` : 'Begin'}</button></div>`;
+    inner.querySelector('#mode-std').onclick = () => { if (st.stateMode) toggleStateMode(false); };
+    inner.querySelector('#mode-state').onclick = () => { if (!st.stateMode) toggleStateMode(true); };
     const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot'), modelSlot = inner.querySelector('#model-slot');
     renderSigninSlot(slot);
     renderModelSlot(modelSlot);
@@ -1327,14 +1358,15 @@ async function runOnboarding() {
       const row = document.createElement('button');
       row.type = 'button';
       row.dataset.id = h.id;
-      row.className = 'agent-row' + (h.id === st.chosen ? ' connected' : '');
-      row.setAttribute('aria-pressed', String(h.id === st.chosen));
-      const n = document.createElement('span'); n.className = 'name'; n.textContent = harnessName(h.id);
+      const isWorker = h.role === 'worker';
+      row.className = 'agent-row' + (!isWorker && h.id === st.chosen ? ' connected' : '');
+      row.setAttribute('aria-pressed', String(!isWorker && h.id === st.chosen));
+      const n = document.createElement('span'); n.className = 'name'; n.textContent = isWorker ? `${harnessName(h.id)} (background)` : harnessName(h.id);
       const s = document.createElement('span'); s.className = 'state';
       s.textContent = !h.installed ? 'Not installed' : h.signedIn ? (h.plan || 'Signed in') : 'Sign in';
       row.append(mark(h.id), n, s);
       row.onclick = () => {
-        if (h.signedIn) {
+        if (h.signedIn && !isWorker) {
           if (st.chosen !== h.id) { st.chosen = h.id; st.model = ''; }
           if (st.signingIn && !st.signingIn.submitting) { clearInterval(signinPoll); signinPoll = null; st.signingIn = null; }
           pickView();
@@ -1347,7 +1379,7 @@ async function runOnboarding() {
             return button;
           }));
           fit();
-        } else signin(h);
+        } else if (!h.signedIn) signin(h);
       };
       list.append(row);
     }
@@ -1498,13 +1530,19 @@ async function runOnboarding() {
     btn.innerHTML = `<span class="spin"></span>Waking ${esc(harnessName(st.chosen))}`;
     try {
       await Promise.all([connect(), moveMcps()]);
-      const ref = rid();
-      st.thread = await new Promise((ok, fail) => {
-        waiting.set(ref, ok);
-        send({ op: 'new', harness: st.chosen, ...(st.model ? { model: st.model } : {}), effort: 'low', title: 'Welcome to blank', ref });
-        setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
-      });
-      send({ op: 'sub', thread: st.thread, after: 0 });
+      if (st.stateMode) {
+        st.thread = 'one';
+        send({ op: 'sub', thread: st.thread, after: Number.MAX_SAFE_INTEGER });
+        if (st.model) send({ op: 'set', thread: st.thread, model: st.model });
+      } else {
+        const ref = rid();
+        st.thread = await new Promise((ok, fail) => {
+          waiting.set(ref, ok);
+          send({ op: 'new', harness: st.chosen, ...(st.model ? { model: st.model } : {}), effort: 'low', title: 'Welcome to blank', ref });
+          setTimeout(() => { if (waiting.delete(ref)) fail(new Error('blank did not answer.')); }, 10_000);
+        });
+        send({ op: 'sub', thread: st.thread, after: 0 });
+      }
       st.kickRef = rid();
       st.hadReply = false;
       send({ op: 'prompt', thread: st.thread, blocks: [{ type: 'text', text: kickoff() }], from: 'page', ref: st.kickRef });

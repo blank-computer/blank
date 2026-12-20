@@ -22,7 +22,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false };
+const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false, stateMode: false, autoOpenedOne: false };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -119,8 +119,10 @@ function receive(msg) {
     state.version ??= msg.version;
     if (msg.identity) ownIdentity(msg.identity);
     if (msg.corners) { state.corners = msg.corners; corners(); }
+    if (typeof msg.stateMode === 'boolean') applyStateMode(msg.stateMode);
     retry = 0; state.voice = msg.voice; state.harnesses = msg.harnesses; setOnline(true); syncDockSlots(); send({ op: 'threads' }); resume(); flush();
     if (!state.welcomed) { state.welcomed = true; welcome(); } }
+  else if (msg.op === 'stateMode') { applyStateMode(Boolean(msg.enabled), { live: true }); send({ op: 'threads' }); }
   else if (msg.op === 'threads') {
     if (msg.limits) for (const [h, l] of Object.entries(msg.limits)) if (l && !(state.limits[h]?.t >= l.t)) state.limits[h] = l;
     gotThreads(msg.threads, true);
@@ -155,6 +157,10 @@ function gotThreads(threads, full = false) {
   markSeen();
   if (home()) drawDash();
   drawWorking(); drawBar(); drawUsage();
+  if (state.stateMode && !state.autoOpenedOne && home() && !history.state?.thread && !history.state?.panel && threads.some(t => t.id === 'one')) {
+    state.autoOpenedOne = true;
+    openThread('one');
+  }
   const v = state.view;
   if (v?.ready) {
     const t = thread(v.id);
@@ -334,20 +340,29 @@ function drawDash() {
   $('invite').hidden = !empty;
   // Compact top Threads stack card summary (icons + count + waiting badge)
   const visible = [...busy, ...shelf];
+  const one = state.stateMode ? state.threads.find(t => t.id === 'one') : null;
   const iconsEl = $('threads-icons');
   if (iconsEl) {
-    const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
-    iconsEl.replaceChildren(...uniq.map(id => mark(id)));
-  }
-  const sumEl = $('threads-summary');
-  if (sumEl) {
-    const parts = [];
-    if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
-    else parts.push('Threads');
-    if (busy.length) parts.push(`${busy.length} working`);
-    sumEl.textContent = parts.join(' · ');
+    if (state.stateMode) {
+      iconsEl.replaceChildren(mark('pi'));
+    } else {
+      const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
+      iconsEl.replaceChildren(...uniq.map(id => mark(id)));
+    }
   }
   const waitCount = state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0);
+  const sumEl = $('threads-summary');
+  if (sumEl) {
+    if (state.stateMode) {
+      sumEl.textContent = waitCount ? 'Waiting on you' : one?.busy ? (one.doing?.what || one.doing?.text || 'Working…') : (one?.title || 'Blank');
+    } else {
+      const parts = [];
+      if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
+      else parts.push('Threads');
+      if (busy.length) parts.push(`${busy.length} working`);
+      sumEl.textContent = parts.join(' · ');
+    }
+  }
   const pillBadge = $('threads-pill-badge');
   if (pillBadge) {
     pillBadge.textContent = String(waitCount);
@@ -1874,11 +1889,12 @@ $('more').onclick = () => {
     mo.observe(resets, { childList: true });
   }
   if (family.length) parts.push(subcard('Related', ...family));
+  const oneThread = state.stateMode && t.id === 'one';
   if (!fresh || piProviders) {
     const acts = h('div', 'sub-actions');
     if (piProviders) acts.append(piProviders);
-    if (!fresh) acts.append(switcher, away);
-    parts.push(acts);
+    if (!fresh && !oneThread) acts.append(switcher, away);
+    if (acts.childElementCount) parts.push(acts);
   }
   sheet('This thread', parts);
 };
@@ -1932,11 +1948,68 @@ function drawInstructions(instBox, files) {
 // Built once and kept, at home in the dock's card and in a thread's sheet alike; opening it again only asks for what
 // may have changed, and draws again only what did, once the card has finished opening.
 let settingsView = null;
+function applyStateMode(on, { live = false } = {}) {
+  const next = Boolean(on);
+  const changed = state.stateMode !== next;
+  state.stateMode = next;
+  document.body.classList.toggle('state-mode', next);
+  if (next && state.drawerOpen) setDrawer(false);
+  if (changed) {
+    settingsCache.harnesses = null;
+    settingsView?.syncStateMode?.();
+  }
+  if (home()) drawDash();
+  drawUsage();
+  if (live && changed) {
+    flash(next ? 'State mode on · one continuous Pi thread.' : 'State mode off · all threads and harnesses restored.');
+  }
+}
 function buildSettingsContent() {
   const pairBox = h('div');
   drawPair(pairBox, settingsCache.pair);
   const box = h('div');
   box.append(h('p', 'hint', 'Asking them…'));
+  const statePiBox = h('div');
+  statePiBox.filter = x => x.id === 'pi';
+  const statePiCard = subcard('Pi providers', statePiBox);
+  statePiCard.hidden = !state.stateMode;
+  const stateSeg = h('div', 'seg soft');
+  let stateSaving = false;
+  const stateOpts = [[false, 'Off'], [true, 'On']].map(([val, label]) => {
+    const b = h('button', 'option', label);
+    b.type = 'button';
+    const sync = () => {
+      const chosen = Boolean(state.stateMode) === val;
+      b.classList.toggle('chosen', chosen);
+      b.setAttribute('aria-pressed', String(chosen));
+      b.disabled = stateSaving;
+    };
+    b.onclick = async () => {
+      if (stateSaving || Boolean(state.stateMode) === val) return;
+      stateSaving = true;
+      syncStateSeg();
+      const r = await fetch('/state-mode', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: val }) })
+        .then(x => x.ok ? x.json() : null, () => null);
+      stateSaving = false;
+      if (!r) { syncStateSeg(); return flash('Offline: try again once it is back.'); }
+      applyStateMode(r.enabled, { live: true });
+      if (r.harnesses) {
+        harnesses(box, r.harnesses);
+        harnesses(statePiBox, r.harnesses);
+      }
+      send({ op: 'threads' });
+      syncStateSeg();
+    };
+    b._sync = sync;
+    stateSeg.append(b);
+    return b;
+  });
+  const syncStateSeg = () => {
+    for (const b of stateOpts) b._sync();
+    statePiCard.hidden = !state.stateMode;
+    if (state.stateMode && statePiBox.isConnected) harnesses(statePiBox, settingsCache.harnesses ?? undefined);
+    drawValues();
+  };
   const instBox = h('div');
   if (settingsCache.instructions) drawInstructions(instBox, settingsCache.instructions);
   else instBox.append(h('p', 'hint', 'Loading…'));
@@ -1952,6 +2025,7 @@ function buildSettingsContent() {
   const drawValues = () => {
     const hs = settingsCache.harnesses, signed = hs?.filter(x => x.signedIn).length;
     if (vals.agents) vals.agents.textContent = hs ? `${signed} signed in` : '';
+    if (vals.state) vals.state.textContent = state.stateMode ? 'On · One thread' : 'Off';
     if (vals.voice) vals.voice.textContent = state.voice == null ? '' : state.voice ? 'On' : 'Not set up';
     const m = settingsCache.mcps;
     if (vals.mcp) vals.mcp.textContent = m ? `${1 + (m.servers?.length ?? 0)} · shared` : '';
@@ -1966,8 +2040,15 @@ function buildSettingsContent() {
       ? 'On: recordings are heard on this computer, offline.'
       : 'Not set up yet. Ask any agent to set up voice (it downloads a ~480 MB offline speech model).';
   };
+  const stateRow = h('div', 'rowi');
+  stateRow.append(h('span', 'icon state-ico'), h('span', 'lab', 'One-thread Pi mode'), stateSeg);
   const pages = {
     agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
+    state: ['State (Experimental)', [
+      subcard(null, stateRow),
+      h('p', 'hint page-note', 'One continuous thread powered by Pi with a self-managed working context. ChatGPT/Codex and Google AI Ultra move inside Pi; Claude Code runs quietly in the background when Pi needs it. Toggle off anytime to return to all threads — nothing is lost.'),
+      statePiCard,
+    ]],
     voice: ['Dictation', [subcard('Local voice', localVoice)]],
     mcp: ['MCP servers', [subcard(null, mcpBox), h('p', 'hint page-note', 'Set once in ~/.blank/mcp.json and shared by every agent on this computer. Ask any agent to add a server.')]],
     instructions: ['Instructions', [subcard(null, instBox)]],
@@ -1985,7 +2066,11 @@ function buildSettingsContent() {
   const setPluginDraw = fn => { pluginDraw = fn; if (settingsCache.plugins) fn(settingsCache.plugins); };
   const hydrate = () => {
     calm = Date.now() + 550;
-    ask('/harnesses').then(soon(list => harnesses(box, list ?? undefined).then(drawValues)));
+    syncStateSeg();
+    ask('/harnesses').then(soon(list => {
+      harnesses(box, list ?? undefined).then(drawValues);
+      if (state.stateMode) harnesses(statePiBox, list ?? undefined);
+    }));
     const got = (path, key, draw) => ask(path).then(soon(d => {
       if (!d) return;
       const v = key === 'instructions' ? d.files ?? [] : d;
@@ -2004,7 +2089,7 @@ function buildSettingsContent() {
       drawValues();
     }));
   };
-  return { pages, look, ver, vals, drawValues, hydrate, setPluginDraw };
+  return { pages, look, ver, vals, drawValues, hydrate, setPluginDraw, syncStateMode: () => { syncStateSeg(); ask('/harnesses').then(list => { if (list) { harnesses(box, list); if (state.stateMode) harnesses(statePiBox, list); drawValues(); } }); } };
 }
 // The MCP servers every harness is given: blank's own (built in) and each one in ~/.blank/mcp.json, as /mcps says,
 // with how each stands in the shared hub (connected, waiting to be used, off, or its error).
@@ -2035,7 +2120,7 @@ function drawMcps(box, d) {
 }
 function settingsPanel() {
   if (settingsView) return settingsView;
-  const { pages, look, ver, vals, drawValues, hydrate, setPluginDraw } = buildSettingsContent();
+  const { pages, look, ver, vals, drawValues, hydrate, setPluginDraw, syncStateMode } = buildSettingsContent();
   const el = h('div', 'settings-rise'), list = h('div', 'settings-list'), shown = {};
   const pluginGroup = h('div', 'group'); pluginGroup.hidden = true;
   const group = (...rows) => { const g = h('div', 'group'); g.append(...rows); return g; };
@@ -2077,7 +2162,7 @@ function settingsPanel() {
   for (const [id, [title, els]] of Object.entries(pages)) mountPage(id, title, els);
   const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
   list.append(
-    group(row('agents', 'agents-ico', 'Agents'), row('voice', 'voice-ico', 'Dictation'), row('mcp', 'plug', 'MCP servers')),
+    group(row('agents', 'agents-ico', 'Agents'), row('state', 'state-ico', 'State'), row('voice', 'voice-ico', 'Dictation'), row('mcp', 'plug', 'MCP servers')),
     group(...look.map(lookRow)),
     group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
     pluginGroup,
@@ -2107,7 +2192,7 @@ function settingsPanel() {
   });
   drawValues();
   // Each time it opens it starts at its list.
-  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); } };
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); }, syncStateMode };
   return settingsView;
 }
 function openSettings() {
@@ -2151,6 +2236,7 @@ function harnessRow(box, x) {
   const button = (label, op, cls = 'wide') => { const b = h('button', cls, label); b.onclick = () => { b.disabled = true; act(op); }; return b; };
   name.append(mark(x.id), h('span', null, NAME));
   row.append(name);
+  if (x.role === 'worker') row.append(h('p', 'hint', 'Background specialist — Pi invokes Claude Code behind the scenes when you want Claude.'));
   if (!x.installed) {
     const copy = h('button', null, 'Copy');
     copy.onclick = () => navigator.clipboard?.writeText(x.install).then(() => { copy.textContent = 'Copied'; }, () => flash('Copy it by hand.'));
@@ -2944,7 +3030,7 @@ function setDrawer(open) {
 if ($('threads-group')) new ResizeObserver(([e]) => {
   if (!state.drawerOpen) $('threads-stack').style.setProperty('--pill-w', `${Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? e.target.offsetWidth)}px`);
 }).observe($('threads-group'));
-$('threads-pill')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
+$('threads-pill')?.addEventListener('click', () => state.stateMode ? openThread('one') : setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
 $('dash')?.addEventListener('click', e => {
   if (e.target === $('dash') || e.target === $('home-top')) {

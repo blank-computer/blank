@@ -589,3 +589,30 @@ test('GET /limits: behind the secret, universal across harnesses, and 404 on unk
   const body = await all.json();
   assert.equal(typeof body, 'object');
 });
+
+test('State mode (experimental): default off, live toggle via POST /state-mode broadcasts to windows and swaps harnesses cleanly', async () => {
+  assert.equal((await fetch(`http://${base}/state-mode`)).status, 401);
+  assert.deepEqual(await fetch(`http://${base}/state-mode`, { headers: auth }).then(r => r.json()), { enabled: false });
+  const w = window({ op: 'hello', secret, deltas: true });
+  try {
+    for (let i = 0; i < 50 && !w.got.some(m => m.op === 'hello'); i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal(w.got.find(m => m.op === 'hello').stateMode, false);
+
+    // Toggle ON: switches /harnesses to [pi, claude (worker)], ensures thread 'one', broadcasts op:'stateMode' live.
+    const on = await fetch(`http://${base}/state-mode`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) }).then(r => r.json());
+    assert.equal(on.enabled, true);
+    assert.deepEqual(on.harnesses.map(h => h.id), ['pi', 'claude']);
+    assert.equal(on.harnesses.find(h => h.id === 'claude').role, 'worker');
+    assert.equal(JSON.parse(readFileSync(join(home, 'threads', 'one', 'meta.json'), 'utf8')).harness, 'pi');
+    for (let i = 0; i < 50 && !w.got.some(m => m.op === 'stateMode' && m.enabled === true); i++) await new Promise(r => setTimeout(r, 20));
+    assert.ok(w.got.some(m => m.op === 'stateMode' && m.enabled === true));
+
+    // Toggle OFF: restores classic harnesses and broadcasts live without losing any threads.
+    const off = await fetch(`http://${base}/state-mode`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) }).then(r => r.json());
+    assert.equal(off.enabled, false);
+    assert.ok(off.harnesses.some(h => h.id === 'claude') && off.harnesses.some(h => h.id === 'codex'));
+    assert.ok(!off.harnesses.some(h => h.id === 'pi'));
+    for (let i = 0; i < 50 && !w.got.some(m => m.op === 'stateMode' && m.enabled === false); i++) await new Promise(r => setTimeout(r, 20));
+    assert.ok(w.got.some(m => m.op === 'stateMode' && m.enabled === false));
+  } finally { w.ws.close(); }
+});

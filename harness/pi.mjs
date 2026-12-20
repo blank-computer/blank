@@ -30,6 +30,7 @@ function pluginArgs(root) {
   const dir = join(root, 'plugins');
   if (!existsSync(dir)) return [];
   return readdirSync(dir).sort().flatMap(name => {
+    if (name === 'state') return []; // Superseded by the built-in workbench, never double-mount.
     const ext = join(dir, name, 'pi-ext.mjs');
     return existsSync(ext) && !existsSync(join(dir, name, 'disabled')) ? ['--extension', ext] : [];
   });

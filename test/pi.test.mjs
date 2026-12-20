@@ -415,7 +415,7 @@ test('pi: guarded allows safe commands, asks on dangerous and nested calls, fail
   for (const mode of ['guarded', 'ask']) {
     process.env = { ...env, BLANK_PI_MODE: mode, BLANK_PI_MCPS: '{}' };
     let call;
-    extension({ on: (_, fn) => { call = fn; } });
+    extension({ registerTool() {}, on: (name, fn) => { if (name === 'tool_call') call = fn; } });
     const denied = { hasUI: true, ui: { confirm: async () => false } };
     assert.equal(await call({ toolName: 'read', input: { path: 'README.md' } }, denied), undefined);
     if (mode === 'guarded') assert.equal(await call({ toolName: 'bash', input: { command: 'pwd' } }, denied), undefined);

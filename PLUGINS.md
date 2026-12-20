@@ -11,7 +11,7 @@ plugins/hello/
   page/          optional: files served like blank's own page files
 ```
 
-Pi loads each enabled folder's `pi-ext.mjs` with `--extension` for sessions and model discovery.
+State is built into Pi sessions; `state` is reserved and its former extension isn't loaded. Pi loads each other enabled folder's `pi-ext.mjs` with `--extension` for sessions and model discovery.
 A `disabled` file excludes it. Sessions set `BLANK_THREAD` to the thread id. When
 `BLANK_FRESH` is set, omit earlier context (its value is the Fresh event sequence).
 Model discovery has no thread. Restart the Pi session to pick up extension changes.

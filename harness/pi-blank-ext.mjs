@@ -1,8 +1,10 @@
 // Pi connects MCP servers asynchronously. Report actual active tools over the
 // extension UI channel before blank sends any user input.
+import state from './state.mjs';
 import { needsApproval } from './guard.mjs';
 
 export default function blankPiExtension(pi) {
+  state(pi);
   const { blank } = JSON.parse(process.env.BLANK_PI_MCPS || '{}');
   if (blank) pi.registerMcpServer('blank', blank);
   const mode = process.env.BLANK_PI_MODE || 'auto';

@@ -341,8 +341,9 @@ a { color: var(--accent-mark); }
 .md pre .copy-code::before { width: 17px; height: 17px; }
 .md pre .copy-code.copied { color: var(--ink); }
 .md pre .copy-code:active { opacity: 0.65; }
-.md table { border-collapse: collapse; display: block; overflow-x: auto; }
-.md th, .md td { border: 1px solid var(--sep-strong); padding: 4px 8px; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; overflow-wrap: normal; word-break: normal; }
+.md th, .md td { border: 1px solid var(--sep-strong); padding: 6px 10px; vertical-align: top; min-width: 110px; max-width: 280px; overflow-wrap: break-word; }
+.md th { white-space: nowrap; text-align: left; }
 .md blockquote { border-left: 3px solid var(--sep-strong); padding-left: 12px; color: var(--muted); }
 .md img { max-width: 100%; }
 .md hr { border: 0; border-top: 1px solid var(--sep-strong); }

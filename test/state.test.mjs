@@ -104,4 +104,85 @@ describe('State workbench', () => {
     branch.splice(3,1);
     await assert.rejects(exec('retrieve',{id:'out'}),/No such released/);
   });
+  test('whole-turn release: indexes on drop, keeps strict user/assistant alternation, drops to 0 tokens, and stays retrievable', async () => {
+    const { tools, hooks } = fixture();
+    const branch = [
+      msg('sys', 'system', { sections: { prompt: 'sys' } }),
+      msg('u1', 'user', { content: 'Build the rocket engine' }),
+      msg('a1', 'assistant', { content: [
+        { type: 'thinking', thinking: 'private reasoning', thinkingSignature: 'sig1' },
+        { type: 'toolCall', id: 'tc1', name: 'read', arguments: { path: '/src/rocket.js' } },
+      ], stopReason: 'toolUse' }),
+      msg('r1', 'toolResult', { toolCallId: 'tc1', toolName: 'read', content: [text('ROCKET_CODE'), image] }),
+      msg('a2', 'assistant', { content: [{ type: 'text', text: 'Rocket engine is ready.' }], stopReason: 'stop' }),
+      msg('u2', 'user', { content: 'Now let us talk about dinner' }),
+      msg('a3', 'assistant', { content: [{ type: 'toolCall', id: 'tc2', name: 'context_inspect', arguments: { view: 'turns' } }], stopReason: 'toolUse' }),
+    ];
+    const applyEdits = () => {
+      const edits = new Map();
+      for (const e of branch) if (e.type === 'context_edit') edits.set(e.targetId, e);
+      return branch.filter(e => e.type === 'message').flatMap(e => {
+        const ed = edits.get(e.id);
+        if (ed) {
+          if (ed.replacement === null) return [];
+          const c = ed.replacement.content;
+          return [{ sourceEntry: e, messages: [{ ...e.message, content: Array.isArray(c) ? c : [text(c)] }] }];
+        }
+        return [{ sourceEntry: e, messages: [e.message] }];
+      });
+    };
+    const ctx = { getContextUsage: () => null, sessionManager: { getBranch: () => branch, buildSessionProjection: () => ({ entries: applyEdits() }) } };
+    const exec = (name, args) => tools['context_' + name].execute('call', args, undefined, undefined, ctx);
+    const applyTurnEnd = intent => {
+      const out = hooks.turn_end({ outcome: 'completed', entries: [], toolResults: [{ toolName: 'context_release', ...intent }] }, ctx);
+      for (const entry of out?.entries ?? []) {
+        if (entry.type === 'context_edit' && entry.replacement && typeof entry.replacement.content === 'string') {
+          branch.push({ ...entry, id: `ed_${branch.length}`, replacement: { content: [text(entry.replacement.content)] } });
+        } else {
+          branch.push({ ...entry, id: `ed_${branch.length}` });
+        }
+      }
+      return out?.entries ?? [];
+    };
+
+    // view=turns lists u1 as releasable and u2 as current (protected), without leaking prompt text.
+    const turnsList = (await exec('inspect', { view: 'turns' })).content[0].text;
+    assert.match(turnsList, /#u1 u1 .*can release · read/);
+    assert.match(turnsList, /#u2 u2 .*current/);
+    assert.doesNotMatch(turnsList, /Build the rocket|dinner|ROCKET_CODE|private reasoning/);
+
+    // Cannot release current turn or drop a lone toolResult.
+    await assert.rejects(exec('release', { ids: ['u2'] }), /not a releasable completed turn/);
+    await assert.rejects(exec('release', { ids: ['r1'], drop: true }), /orphans its call/);
+
+    // Shelve u1 with an index note: writes state-index + strict user/assistant receipt pair + omits a1 & r1.
+    const shelveIntent = await exec('release', { ids: ['u1'], note: 'Rocket engine built and verified' });
+    const shelvedDrafts = applyTurnEnd(shelveIntent);
+    assert.equal(shelvedDrafts[0].type, 'custom');
+    assert.equal(shelvedDrafts[0].customType, 'state-index');
+    assert.equal(shelvedDrafts[0].data.note, 'Rocket engine built and verified');
+    const afterShelve = applyEdits().filter(r => r.sourceEntry.id !== 'sys');
+    assert.deepEqual(afterShelve.map(r => [r.sourceEntry.id, r.messages[0].role]), [
+      ['u1', 'user'], ['a2', 'assistant'], ['u2', 'user'], ['a3', 'assistant'],
+    ]);
+    assert.match(afterShelve[0].messages[0].content[0].text, /\[Released: context_retrieve u1 · turn .* · Rocket engine built and verified\]/);
+    assert.equal(afterShelve[1].messages[0].content[0].text, '[Shelved — context_retrieve u1]');
+
+    // Drop u1 to LITERAL 0 tokens in projection — still indexed in view=released and retrievable verbatim!
+    const dropIntent = await exec('release', { ids: ['u1'], drop: true });
+    applyTurnEnd(dropIntent);
+    const afterDrop = applyEdits().filter(r => r.sourceEntry.id !== 'sys');
+    assert.deepEqual(afterDrop.map(r => r.sourceEntry.id), ['u2', 'a3']);
+    const relList = (await exec('inspect', { view: 'released', contains: 'Rocket engine' })).content[0].text;
+    assert.match(relList, /u1 turn#u1 .*turn · dropped · Rocket engine built and verified/);
+
+    // Retrieve whole dropped turn + retrieve raw toolResult & image from inside the dropped turn!
+    const backTurn = (await exec('retrieve', { id: 'u1' })).content[0].text;
+    assert.match(backTurn, /USER:\nBuild the rocket engine/);
+    assert.match(backTurn, /ASSISTANT:\nRocket engine is ready\./);
+    assert.match(backTurn, /toolResult r1 · read/);
+    const backTool = (await exec('retrieve', { id: 'r1' })).content[0].text;
+    assert.match(backTool, /ROCKET_CODE/);
+    assert.deepEqual((await exec('retrieve', { id: 'r1', image: 0 })).content[1], image);
+  });
 });

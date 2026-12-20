@@ -124,3 +124,87 @@ test('Pi RPC: inspect → release → switch → resume → compact → retrieve
   assert.equal(entries.filter(e=>e.type==='custom_message').length,1);
   assert.deepEqual(errors,[]);
 });
+
+test('Pi RPC: whole-turn release (shelve → drop to 0 tokens) keeps wire grammar valid and stays retrievable', {timeout: 20000, skip: spawnSync('pi', ['--version'], { timeout: 5000 }).error?.code === 'ENOENT' && 'requires Pi on PATH'}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'state-turn-rpc-'));
+  const agent = join(root, 'agent');
+  mkdirSync(agent);
+  const session = join(root, 'fixture.jsonl');
+  const now = Date.now();
+  const seed = [
+    { type: 'session', version: 3, id: 'turnfix', cwd: root, timestamp: new Date(now).toISOString() },
+    { type: 'message', id: 'turn1u', parentId: null, timestamp: new Date(now + 1).toISOString(), message: { role: 'user', content: 'UNIQUE_TURN_ONE_PROMPT', timestamp: now + 1 } },
+    { type: 'message', id: 'turn1a', parentId: 'turn1u', timestamp: new Date(now + 2).toISOString(), message: { role: 'assistant', provider: 'local1', model: 'alpha', api: 'openai-completions', content: [{ type: 'toolCall', id: 'tc_old', name: 'read', arguments: { path: 'old.txt' } }], stopReason: 'toolUse', timestamp: now + 2, usage: { input: 20, output: 10, totalTokens: 30, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } },
+    { type: 'message', id: 'turn1r', parentId: 'turn1a', timestamp: new Date(now + 3).toISOString(), message: { role: 'toolResult', toolCallId: 'tc_old', toolName: 'read', content: [{ type: 'text', text: 'OLD_TOOL_PAYLOAD '.repeat(300) }], isError: false, timestamp: now + 3 } },
+    { type: 'message', id: 'turn1end', parentId: 'turn1r', timestamp: new Date(now + 4).toISOString(), message: { role: 'assistant', provider: 'local1', model: 'alpha', api: 'openai-completions', content: [{ type: 'text', text: 'UNIQUE_TURN_ONE_REPLY' }], stopReason: 'stop', timestamp: now + 4, usage: { input: 20, output: 10, totalTokens: 30, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } },
+  ].map(e => JSON.stringify(e)).join('\n') + '\n';
+  writeFileSync(session, seed);
+  const requests = [], errors = [], replies = [];
+  const http = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const data = JSON.parse(body);
+    requests.push(data);
+    const n = requests.length;
+    let result = replies.shift() ?? 'ok';
+    if (typeof result === 'function') result = result(data);
+    const isCall = typeof result !== 'string';
+    const delta = isCall ? {tool_calls:[{index:0,id:`call_${n}`,type:'function',function:result}]} : {content:result};
+    res.writeHead(200, {'content-type':'text/event-stream'});
+    for (const part of [{role:'assistant', ...delta}, {}]) res.write('data: ' + JSON.stringify({
+      id:`chatcmpl-${n}`, object:'chat.completion.chunk', created:1, model:data.model,
+      choices:[{index:0, delta:part, finish_reason:part.role ? null : isCall ? 'tool_calls' : 'stop'}],
+    }) + '\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  let child, lines;
+  t.after(() => { child?.kill(); http.closeAllConnections(); http.close(); rmSync(root, {recursive:true,force:true}); });
+  writeFileSync(join(agent, 'models.json'), JSON.stringify({providers:{local1:{baseUrl:`http://127.0.0.1:${http.address().port}/v1`,api:'openai-completions',apiKey:'fixture',models:[{id:'alpha'}]}}}));
+  child = spawn('pi', ['--mode','rpc','--offline','--agent-dir',agent,'--session-dir',root,'--session',session,'--model','local1/alpha','--no-context-files','--no-skills','--extension',extension], {
+    cwd:root, env:{PATH:process.env.PATH, HOME:root, BLANK_THREAD:'turnfix'}, stdio:['pipe','pipe','pipe'],
+  });
+  child.stderr.on('data', d => errors.push(String(d)));
+  lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  async function send(type, args = {}) {
+    child.stdin.write(JSON.stringify({id:'req',type,...args})+'\n');
+    for (;;) {
+      const {done,value} = await lines.next();
+      assert.ok(!done, 'Pi stopped: '+errors.join(' '));
+      const rec = JSON.parse(value);
+      if (rec.type === 'extension_error' || rec.success === false || rec.message?.errorMessage) assert.fail(JSON.stringify(rec).slice(-1000));
+      if (type === 'prompt' ? rec.type === 'agent_settled' : rec.type === 'response' && rec.command === type) return rec.data;
+    }
+  }
+  // Turn 2: inspect turns, shelve turn1u with a note, verify turn1's tool call & payload vanished cleanly.
+  replies.push(
+    call('context_inspect', { view: 'turns' }),
+    call('context_release', { ids: ['turn1u'], note: 'Finished turn 1 work' }),
+    'shelved it'
+  );
+  await send('prompt', { message: 'clean up turn 1' });
+  const afterShelveStr = JSON.stringify(requests.at(-1).messages);
+  assert.ok(!afterShelveStr.includes('OLD_TOOL_PAYLOAD'));
+  assert.ok(!afterShelveStr.includes('UNIQUE_TURN_ONE_PROMPT'));
+  assert.ok(afterShelveStr.includes('[Released: context_retrieve turn1u · turn'));
+  assert.ok(afterShelveStr.includes('Finished turn 1 work'));
+  assert.ok(afterShelveStr.includes('[Shelved — context_retrieve turn1u]'));
+
+  // Turn 3: drop turn1u to 0 tokens, then retrieve it verbatim!
+  replies.push(
+    call('context_release', { ids: ['turn1u'], drop: true }),
+    call('context_retrieve', { id: 'turn1u' }),
+    'retrieved it'
+  );
+  await send('prompt', { message: 'drop and recall' });
+  const wireAfterDrop = JSON.stringify(requests.at(-2).messages);
+  assert.ok(!wireAfterDrop.includes('[Released: context_retrieve turn1u'), 'shelved turn receipt dropped to 0 tokens on wire');
+  assert.ok(!wireAfterDrop.includes('[Shelved — context_retrieve turn1u]'), 'shelved assistant placeholder dropped to 0 tokens on wire');
+  assert.ok(!wireAfterDrop.includes('UNIQUE_TURN_ONE_PROMPT'));
+  assert.ok(!wireAfterDrop.includes('OLD_TOOL_PAYLOAD'));
+  assert.match(lastTool(requests.at(-1)), /UNIQUE_TURN_ONE_PROMPT[\s\S]*UNIQUE_TURN_ONE_REPLY/);
+  child.stdin.end();
+  await once(child, 'close');
+  assert.deepEqual(errors, []);
+});

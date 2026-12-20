@@ -42,6 +42,27 @@ is built in a temp folder over symlinks). It prints counts, never words.
 `test/recall.test.mjs` runs the same checks on a synthetic home whose title, agent and sub-agent all
 misstate what the person said.
 
+## State regression workflow
+
+When a handoff misses a decision, mark which earlier prompts the question should have surfaced **before** changing State. Use prompt sequence numbers from one log, not Pi entry IDs. Never commit personal cases.
+
+```sh
+node tools/state-eval.mjs capture NAME --thread ID --moment SEQ --targets SEQ,SEQ
+node tools/state-eval.mjs check
+node tools/state-eval.mjs report NAME
+```
+
+`capture` freezes one or two targets plus earlier distractors in a deterministic shuffle. Use `--pool SEQ,...` for a specific batch and `--seed N` for a different order. Cases under `$BLANK_HOME/eval-lab` store pointers and a digest. Source drift fails the replay. `check` exercises State's release, inspection and retrieval code on a simulated branch, never the live thread. `npm test` uses synthetic cases and a local provider fixture. Both are offline and test mechanics, not model judgment.
+
+For an optional paired model experiment, preview privately first. Only run with approval to send those prompts and spend quota:
+
+```sh
+node tools/state-eval.mjs preview NAME
+node tools/state-eval.mjs run NAME --model PROVIDER/ID --send
+```
+
+Two tool-free sessions see the same question and shuffled pool with either a 36-character cue or State's actual excerpt. `--baseline blind` substitutes a shared label (negative control); `--baseline full` gives all text upfront. Each arm chooses IDs, opens its picks and answers. Local runs include replies, choices, timing, token use, prompt digest and State revision. No scheduled calls. Compare like cases, models and protocols; exclude incomplete pairs and keep historical pilots separate. Hits measure selection of designated evidence, not answer quality. Review answers independently.
+
 ## Limits
 
 - **A delivery link is a pointer, not a backup.** The sender records the thread and prompt number

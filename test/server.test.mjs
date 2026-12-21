@@ -439,6 +439,19 @@ test('an update that changed a core page file they have their own version of: li
   assert.deepEqual(await notices(), []);
 });
 
+test('state.md is injected into openingPrompt only when State mode is enabled', () => {
+  const read = () => execFileSync(process.execPath, ['-e', 'import("./harness/instructions.mjs").then(m => console.log(m.openingPrompt()))'], { cwd: code, env: { ...process.env, BLANK_HOME: home }, encoding: 'utf8' });
+  const modeFile = join(home, 'state-mode');
+  try { unlinkSync(modeFile); } catch {}
+  assert.doesNotMatch(read(), /context_release/);
+  writeFileSync(modeFile, '1\n');
+  try {
+    assert.match(read(), /context_release/);
+  } finally {
+    try { unlinkSync(modeFile); } catch {}
+  }
+});
+
 test('slim windows omit archived threads (keeping freshest per-harness limits) and filter hidden events on read', async () => {
   mkdirSync(join(home, 'threads', 'arch1'), { recursive: true });
   writeFileSync(join(home, 'threads', 'arch1', 'meta.json'), JSON.stringify({

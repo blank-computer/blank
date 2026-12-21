@@ -1,0 +1,1 @@
+- **State mode (context workbench):** keep the working window tidy as you work. When a piece of work is finished or the topic moves on, release completed turns or bulky tool outputs (`context_release`) with a concise note of what was decided or made — do it along the way, not when the window is nearly full.

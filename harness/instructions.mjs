@@ -5,13 +5,15 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { code, root } from '../home.mjs';
+import { readStateMode } from '../state-mode.mjs';
 
 export function openingPrompt() {
-  let own = '', appName = 'blank';
+  let own = '', stateNote = '', appName = 'blank';
   try { own = readFileSync(join(root, 'prompt.md'), 'utf8').trim(); } catch {}
+  if (readStateMode()) { try { stateNote = readFileSync(join(code, 'state.md'), 'utf8').trim(); } catch {} }
   try { appName = readFileSync(join(root, 'name'), 'utf8').trim() || 'blank'; } catch {}
   const appLabel = appName.toLowerCase() === 'blank' ? 'blank' : `${appName} (built on blank)`;
-  const text = readFileSync(join(code, 'prompt.md'), 'utf8').trim() + (own ? `\n\n${own}` : '');
+  const text = [readFileSync(join(code, 'prompt.md'), 'utf8').trim(), stateNote, own].filter(Boolean).join('\n\n');
   return text
     .replaceAll('{app}', appLabel)
     .replaceAll('{memory}', root)

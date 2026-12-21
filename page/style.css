@@ -142,8 +142,8 @@ a { color: var(--accent-mark); }
 #main > :is(#dash, #log) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 16px 12px; }
 /* The thread runs on under the input bar (an island, below); its end can still be scrolled clear of it. */
 #main > #log { padding-bottom: calc(var(--foot-h, 92px) + 24px); }
-.home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) :is(#dash, #page), .paged #dash, #recorder:not([hidden]) ~ #composer { display: none !important; }
-.home #dash, #app:not(.home) #log { animation: enter 0.14s ease-out; }
+.home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) #page, #recorder:not([hidden]) ~ #composer { display: none !important; }
+
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
@@ -240,9 +240,7 @@ button.ln:active { opacity: 0.6; }
 #drum-pips i.on { height: 16px; background: color-mix(in srgb, var(--ink) 78%, transparent); }
 @media (min-width: 760px) { #drum-pips { right: calc(50% - 250px); } }
 
-/* Calm frosted bottom-left thumb buttons: Settings appears only at the bottom of the drum; Back sits in the
-   exact same bottom-left thumb spot on every opened page (matching #comp-back inside threads). */
-.drum-fab, .page-fab {
+.page-fab {
   position: fixed; z-index: 12;
   left: max(18px, calc(50% - var(--col) / 2));
   bottom: max(20px, calc(var(--shell-bottom, 0px) + env(safe-area-inset-bottom, 0px) + 18px));
@@ -251,15 +249,29 @@ button.ln:active { opacity: 0.6; }
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.82), 0 8px 26px rgb(30 26 27 / 0.14); color: var(--ink);
   transition: opacity 0.24s var(--ease-fluid), transform 0.28s var(--ease-fluid), background-color 0.16s;
 }
-.drum-fab { opacity: 0; pointer-events: none; transform: translateY(8px) scale(0.92); }
-.drum-fab.shown { opacity: 1; pointer-events: auto; transform: none; }
-.home.paged .drum-fab { opacity: 0; pointer-events: none; }
-@media (hover: hover) { .drum-fab:hover, .page-fab:hover { background: var(--frost-solid); } }
-.drum-fab:active, .page-fab:active { transform: scale(0.94); }
+@media (hover: hover) { .page-fab:hover { background: var(--frost-solid); } }
+.page-fab:active { transform: scale(0.94); }
 
 /* A page: what a card opens into. Clean title header over one scroller; Back sits in the bottom-left thumb zone. */
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; animation: pageIn 0.34s var(--ease-fluid); }
-@keyframes pageIn { from { opacity: 0; transform: scale(0.96); } }
+/* Keep the old drum in its own layer just long enough for its neighbours to fade. */
+#app:not(.home) #main > #dash, .paged #main > #dash {
+  position: absolute; inset: 0; margin: 0; visibility: hidden; opacity: 0; pointer-events: none;
+  transition: opacity .19s ease-out, visibility 0s .19s;
+}
+#page[data-key="usage"] { justify-content: center; cursor: pointer; }
+#page[data-key="usage"] :is(#page-head, #page-back) { display: none; }
+#page[data-key="usage"] #page-body { flex: 0 1 auto; min-height: 0; padding: 22px 16px; }
+#page[data-key="usage"] #page-view { max-width: 420px; }
+@keyframes pageIn { from { opacity: 0; transform: scale(.91); clip-path: inset(max(0px, 50% - 126px) max(0px, 50% - 171px) round 30px); } to { clip-path: inset(0 round 0); } }
+@keyframes dockIn { from { opacity: 0; translate: 0 28px; } }
+@media (prefers-reduced-motion: no-preference) {
+  #app:not(.home) #log { animation: pageIn .36s var(--ease-fluid); }
+  #app:not(.home) #foot, .team-dock { animation: dockIn .32s .1s var(--ease-fluid) backwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app #main > :is(#dash, #page) { animation: none; transition: none; }
+}
 .home:not(.paged) #dash { animation: drumIn 0.34s var(--ease-fluid); }
 @keyframes drumIn { from { opacity: 0; transform: scale(1.03); } }
 #page-head { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 12px 0 20px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }

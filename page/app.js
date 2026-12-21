@@ -2213,13 +2213,17 @@ function spanOf(name) {
   const n = String(name).replace(/\s*\(.*\)$/, ''), m = /^(\d+) (minute|hour|day)s?$/.exec(n);
   return /^Week\b/i.test(n) ? 7 * 864e5 : m ? m[1] * { minute: 6e4, hour: 36e5, day: 864e5 }[m[2]] : null;
 }
+function subscriptionName(id, plan) {
+  const brand = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[id];
+  if (!brand || !plan) return brand || harnessName(id);
+  return plan.toLowerCase().startsWith(brand.toLowerCase()) ? plan : `${brand} ${plan}`;
+}
 function usageGroup(harness, live) {
   const card = h('section', 'subcard usage-group');
   card.dataset.harness = harness;
   const head = h('div', 'usage-head'), who = h('div', 'usage-who');
-  who.append(mark(harness), h('span', 'usage-name', harnessName(harness)));
+  who.append(mark(harness), h('span', 'usage-name', subscriptionName(harness, live?.plan)));
   head.append(who);
-  if (live?.plan) head.append(h('span', 'usage-plan', live.plan));
   card.append(head);
   const windows = live?.windows ?? [];
   if (!windows.length) {
@@ -2762,7 +2766,7 @@ globalThis.blankOpen = id => {
 function haptic(kind) {
   try {
     if (shell?.haptic) return void shell.haptic(kind);
-    navigator.vibrate?.(kind === 'open' ? 14 : 8);
+    navigator.vibrate?.(kind === 'open' ? 6 : 2);
   } catch {}
 }
 // Which cards are on the drum is this device's own choice (Settings, Cards); until chosen, an app's card is there
@@ -2904,11 +2908,10 @@ function usageCard(c) {
     // The week is what the drum shows, one line an agent (the longest window where there is no weekly one); the
     // shorter windows are on the Usage page.
     const week = l => [...l.windows].sort((a, b) => (/^week/i.test(b.name) - /^week/i.test(a.name)) || ((spanOf(b.name) ?? 0) - (spanOf(a.name) ?? 0)))[0];
-    const soonest = rows.map(([, l]) => week(l)).filter(w => w.resets > Date.now()).sort((a, b) => a.resets - b.resets)[0];
-    drumSay(card, soonest ? `resets ${when(soonest.resets)}` : '');
+    drumSay(card, rows.every(([, l]) => /^week/i.test(week(l).name)) ? 'This week' : '');
     card.body.replaceChildren(...rows.map(([id, l]) => {
       const w = week(l), left = leftOf(w);
-      const el = h('div', `use${left < 20 ? ' high' : ''}`), name = h('span', 'use-a', harnessName(id)), bar = h('div', 'use-bar'), fill = h('i');
+      const el = h('div', `use${left < 20 ? ' high' : ''}`), name = h('span', 'use-a', subscriptionName(id, l.plan)), bar = h('div', 'use-bar'), fill = h('i');
       name.append(h('span', null, w.name));
       fill.style.width = `${left}%`;
       bar.append(fill);
@@ -2932,7 +2935,7 @@ function browserCard(c) {
     if (!tabs.length) return card.body.replaceChildren(drumLine(null, 'No open tabs', '', [h('span', 'ln-when', 'Open browser'), h('span', 'icon forward')], () => openBrowser()));
     card.body.replaceChildren(...tabs.slice(0, 4).map(t => {
       const named = t.title && t.title !== 'about:blank';
-      return drumLine(h('span', `dot${t === web.activeTab ? '' : ' off'}`), named ? t.title : formatHost(t.url), '', named ? h('span', 'ln-when', formatHost(t.url)) : null, () => { openBrowser(); activateTab(t.id); });
+      return drumLine(null, named ? t.title : formatHost(t.url), '', named ? h('span', 'ln-when', formatHost(t.url)) : null, () => { openBrowser(); activateTab(t.id); });
     }));
   };
   return card;
@@ -2955,6 +2958,11 @@ function widgetDrumLine(c) {
 }
 function widgetsCard() {
   const card = drumCard('widgets', 'Widgets', h('span', 'icon apps'), () => openPage('widgets'));
+  const settings = h('button', 'icon cog');
+  settings.type = 'button';
+  settings.setAttribute('aria-label', 'Settings');
+  settings.onclick = e => { e.stopPropagation(); haptic('open'); openPage('settings'); };
+  card.acts.append(settings);
   card.draw = () => {
     const choices = drumChoices();
     const active = choices.filter(c => c.on).length;
@@ -3042,7 +3050,6 @@ function drawWheel(quiet) {
   drum.key = drum.cards[at].key;
   drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === at); c.el.setAttribute('aria-current', String(i === at)); });
   [...$('drum-pips').children].forEach((p, i) => p.classList.toggle('on', i === at));
-  $('drum-settings')?.classList.toggle('shown', at === drum.cards.length - 1);
   if (!quiet) haptic('tick');
 }
 const drumEnd = () => Math.max(0, drum.cards.length - 1);
@@ -3189,6 +3196,7 @@ function openPage(key, pop, sub) {
   closeSheet();
   if (!pop && history.state?.page !== key) history.state?.page ? history.replaceState({ page: key }, '') : history.pushState({ page: key }, '');
   state.page = key;
+  $('page').dataset.key = key;
   $('page-title').textContent = p.title;
   $('page-acts').replaceChildren(...(p.acts ?? []));
   $('threads-page').hidden = !p.threads;
@@ -3217,7 +3225,9 @@ function closePage() {
   hidePage();
 }
 $('page-back').onclick = closePage;
-$('drum-settings').onclick = () => { haptic('open'); openPage('settings'); };
+$('page').addEventListener('click', e => {
+  if (state.page === 'usage' && !e.target.closest('button, a, input')) closePage();
+});
 buildDrum();
 
 drawUsage();

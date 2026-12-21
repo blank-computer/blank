@@ -1,16 +1,15 @@
-/* The one look: the flat neutral grey ground, cobalt blue for what he presses (16 Dec: "the stock colour should change
-   from the red to the blue"; was the hot pink of 4 Dec), black for words. One frost for
+/* The one look: the flat neutral grey ground, hot pink-red for what he presses (restored from 4 Dec), black for words. One frost for
    everything that floats; Inter for words, Inter Tight for titles. One radius scale, one spacing scale (4 8 12 16 24),
    one icon stroke (1.5). No scrollbar is ever drawn, and nothing moves but what shows state. */
 @font-face { font-family: 'Inter'; src: url('/fonts/inter-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Inter'; src: url('/fonts/inter-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
 @font-face { font-family: 'Inter Tight'; src: url('/fonts/inter-tight-variable.woff2') format('woff2'); font-weight: 300 600; font-display: swap; }
 
-/* Contrast on the ground (#F0EFEF): ink 16.3:1, muted 9.8:1, the deep blue (text and thin marks) 10.0:1;
-   black on the cobalt blue (#6480FA) ~6.0:1 (AA+ / AAA large). */
+/* Contrast on the ground (#F0EFEF): ink 16.3:1, muted 9.8:1, the deep pink (text and thin marks) 8.4:1;
+   black on the hot pink (#FB0248) 5.2:1 (AA). */
 :root {
   --ground: #F0EFEF; --ink: #121212; --muted: #3D3B3B;
-  --accent: #6480FA; --accent-ink: #000000; --accent-deep: #4A66EC; --accent-mark: #1929A2;
+  --accent: #FB0248; --accent-ink: #000000; --accent-deep: #D4003C; --accent-mark: #8C0027;
   --frost: var(--frost-fill); --frost-filter: blur(22px) saturate(1.35);
   --frost-depth: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 18px 54px rgb(30 26 27 / 0.14);
   --frost-edge: rgb(255 255 255 / 0.65);

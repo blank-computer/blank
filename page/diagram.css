@@ -3,7 +3,7 @@
    the blue for what flows. All motion is here, so the page's reduced-motion rule stills it: flows stand as dots on
    their lines, scenes wait to be stepped. */
 .diagram {
-  --dg-ink: var(--ink, #121212); --dg-muted: var(--muted, #3D3B3B); --dg-accent: var(--accent, #6480FA); --dg-mark: var(--accent-mark, #1929A2);
+  --dg-ink: var(--ink, #121212); --dg-muted: var(--muted, #3D3B3B); --dg-accent: var(--accent, #FB0248); --dg-mark: var(--accent-mark, #8C0027);
   --dg-ground: var(--frost-solid, #F2F1F0); --dg-face: #FEFEFD;
   --dg-line: color-mix(in srgb, var(--dg-ink) 74%, transparent); --dg-hair: color-mix(in srgb, var(--dg-ink) 14%, transparent);
   --dg-ease: var(--ease-fluid, cubic-bezier(0.22, 1, 0.36, 1));

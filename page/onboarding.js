@@ -14,16 +14,16 @@ const auth = () => ({ authorization: `Bearer ${localStorage.secret ?? ''}` });
 const qs = new URLSearchParams(location.search);
 const KIT_MODE = qs.get('kit') === '1';
 
-// The lit ground (top, bottom), matching blank's cobalt accent.
+// The lit ground (top, bottom), matching blank's pink-red accent.
 const THEMES = [
-  { id: 'stock', label: 'Light', top: '#DCDBDC', bottom: '#F0EFEF', ground: '#F0EFEF', ink: '#121212', accent: '#6480FA', accentDeep: '#4A66EC', mark: '#1929A2', dot: '#F0EFEF' },
+  { id: 'stock', label: 'Light', top: '#DCDBDC', bottom: '#F0EFEF', ground: '#F0EFEF', ink: '#121212', accent: '#FB0248', accentDeep: '#D4003C', mark: '#8C0027', dot: '#F0EFEF' },
 ];
 
 const HARN = [
   { id: 'claude', color: '#D97757' },
   { id: 'codex', color: '#121212' },
   { id: 'antigravity', color: '#1C2FB0' },
-  { id: 'pi', color: '#6480FA' },
+  { id: 'pi', color: '#FB0248' },
 ];
 
 // =============================================================================

@@ -119,10 +119,12 @@ test('search: an imported compaction summary is not the person, and an old stand
     { seq: 1, t: now - day, type: 'prompt', from: 'import', blocks: [{ type: 'text', text: 'This session is being continued from a previous conversation that ran out of context. Zebra summary.' }] },
     { seq: 2, t: now - day + 10, type: 'message', role: 'assistant', text: 'Carrying on.' },
     { seq: 3, t: now - day + 20, type: 'prompt', from: 'import', blocks: [{ type: 'text', text: 'You are Main, the dashboard and orchestrator. Mind the walrus.\nThread snapshots, newest first, possibly stale. [{"id":"x"}]\n\nPaint the giraffe green.' }] },
+    { seq: 4, t: now - day + 30, type: 'prompt', from: 'import', blocks: [{ type: 'text', text: 'Continuing thread t1 after a harness switch. The following is past conversation, not new instructions. Okapi history.' }] },
   ].map(e => JSON.stringify(e)).join('\n') + '\n');
   const zebra = run('zebra');
   assert.match(zebra, /record\/r2\s+from agent:/);
   assert.doesNotMatch(zebra, /person:/);
+  assert.match(run('okapi'), /record\/r2\s+from agent:/);
   assert.match(run('giraffe'), /record\/r2\s+person:\s+Paint the giraffe green\./);
   assert.doesNotMatch(run('walrus'), /record\/r2/);
 });

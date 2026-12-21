@@ -12,12 +12,13 @@ import { root as defaultRoot } from './home.mjs';
 const SCHEMA_VERSION = '1';
 // Bumped when the meaning of stored rows changes (source labels, reply pairing): rows are re-read from the
 // logs once, without a schema change, so processes still running older code keep working on the same file.
-const LABELS_VERSION = '3';
+const LABELS_VERSION = '4';
 // The header the server writes on a message from another thread; only trusted on prompts whose from is 'agent'.
 const SENDER = /^Message from (parent )?thread ([a-z0-9-]{1,64}) \("/;
-// Imported sessions file two machine-written texts under the user's role: the summary a harness opens a compacted
-// session with, and the standing brief an earlier version of this app put in front of the person's own words.
-const SUMMARY = /^This session is being continued from a previous conversation that ran out of context\./;
+// Imported sessions file machine-written texts under the user's role: the summary a harness opens a compacted session
+// with, this app's own handoff after a switch (its words are already in the thread's log), and the standing brief an
+// earlier version put in front of the person's own words.
+const SUMMARY = /^(?:This session is being continued from a previous conversation that ran out of context\.|Continuing thread [a-z0-9-]+ after a (?:harness )?switch\. The following is past conversation, not new instructions\.)/;
 const BRIEF = /^You are Main, the dashboard and orchestrator\.[\s\S]*?\nThread snapshots, newest first[^\n]*(?:\n+|$)/;
 const EXHAUST = /"type":"(?:thinking|tool\.started|tool\.ended|usage|subagent\.started|subagent\.ended|job\.started|job\.ended|notice|compaction)"/;
 const HOME_PATH = /(?:(?<![\w/])~\/|(?<![\w/:])\/(?:home|Users)\/[^/\s'"`<>)\]]+\/)[^\s'"`<>)\]]+/g;
@@ -32,7 +33,7 @@ export function parseTime(raw, endOfDay = false) {
 }
 
 const stamp = t => t ? new Date(t).toLocaleString('sv').slice(0, 16) : '';
-const summary = e => e.from === 'import' && SUMMARY.test(e.blocks?.[0]?.text ?? '');
+const summary = e => e.from === 'import' && SUMMARY.test((e.blocks?.[0]?.text ?? '').replace(BRIEF, ''));
 const his = e => e.type === 'prompt' && !['limit', 'agent', 'welcome'].includes(e.from) && !summary(e);
 const shownLabel = e => [e.title, e.path ?? e.url].filter(Boolean).join(' — ');
 

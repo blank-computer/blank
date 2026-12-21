@@ -495,7 +495,7 @@ function enter(entry, pop) {
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
-  state.stuck = true; lastTop = 0;
+  state.stuck = true; lastTop = 0; barDir = 0; barAnchor = 0; barAway(false);
 }
 addEventListener('message', e => { if (e.origin === location.origin && e.data?.blank === 'thread') openThread(e.data.id); });
 function openThread(id, seq, pop) {
@@ -617,14 +617,29 @@ function gotEvent(id, e) {
   scheduleRender();
 }
 
-let lastTop = 0;
+let lastTop = 0, barDir = 0, barAnchor = 0;
+function barAway(on) {
+  $('bar').classList.toggle('away', on);
+  $('log').classList.toggle('bar-away', on);
+}
+$('bar').addEventListener('click', e => { if (!e.target.closest('button')) $('more').click(); });
 $('log').addEventListener('scroll', () => {
-  const log = $('log'), v = state.view;
-  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const log = $('log'), v = state.view, top = log.scrollTop;
+  const near = log.scrollHeight - top - log.clientHeight < 80;
+  const delta = top - lastTop;
+  // Scroll up hides the floating model pill so incoming text is clear right at the top; scroll down brings it back.
+  if (near) { barDir = 0; barAnchor = top; barAway(false); }
+  else if (delta < 0) {
+    if (barDir !== -1) { barDir = -1; barAnchor = lastTop; }
+    if (barAnchor - top >= 14) barAway(true);
+  } else if (delta > 0) {
+    if (barDir !== 1) { barDir = 1; barAnchor = lastTop; }
+    if (top - barAnchor >= 10) barAway(false);
+  }
   // Layout growth (e.g. a video poster or lazy image expanding) does not lower scrollTop; only user upward scroll unsticks.
-  if (near || log.scrollTop < lastTop) state.stuck = near;
-  lastTop = log.scrollTop;
-  if (v?.ready && !v.done && !v.loading && log.scrollTop < 800) {
+  if (near || top < lastTop) state.stuck = near;
+  lastTop = top;
+  if (v?.ready && !v.done && !v.loading && top < 800) {
     v.loading = true;
     send({ op: 'read', thread: v.id, to: v.first - 1 }) || (v.loading = false);
   }
@@ -677,11 +692,19 @@ function render({ bottom, held }) {
 }
 
 // ---- the bar and the working line ----
+function modelLabel(t, fresh) {
+  const harness = fresh ?? t?.harness;
+  const raw = t?.routed ?? t?.model ?? t?.using ?? '';
+  const known = t?.models ?? state.threads.find(x => x.harness === harness && x.models?.length)?.models ?? MODELS[harness];
+  const label = (raw && known?.find(([v]) => v === raw)?.[1]) || raw || harnessName(harness ?? 'claude');
+  const effort = t?.effort || t?.defaultEffort || state.threads.find(x => x.harness === harness && x.defaultEffort)?.defaultEffort || '';
+  return effort ? `${label} · ${effort}` : label;
+}
 function drawBar() {
   const v = state.view, t = v?.id && thread(v.id);
   $('title').textContent = v?.fresh ? 'New thread' : t?.title || 'New thread';
-  // The model in use: the one picked for this thread, else what the harness said at its start.
-  $('model').textContent = t?.routed ?? t?.model ?? t?.using ?? '';
+  // Only the centered model name + thinking effort shows in the floating top pill.
+  $('model').textContent = modelLabel(t, v?.fresh);
   $('model').hidden = !$('model').textContent;
   $('bar-mark').replaceChildren(...(v?.fresh || t ? [mark(v.fresh ?? t.harness)] : []));
   $('text').placeholder = `Message ${harnessName(v?.fresh ?? t?.harness ?? 'claude')}`;

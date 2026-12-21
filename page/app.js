@@ -215,8 +215,8 @@ function row(t, line, end, extra) {
   if (!t.busy) top.append(h('span', 'row-time', ago(t.last?.t ?? t.created)));
   main.append(top, line, ...(extra ? [extra] : []));
   el.append(mark(t.harness), main, end ?? '');
-  el.onclick = () => openThread(t.id);
-  el.onkeydown = e => { if (e.key === 'Enter') openThread(t.id); };
+  el.onclick = () => morph(() => openThread(t.id));
+  el.onkeydown = e => { if (e.key === 'Enter') morph(() => openThread(t.id)); };
   return el;
 }
 // An idle row swiped (or dragged on desktop) left or right glides out, collapses its space, and is put away;
@@ -360,7 +360,7 @@ function drawWaiting() {
       const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread), q.error) : askCard(q, respond), from = h('button', 'from');
       card.update ??= () => {};
       from.append(mark(q.harness), h('span', null, q.title || 'New thread'));
-      from.onclick = () => openThread(q.thread, q.seq);
+      from.onclick = () => morph(() => openThread(q.thread, q.seq));
       // Discarded without an answer (his word, 6 Dec).
       const discard = h('button', 'icon close discard');
       discard.setAttribute('aria-label', 'Discard');
@@ -408,6 +408,24 @@ function carry(threadId) {
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
 const home = () => $('app').classList.contains('home');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// One surface becomes the next: the card in the middle grows into what it opens, and that folds back onto the card.
+// What is on show now and what is on show after `change` share one name, so the browser carries one into the other.
+let morphing = false;
+const heroEl = () => !home() ? $('main') : state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
+function morph(change) {
+  if (morphing || reduced() || !document.startViewTransition || document.hidden) return change();
+  const from = heroEl();
+  let to = null;
+  from?.style.setProperty('view-transition-name', 'hero');
+  const vt = document.startViewTransition(() => {
+    from?.style.removeProperty('view-transition-name');
+    morphing = true;
+    try { change(); } finally { morphing = false; }
+    to = heroEl();
+    to?.style.setProperty('view-transition-name', 'hero');
+  });
+  vt.finished.finally(() => to?.style.removeProperty('view-transition-name'));
+}
 function enter(entry, pop) {
   hidePage();
   $('text')?.blur();
@@ -455,16 +473,23 @@ addEventListener('popstate', e => {
   const s = e.state ?? {};
   if (web.mini?.pop) { web.mini.pop = false; return; }
   if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
-  if (s.thread) return openThread(s.thread, null, true);
-  if (!s.fresh || !state.view?.fresh) goHome(true);
-  if (s.page && !s.fresh) openPage(s.page, true, s.sub); else hidePage();
+  const go = () => {
+    if (s.thread) return openThread(s.thread, null, true);
+    if (!s.fresh || !state.view?.fresh) goHome(true);
+    if (s.page && !s.fresh) openPage(s.page, true, s.sub); else hidePage();
+    chooseThread(Boolean(s.choose) && home() && !state.page, true);
+  };
+  // Choosing a harness happens inside the card, so there is nothing to carry anywhere.
+  if (home() && !state.page && !s.thread && !s.page && !s.fresh) return go();
+  morph(go);
 });
 $('back').onclick = () => goHome();
 if ($('comp-back')) $('comp-back').onclick = () => goHome();
-// The plus: straight into a new thread if there is one harness, else a sheet to pick which.
+// The plus: straight into a new thread if there is one harness, else a sheet to pick which (the Threads card picks inside itself).
+const harnessChoices = () => { const last = store.get('harness', 'claude'); return [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last)); };
 function newThread() {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
-  const last = store.get('harness', 'claude'), list = [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last));
+  const list = harnessChoices();
   if (list.length === 1) return openFresh(list[0]);
   const box = h('div', 'pick');
   box.append(...list.map(id => {
@@ -1550,6 +1575,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden) closeSheet();
   else if (state.page && home()) closePage();
+  else if (drum.choosing && history.state?.choose) history.back();
   else if ($('app').classList.contains('app-full')) { setPanelFull(false); place(); }
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
@@ -1978,14 +2004,14 @@ function settingsPanel() {
     list.inert = true;
     page.classList.add('in');
     page.scrollTop = 0;
-    el.closest('#page-body, .sheet-body')?.scrollTo({ top: 0 });
+    el.closest('#page, .sheet-body')?.scrollTo({ top: 0 });
     page.querySelector('.page-head .back')?.focus({ preventScroll: true });
   };
   const row = (id, icon, label) => {
     const b = h('button', 'rowi'), val = h('span', 'val');
     b.type = 'button';
     b.append(h('span', `icon ${icon}`), h('span', 'lab', label), val, h('span', 'icon forward'));
-    b.onclick = () => push(id);
+    b.onclick = () => state.page === 'settings' && home() ? morph(() => push(id)) : push(id);
     vals[id] = val;
     return b;
   };
@@ -1993,7 +2019,7 @@ function settingsPanel() {
     const page = h('div', 'settings-page'), head = h('div', 'page-head'), b = h('button', 'icon back');
     b.type = 'button';
     b.setAttribute('aria-label', 'Back to Settings');
-    b.onclick = back;
+    b.onclick = () => history.state?.sub ? history.back() : back();
     head.append(b, h('h3', null, title));
     page.append(head, ...els);
     shown[id] = page;
@@ -2032,7 +2058,7 @@ function settingsPanel() {
   });
   drawValues();
   // Each time it opens it starts at its list.
-  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); }, syncStateMode, push, titleOf: id => shown[id]?.querySelector('.page-head h3')?.textContent };
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); }, syncStateMode, push };
   return settingsView;
 }
 function openSettings() {
@@ -2806,7 +2832,7 @@ let drumThreads = { busy: [], shelf: [], waiting: [] };
 // One line of a card: what leads it, its words, quieter words, and what stands at its end.
 function drumLine(lead, a, b, end, go) {
   const el = h(go ? 'button' : 'div', 'ln');
-  if (go) { el.type = 'button'; el.onclick = e => { e.stopPropagation(); haptic('open'); go(); }; }
+  if (go) { el.type = 'button'; el.onclick = e => { e.stopPropagation(); haptic('open'); morph(go); }; }
   if (lead) { const l = h('span', 'ln-lead'); l.append(lead); el.append(l); }
   el.append(h('span', 'ln-a', a));
   el.append(h('span', 'ln-b', b || ''));
@@ -2826,23 +2852,53 @@ function drumCard(key, name, icon, open) {
   head.append(lead, nameEl, sum, acts);
   el.append(lift, head, body);
   const card = { key, el, lift, lead, nameEl, sum, acts, body, open, draw: () => {} };
-  // A card off the middle rolls to it; the one in the middle opens.
+  // A card off the middle rolls to it; the one in the middle opens, if it opens as a whole at all.
   el.onclick = () => {
     const i = drum.cards.indexOf(card);
     if (i !== drum.at) return rollDrum(i);
+    if (!open) return;
     haptic('open');
-    open();
+    morph(open);
   };
   return card;
 }
 function threadsCard() {
-  const card = drumCard('threads', 'Threads', null, () => state.stateMode ? openThread('one') : openPage('threads'));
-  const add = h('button', 'icon plus dc-add');
-  add.type = 'button';
-  add.setAttribute('aria-label', 'New thread');
-  add.onclick = e => { e.stopPropagation(); haptic('open'); newThread(); };
+  // The card itself opens nothing: each line is one thread, the plus a new one, the small list button the rest.
+  const card = drumCard('threads', 'Threads', null, state.stateMode ? () => openThread('one') : null);
+  if (!state.stateMode) card.el.removeAttribute('role');
+  const btn = (cls, label, go) => { const b = h('button', `icon ${cls}`); b.type = 'button'; b.setAttribute('aria-label', label); b.onclick = e => { e.stopPropagation(); haptic('open'); go(); }; return b; };
+  const add = btn('plus dc-add', 'New thread', () => {
+    if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
+    const list = harnessChoices();
+    if (list.length === 1) return morph(() => openFresh(list[0]));
+    history.pushState({ choose: true }, '');
+    chooseThread(true);
+  });
+  const all = btn('replies-ico dc-more', 'All threads', () => morph(() => openPage('threads')));
+  const cancel = btn('close dc-more', 'Back to threads', () => history.back());
+  const list = card.body, pick = h('div', 'dc-in dc-pick');
+  pick.inert = true;
+  card.el.append(pick);
+  // Which harness: the same choices the sheet gives, here in the card's own place. The step of history under it goes
+  // with the choice, so Back out of the new thread lands on the list.
+  card.choose = on => {
+    card.el.classList.toggle('choosing', on);
+    list.inert = on; pick.inert = !on;
+    if (on) {
+      pick.replaceChildren(...harnessChoices().map(id => drumLine(mark(id), harnessName(id), '', h('span', 'icon forward'), () => { history.replaceState(null, ''); chooseThread(false, true); openFresh(id); })));
+      pick.scrollTop = 0;
+    }
+    card.draw();
+  };
   card.draw = () => {
-    const { busy, shelf, waiting } = drumThreads, all = [...busy, ...shelf];
+    if (drum.choosing) {
+      card.lead.replaceChildren();
+      card.nameEl.textContent = 'New thread';
+      drumSay(card, '');
+      card.acts.replaceChildren(cancel);
+      return;
+    }
+    const { busy, shelf, waiting } = drumThreads, every = [...busy, ...shelf];
     // Let an actual question take priority over a stopped run, even from a child thread.
     const first = waiting.find(q => !q.stop) ?? waiting[0];
     const preview = first && (first.question || ({ signin: 'Sign in to continue', limit: 'Usage limit reached', failed: 'Run failed' })[first.stop] || 'Run interrupted');
@@ -2856,15 +2912,15 @@ function threadsCard() {
       card.body.replaceChildren(say);
       return;
     }
-    card.lead.replaceChildren(...[...new Set(all.map(t => t.harness))].slice(0, 3).map(id => mark(id)));
-    card.nameEl.textContent = all.length ? `${all.length} ${all.length === 1 ? 'thread' : 'threads'}` : 'Threads';
+    card.lead.replaceChildren(...[...new Set(every.map(t => t.harness))].slice(0, 3).map(id => mark(id)));
+    card.nameEl.textContent = every.length ? `${every.length} ${every.length === 1 ? 'thread' : 'threads'}` : 'Threads';
     const fresh = shelf.filter(t => newestSeq(t) > (seen[t.id] ?? 0)).length;
     if (first) drumSay(card, `${waiting.length} waiting`, 'accent');
     else if (busy.length) drumSay(card, `${busy.length} working`, 'accent');
     else drumSay(card, fresh ? `${fresh} new` : '', fresh ? 'deep' : null);
-    card.acts.replaceChildren(add);
-    if (!all.length && !first) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
-    const more = first || all.length > 4 || state.threads.some(t => !t.archived && t.asked.some(q => q.offer));
+    const more = first || every.length > 4 || state.threads.some(t => !t.archived && t.asked.some(q => q.offer));
+    card.acts.replaceChildren(...(more ? [all] : []), add);
+    if (!every.length && !first) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
     const lines = [];
     if (first) {
       const row = drumLine(mark(first.harness), preview, '', h('span', 'icon forward'), () => openThread(first.thread, first.seq));
@@ -2872,15 +2928,14 @@ function threadsCard() {
       row.querySelector('.ln-a').prepend(h('small', null, first.title || 'New thread'));
       lines.push(row);
     }
-    const rest = all.filter(t => t.id !== first?.thread);
-    lines.push(...rest.slice(0, first ? 1 : more ? 3 : 4).map(t => {
+    const rest = every.filter(t => t.id !== first?.thread);
+    lines.push(...rest.slice(0, first ? 2 : 4).map(t => {
       const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
       return drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
     }));
-    if (more) lines.push(drumLine(null, first ? 'All threads and questions' : `All ${all.length} threads`, '', h('span', 'icon forward'), () => openPage('threads')));
     card.body.replaceChildren(...lines);
   };
   return card;
@@ -2963,7 +3018,7 @@ function widgetDrumLine(c) {
   go.type = 'button';
   const lead = h('span', 'ln-lead'); lead.append(drumIcon(c));
   go.append(lead, h('span', 'ln-a', c.name));
-  go.onclick = e => { e.stopPropagation(); openChoice(c); };
+  go.onclick = e => { e.stopPropagation(); morph(() => openChoice(c)); };
   const tail = h('span', 'ln-t'); tail.append(drumSwitch(c));
   row.append(go, tail);
   return row;
@@ -2973,7 +3028,7 @@ function widgetsCard() {
   const settings = h('button', 'icon cog');
   settings.type = 'button';
   settings.setAttribute('aria-label', 'Settings');
-  settings.onclick = e => { e.stopPropagation(); haptic('open'); openPage('settings'); };
+  settings.onclick = e => { e.stopPropagation(); haptic('open'); morph(() => openPage('settings')); };
   card.acts.append(settings);
   card.draw = () => {
     const choices = drumChoices();
@@ -3058,6 +3113,7 @@ function drawWheel(quiet) {
   // The card nearest the middle is the live one; each time that changes there is one tick.
   const at = Math.max(0, Math.min(drum.cards.length - 1, Math.round(pos)));
   if (at === drum.at) return;
+  if (drum.choosing && history.state?.choose) history.back();
   drum.at = at;
   drum.key = drum.cards[at].key;
   drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === at); c.el.setAttribute('aria-current', String(i === at)); });
@@ -3158,6 +3214,16 @@ addEventListener('keydown', e => {
   else if (e.key === 'Enter' && !e.target.closest?.('button, a')) drum.cards[drum.at]?.el.click();
 });
 // Home again: the wheel where it was, and what the cards say read afresh (at most twice a minute).
+// The Threads card turns to the choice of harness and back, in place. Leaving it any way puts the list back.
+function chooseThread(on, quiet) {
+  if (Boolean(drum.choosing) === on) return;
+  drum.choosing = on;
+  const card = drum.cards.find(c => c.key === 'threads');
+  if (!quiet && !reduced() && card && document.startViewTransition && !morphing) {
+    card.el.style.setProperty('view-transition-name', 'hero');
+    document.startViewTransition(() => card.choose?.(on)).finished.finally(() => card.el.style.removeProperty('view-transition-name'));
+  } else card?.choose?.(on);
+}
 function comeHome() {
   if (state.page) return;
   centreDrum();
@@ -3181,12 +3247,11 @@ function pageFor(key) {
   if (key === 'usage') return { title: 'Usage', view: usagePanel() };
   if (key === 'widgets') return { title: 'Widgets', view: widgetsPanel() };
   if (key === 'settings') {
-    // A page of Settings is a step of history too, so the one Back (the header's or the system's) steps up one level.
+    // A page of Settings is a step of history too, so Back (its own or the system's) steps up one level.
     const view = settingsPanel();
     view.onPush = id => {
       if (state.page !== 'settings' || !home()) return;
       history.pushState({ page: 'settings', sub: id }, '');
-      $('page-title').textContent = view.titleOf(id) || 'Settings';
     };
     return { title: 'Settings', view };
   }
@@ -3216,9 +3281,9 @@ function openPage(key, pop, sub) {
   if (p.view && $('page-view').firstElementChild !== p.view.el) $('page-view').replaceChildren(p.view.el);
   $('page').hidden = false;
   $('app').classList.add('paged');
-  $('page-body').scrollTop = 0;
+  $('page').scrollTop = 0;
   p.view?.opened?.();
-  if (sub && p.view?.push) { p.view.push(sub, true); $('page-title').textContent = p.view.titleOf(sub) || p.title; }
+  if (sub && p.view?.push) p.view.push(sub, true);
   if (p.threads) drawDash();
 }
 // Leaves the page without touching history (a thread is being entered, or history has already moved).
@@ -3237,8 +3302,10 @@ function closePage() {
   hidePage();
 }
 $('page-back').onclick = closePage;
+// A surface that floats (Usage, Settings) folds away on a tap anywhere off it; Usage, having nothing to press, on any tap.
 $('page').addEventListener('click', e => {
-  if (state.page === 'usage' && !e.target.closest('button, a, input')) closePage();
+  if (state.page === 'usage' ? e.target.closest('button, a, input') : state.page !== 'settings' || e.target.closest('#page-view')) return;
+  history.state?.sub ? history.go(-2) : closePage();
 });
 buildDrum();
 

@@ -199,6 +199,13 @@ a { color: var(--accent-mark); }
 .dc-add { width: 32px; height: 32px; background: var(--fill); color: var(--ink); transition: background-color 0.18s, transform 0.18s var(--ease-fluid); }
 .dc-add::before { width: 18px; height: 18px; }
 .dc-add:active { transform: scale(0.92); background: var(--fill-2); }
+.dc-more { width: 32px; height: 32px; margin-right: 4px; color: var(--muted); }
+.dc-more::before { width: 18px; height: 18px; }
+/* The Threads card's other face: which harness the new thread is for, in the list's own place. */
+.dc-pick { position: absolute; inset: 54px 0 0; }
+/* More harnesses than four: the lines draw closer, so every choice stays in the card. */
+.dc-pick .ln { flex: 0 1 var(--ln); min-height: 28px; }
+.dc.choosing > .dc-in:not(.dc-pick), .dc:not(.choosing) > .dc-pick { visibility: hidden; }
 .dc-in { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0 20px 18px; }
 .dc-say { margin: 4px 0 0; font: 400 14px/1.5 var(--ui); color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .ln { flex: none; display: flex; align-items: center; width: 100%; height: var(--ln); border-top: 1px solid var(--sep); text-align: left; color: var(--ink); }
@@ -252,35 +259,28 @@ button.ln:active { opacity: 0.6; }
 @media (hover: hover) { .page-fab:hover { background: var(--frost-solid); } }
 .page-fab:active { transform: scale(0.94); }
 
-/* A page: what a card opens into. Clean title header over one scroller; Back sits in the bottom-left thumb zone. */
-#page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; animation: pageIn 0.34s var(--ease-fluid); }
-/* Keep the old drum in its own layer just long enough for its neighbours to fade. */
-#app:not(.home) #main > #dash, .paged #main > #dash {
-  position: absolute; inset: 0; margin: 0; visibility: hidden; opacity: 0; pointer-events: none;
-  transition: opacity .19s ease-out, visibility 0s .19s;
-}
-#page[data-key="usage"] { justify-content: center; cursor: pointer; }
-#page[data-key="usage"] :is(#page-head, #page-back) { display: none; }
-#page[data-key="usage"] #page-body { flex: 0 1 auto; min-height: 0; padding: 22px 16px; }
-#page[data-key="usage"] #page-view { max-width: 420px; }
-@keyframes pageIn { from { opacity: 0; transform: scale(.91); clip-path: inset(max(0px, 50% - 126px) max(0px, 50% - 171px) round 30px); } to { clip-path: inset(0 round 0); } }
-@keyframes dockIn { from { opacity: 0; translate: 0 28px; } }
-@media (prefers-reduced-motion: no-preference) {
-  #app:not(.home) #log { animation: pageIn .36s var(--ease-fluid); }
-  #app:not(.home) #foot, .team-dock { animation: dockIn .32s .1s var(--ease-fluid) backwards; }
-}
-@media (prefers-reduced-motion: reduce) {
-  #app #main > :is(#dash, #page) { animation: none; transition: none; }
-}
-.home:not(.paged) #dash { animation: drumIn 0.34s var(--ease-fluid); }
-@keyframes drumIn { from { opacity: 0; transform: scale(1.03); } }
+/* A page: what a card opens into. The page is the one scroller, so a surface's soft shadow is never cut by an inner box. */
+#page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+#app:not(.home) #main > #dash, .paged #main > #dash { display: none; }
+/* Usage and Settings float: one surface in the middle of the ground, nothing else. A tap off it folds it away. */
+#page:is([data-key="usage"], [data-key="settings"]) { cursor: pointer; }
+#page:is([data-key="usage"], [data-key="settings"]) :is(#page-head, #page-back) { display: none; }
+#page:is([data-key="usage"], [data-key="settings"]) #page-body { margin-block: auto; padding: 64px 16px; }
+#page:is([data-key="usage"], [data-key="settings"]) #page-view { max-width: 420px; }
+#page[data-key="settings"] #page-view { cursor: auto; }
+/* The card in the middle becomes what it opens and back: one named surface, carried by the browser. */
+::view-transition-group(*) { animation-duration: 0.4s; animation-timing-function: var(--ease-fluid); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.22s; animation-timing-function: ease-out; }
+::view-transition-group(hero) { overflow: clip; border-radius: 30px; }
+/* Both faces keep their own proportions, pinned to the top, and the growing frame uncovers the rest. */
+::view-transition-old(hero), ::view-transition-new(hero) { animation-duration: 0.26s; animation-timing-function: ease-out; }
 #page-head { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 12px 0 20px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
 #page-head .icon { color: var(--muted); }
 @media (hover: hover) { #page-head .icon:hover { background: var(--fill); color: var(--ink); } }
 #page-title { flex: 1; min-width: 0; margin: 0; font: 500 17px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #page-acts { flex: none; display: inline-flex; align-items: center; gap: 2px; }
 #page-acts .expand::before { width: 19px; height: 19px; }
-#page-body { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 16px calc(86px + var(--shell-bottom, 0px) + env(safe-area-inset-bottom, 0px)); }
+#page-body { flex: none; width: 100%; padding: 4px 16px calc(86px + var(--shell-bottom, 0px) + env(safe-area-inset-bottom, 0px)); }
 #page-body > * { max-width: var(--col); margin: 0 auto; padding: 14px 16px 16px; border-radius: var(--c-surface); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: var(--frost-shadow); }
 #threads-page { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; }
 #threads-page > section { margin: 0; }
@@ -292,8 +292,8 @@ button.ln:active { opacity: 0.6; }
 #page-view .settings-rise { min-height: 240px; }
 #page-view .settings-list.away { position: absolute; inset: 0 0 auto 0; }
 #page-view .settings-page.in { position: relative; overflow: visible; }
-/* The page's own header is the one title and the bottom pill is the one Back. */
-#page-view .page-head { display: none; }
+/* The page's own header is the one title and the bottom pill is the one Back; a floating Settings keeps each inner page's own. */
+#page:not([data-key="settings"]) #page-view .page-head { display: none; }
 .settings-cards { display: flex; flex-direction: column; gap: 12px; }
 .settings-cards .hint { margin: 0 4px; }
 .settings-cards .rowi { padding: 0 14px 0 0; gap: 8px; }

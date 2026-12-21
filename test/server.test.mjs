@@ -351,6 +351,9 @@ test('apps: the person\'s own list and icons from the data folder; a program sta
   writeFileSync(join(home, 'apps.json'), JSON.stringify([{ name: 'Mail', url: 'https://mail.example/', icon: 'mail.png' }, { name: 'Clock', command: [process.execPath, '-e', ''] }]));
   assert.deepEqual(await fetch(`http://${base}/apps`, { headers: auth }).then(r => r.json()),
     [{ name: 'Mail', url: 'https://mail.example/', icon: 'mail.png', program: false }, { name: 'Clock', program: true }]);
+  // A card may ask for a place on the home screen; only a card can.
+  writeFileSync(join(home, 'apps.json'), JSON.stringify([{ name: 'Post', card: '/post/card', widget: true }, { name: 'Site', url: 'https://site.example/', widget: true }, { name: 'Clock', command: [process.execPath, '-e', ''] }]));
+  assert.deepEqual((await fetch(`http://${base}/apps`, { headers: auth }).then(r => r.json())).map(a => [a.name, a.widget]), [['Post', true], ['Site', undefined], ['Clock', undefined]]);
   assert.equal(await fetch(`http://${base}/apps/mail.png`, { headers: auth }).then(r => r.text()), 'png');
   assert.equal((await fetch(`http://${base}/apps/mail.png`)).status, 401);
   const launch = app => fetch(`http://${base}/launch`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ app }) });

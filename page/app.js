@@ -478,6 +478,7 @@ function goHome(pop) {
   $('app').classList.add('home');
   $('dash').scrollTop = state.dashTop;
   drawBar(); drawWorking(); drawDash();
+  readWidgets();
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
@@ -2500,6 +2501,7 @@ async function loadApps() {
   store.set('apps', fresh);
   for (const a of fresh) if (a.icon) new Image().src = appIconSrc(a);
   syncDockSlots();
+  drawWidgets();
   return appsCache;
 }
 function appFor(url) {
@@ -2629,7 +2631,7 @@ function appCardPanel(app) {
         const r = await fetch(act.post, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(act.body ?? {}) });
         const out = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(out.error || `HTTP ${r.status}`);
-        if (out.card) { data = out.card; draw(); }
+        if (out.card) { data = out.card; currentUrl = app.card; draw(); said(); }
         else await refresh(true);
         if (out.message || act.done) flash(out.message || act.done);
       } catch (e) { flash(e.message || 'Action failed.'); }
@@ -2823,18 +2825,19 @@ function appCardPanel(app) {
     if (data.footer) nodes.push(h('p', 'app-foot', data.footer));
     el.replaceChildren(...nodes);
   };
+  const said = () => { if (currentUrl === app.card) view.onData?.(data); };
   const refresh = async (immediate = false) => {
     if (busy) return;
     busy = true;
     try {
       const r = await fetch(currentUrl, { headers: auth, cache: 'no-store' });
       const next = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-      const apply = () => { data = next; draw(); };
+      const apply = () => { data = next; draw(); said(); };
       const wait = immediate ? 0 : Math.max(0, calm - Date.now());
       if (wait) setTimeout(apply, wait); else apply();
     } catch {
       data = { error: 'Could not reach the computer.' };
-      draw();
+      draw(); said();
     } finally { busy = false; }
   };
   const opened = () => {
@@ -2842,11 +2845,14 @@ function appCardPanel(app) {
     draw();
     refresh(false);
   };
-  const view = { title: app.name, el, opened, refresh };
+  // rest(): back to the card's first page, read again quietly (a home widget does this once it has closed).
+  const rest = () => { currentUrl = app.card; return refresh(true); };
+  const view = { title: app.name, el, opened, refresh, rest };
   appCards.set(app.name, view);
   return view;
 }
 function openAppCard(app) {
+  if (home() && widgets.has(app.name)) { closeSheet(); return setWidget(openWidget === app.name ? null : app.name); }
   const view = appCardPanel(app);
   if (home()) return dockMode === `app:${app.name}` ? closeDock() : setDockMode(`app:${app.name}`, view);
   sheet(app.name, [view.el]);
@@ -2957,6 +2963,7 @@ function setDockMode(next, view = null, instant = false) {
   const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body'), strip = $('dash-apps-strip');
   if (!bar) return;
   if (next && state.drawerOpen) setDrawer(false);
+  if (next && openWidget) setWidget(null);
   const card = Boolean(next && view?.el), row = Boolean(next && view?.els);
   dockMode = next;
   for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m || (m === 'apps' && String(next || '').startsWith('app:')));
@@ -3016,22 +3023,131 @@ function setDrawer(open) {
   if (next && dockMode) closeDock();
   const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), group = $('threads-group');
   if (!stack || !d) return;
+  const was = state.drawerMode;
   state.drawerMode = next;
   state.drawerOpen = Boolean(next);
   $('threads-pill').setAttribute('aria-expanded', String(next === 'list'));
   $('threads-toggle').setAttribute('aria-expanded', String(next === 'list'));
   $('threads-toggle').setAttribute('aria-label', next === 'list' ? 'Collapse threads' : 'Expand threads');
-  $('dash').classList.toggle('drawer-open', Boolean(next));
   clearTimeout(drawerHide);
-  flip([$('threads-pill'), $('new'), $('threads-toggle')], () => {
-    if (next) { d.hidden = next !== 'list'; n.hidden = next !== 'new'; }
-    stack.classList.toggle('open', Boolean(next));
-    stack.classList.toggle('mode-list', next === 'list');
-    stack.classList.toggle('mode-new', next === 'new');
-    if (!next) stack.style.setProperty('--pill-w', `${Math.ceil(group.getBoundingClientRect().width)}px`);
+  moveStacks(() => {
+    if (next && openWidget) setWidget(null);
+    $('dash').classList.toggle('drawer-open', Boolean(next || openWidget));
+    flip([$('threads-pill'), $('new'), $('threads-toggle')], () => {
+      if (next) { holdStack(stack, false); d.hidden = next !== 'list'; n.hidden = next !== 'new'; }
+      else if (was) holdStack(stack, true);
+      stack.classList.toggle('open', Boolean(next));
+      stack.classList.toggle('mode-list', next === 'list');
+      stack.classList.toggle('mode-new', next === 'new');
+      if (!next) stack.style.setProperty('--pill-w', `${Math.ceil(group.getBoundingClientRect().width)}px`);
+    });
   });
-  if (!next) drawerHide = setTimeout(() => { d.hidden = true; n.hidden = true; }, reduced() ? 0 : 520);
+  if (!next) drawerHide = setTimeout(() => { d.hidden = true; n.hidden = true; holdStack(stack, false); }, reduced() ? 0 : 520);
 }
+// Home widgets: an app whose card has "widget": true in apps.json sits under Threads as a pill of its own (icon, name,
+// what its card says in a few words) and opens in place into that card. Threads and the widgets are one accordion:
+// opening one closes whichever was open, and the others slide to their new places (FLIP) as the clips move.
+const widgets = new Map(); // name → { app, el, body, view, parts, hide }
+let openWidget = null, widgetSig = '', stacksMoving = false, widgetsRead = 0;
+// The stacks under a change slide from where they were; a change made inside another's is part of that one.
+function moveStacks(change) {
+  if (stacksMoving || !widgets.size) return change();
+  stacksMoving = true;
+  try { flip([...$('home-top').children], change, 500); } finally { stacksMoving = false; }
+}
+// A closing card keeps its size while its clip closes over it, yet takes only its pill's room at once, so what is
+// below is already where it will rest.
+function holdStack(el, on) {
+  if (on) {
+    const hgt = el.offsetHeight, head = parseFloat(getComputedStyle(el).getPropertyValue('--head-h')) || 46;
+    el.style.height = `${hgt}px`;
+    el.style.marginBottom = `${head - hgt}px`;
+  } else { el.style.height = ''; el.style.marginBottom = ''; }
+  el.classList.toggle('closing', on);
+}
+function widgetSays(d) {
+  if (!d) return { text: '' };
+  if (d.error && !d.status && !d.stats && !d.list) return { text: 'Not reachable', dot: 'low' };
+  return { text: String(d.summary ?? String(d.status ?? '').split(' · ')[0] ?? ''), dot: d.dot };
+}
+function buildWidget(app) {
+  const el = h('div', 'widget'), surface = h('div', 'surface'), head = h('div', 'widget-head'), group = h('span', 'widget-group');
+  const pill = h('button', 'widget-pill'), sum = h('span', 'widget-sum'), full = h('button', 'icon expand widget-full'), toggle = h('button', 'widget-toggle'), body = h('div', 'widget-body');
+  for (const c of ['sh-pill', 'sh-card', 'rim']) el.append(Object.assign(h('span', c), { ariaHidden: 'true' }));
+  for (const b of [pill, full, toggle]) b.type = 'button';
+  pill.append(appIconEl(app), h('span', 'widget-name', app.name), sum);
+  full.setAttribute('aria-label', `Open ${app.name}`);
+  full.hidden = !app.url;
+  toggle.append(h('span', 'threads-chev'));
+  group.append(pill, full, toggle); head.append(group); surface.append(head, body); el.append(surface);
+  body.hidden = true;
+  const view = appCardPanel(app);
+  const w = { app, el, body, view, parts: [pill, full, toggle], hide: 0 };
+  const say = open => { for (const b of [pill, toggle]) b.setAttribute('aria-expanded', String(open)); toggle.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${app.name}`); };
+  w.say = say; say(false);
+  view.onData = d => {
+    const { text, dot } = widgetSays(d);
+    sum.replaceChildren(...(dot ? [h('span', `app-dot ${dot}`)] : []), h('span', null, text));
+  };
+  pill.onclick = toggle.onclick = () => setWidget(openWidget === app.name ? null : app.name);
+  full.onclick = () => { setWidget(null); openApp(app.name, app.url, app); };
+  return w;
+}
+function drawWidgets() {
+  const top = $('home-top');
+  if (!top) return;
+  const apps = visibleApps(appsCache).filter(a => a.card && a.widget), sig = JSON.stringify(apps);
+  if (sig === widgetSig) return;
+  widgetSig = sig;
+  for (const w of widgets.values()) { clearTimeout(w.hide); w.view.onData = null; w.el.remove(); }
+  widgets.clear(); openWidget = null;
+  for (const a of apps) appCards.delete(a.name);
+  for (const a of apps) { const w = buildWidget(a); widgets.set(a.name, w); top.append(w.el); }
+  top.classList.toggle('has-widgets', apps.length > 0);
+  $('dash').classList.toggle('drawer-open', Boolean(state.drawerMode));
+  readWidgets(true);
+}
+// What each resting pill says is read when home is come back to, at most twice a minute.
+function readWidgets(now = false) {
+  if (!widgets.size || (!now && Date.now() - widgetsRead < 30_000)) return;
+  widgetsRead = Date.now();
+  for (const [name, w] of widgets) if (name !== openWidget) w.view.rest();
+}
+function setWidget(name) {
+  const next = name && widgets.has(name) ? name : null;
+  if (next === openWidget) return;
+  if (next && dockMode) closeDock();
+  const prev = widgets.get(openWidget), w = widgets.get(next), moved = [prev, w].filter(Boolean);
+  // The head's own items slide to their places inside their stack, whatever the stack itself does.
+  const rel = x => { const o = x.el.getBoundingClientRect(); return x.parts.map(p => { const r = p.getBoundingClientRect(); return { x: r.left - o.left, w: r.width }; }); };
+  const first = moved.map(rel);
+  for (const x of moved) for (const p of x.parts) for (const a of p.getAnimations()) if (a.id === 'flip') a.cancel();
+  moveStacks(() => {
+    if (next && state.drawerMode) setDrawer(false);
+    if (prev) {
+      holdStack(prev.el, true);
+      prev.el.classList.remove('open'); prev.say(false);
+      clearTimeout(prev.hide);
+      prev.hide = setTimeout(() => { prev.body.hidden = true; holdStack(prev.el, false); prev.view.rest(); }, reduced() ? 0 : 520);
+    }
+    openWidget = next;
+    if (w) {
+      clearTimeout(w.hide); holdStack(w.el, false);
+      if (w.body.firstElementChild !== w.view.el || w.body.childElementCount !== 1) w.body.replaceChildren(w.view.el);
+      w.body.hidden = false; w.body.scrollTop = 0;
+      w.el.classList.add('open'); w.say(true);
+      w.view.opened();
+    }
+    $('dash').classList.toggle('drawer-open', Boolean(next || state.drawerMode));
+    if (!reduced()) moved.forEach((x, i) => rel(x).forEach((b, j) => {
+      const a = first[i][j], dx = a.x - b.x;
+      if (!a.w || !b.w || Math.abs(dx) < 0.5) return;
+      x.parts[j].animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).id = 'flip';
+    }));
+  });
+}
+drawWidgets();
+addEventListener('visibilitychange', () => { if (!document.hidden && home()) readWidgets(); });
 if ($('threads-group')) new ResizeObserver(([e]) => {
   if (!state.drawerOpen) $('threads-stack').style.setProperty('--pill-w', `${Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? e.target.offsetWidth)}px`);
 }).observe($('threads-group'));
@@ -3040,6 +3156,7 @@ $('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode 
 $('dash')?.addEventListener('click', e => {
   if (e.target === $('dash') || e.target === $('home-top')) {
     if (state.drawerOpen) setDrawer(false);
+    if (openWidget) setWidget(null);
     if (dockMode) closeDock();
   }
 });

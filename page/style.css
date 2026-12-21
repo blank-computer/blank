@@ -176,11 +176,11 @@ a { color: var(--accent-mark); }
    card's, that trade places by opacity. */
 .surface { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; pointer-events: auto;
   background: var(--frost-solid); clip-path: var(--clip); transition: clip-path 0.5s var(--ease-fluid); }
-:is(#dash-bar, #threads-stack) > .rim { position: absolute; inset: -1px; background: var(--rim); clip-path: var(--clip-rim); transition: clip-path 0.5s var(--ease-fluid); pointer-events: none; }
-:is(#dash-bar, #threads-stack) > :is(.sh-pill, .sh-card) { position: absolute; pointer-events: none; box-shadow: var(--lift); }
-:is(#dash-bar, #threads-stack) > .sh-card { inset: 0; border-radius: var(--card-r); opacity: 0; transition: opacity 0.2s; }
-:is(#dash-bar.dock-card, #threads-stack.open) > .sh-pill { opacity: 0; transition: opacity 0.2s; }
-:is(#dash-bar.dock-card, #threads-stack.open) > .sh-card { opacity: 1; transition: opacity 0.34s 0.2s; }
+:is(#dash-bar, #threads-stack, .widget) > .rim { position: absolute; inset: -1px; background: var(--rim); clip-path: var(--clip-rim); transition: clip-path 0.5s var(--ease-fluid); pointer-events: none; }
+:is(#dash-bar, #threads-stack, .widget) > :is(.sh-pill, .sh-card) { position: absolute; pointer-events: none; box-shadow: var(--lift); }
+:is(#dash-bar, #threads-stack, .widget) > .sh-card { inset: 0; border-radius: var(--card-r); opacity: 0; transition: opacity 0.2s; }
+:is(#dash-bar.dock-card, #threads-stack.open, .widget.open) > .sh-pill { opacity: 0; transition: opacity 0.2s; }
+:is(#dash-bar.dock-card, #threads-stack.open, .widget.open) > .sh-card { opacity: 1; transition: opacity 0.34s 0.2s; }
 /* The pill's shadow keeps the dock's own size and is stretched (by the compositor) to the row of apps. */
 #dash-bar > .sh-pill { bottom: 0; left: calc(50% - var(--home-w) / 2); width: var(--home-w); height: var(--dock-h); border-radius: var(--pill-r); transform: scaleX(var(--pill-k, 1)); transition: opacity 0.3s 0.18s, transform 0.5s var(--ease-fluid); }
 #dash-bar.dock-card > .sh-pill { transition: opacity 0.2s, transform 0.5s var(--ease-fluid); }
@@ -274,6 +274,47 @@ a { color: var(--accent-mark); }
 /* No duplicate "Threads" heading inside the unified card (the top header already names it). */
 #list > .label { display: none; }
 #dash.drawer-open #feedback { display: none; }
+
+/* Home widgets: an app's card on the home screen, under Threads and built the same way (a card laid out whole, shown as
+   its pill by the clip until it opens). With widgets there, Threads and they rest as one column of pills of one width,
+   and only one of them is open at a time. */
+#home-top { --widget-w: min(312px, calc(100vw - 32px)); }
+.widget { position: relative; width: 100%; display: flex; flex-direction: column; flex: none; min-height: 0; pointer-events: none;
+  --head-h: 46px; --pill-w: var(--widget-w); --pill-r: min(var(--r-pill), calc(var(--head-h) / 2)); --card-r: var(--r-surface);
+  --clip: inset(0 calc(50% - var(--pill-w) / 2) calc(100% - var(--head-h)) round var(--pill-r));
+  --clip-rim: inset(0 calc(50% - var(--pill-w) / 2 - 1px) calc(100% - var(--head-h) - 2px) round calc(var(--pill-r) + 1px)); }
+.widget.open { flex: 0 1 auto; --clip: inset(0 round var(--card-r)); --clip-rim: inset(0 round calc(var(--card-r) + 1px)); }
+.widget > .sh-pill { top: 0; left: calc(50% - var(--pill-w) / 2); width: var(--pill-w); height: var(--head-h); border-radius: var(--pill-r); transition: opacity 0.3s 0.18s; }
+.widget-head { position: relative; flex: none; display: flex; align-items: center; justify-content: center; height: var(--head-h); }
+.widget-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--sep); opacity: 0; transition: opacity 0.2s; }
+.widget.open .widget-head::after { opacity: 1; transition: opacity 0.3s 0.12s; }
+.widget-group { display: flex; align-items: center; gap: 2px; width: var(--pill-w); max-width: 100%; height: 100%; padding: 0 6px 0 16px; }
+.widget.open .widget-group { width: 100%; padding: 0 10px 0 22px; }
+.widget-pill { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; font: 500 14px/1.2 var(--ui); color: var(--ink); text-align: left; }
+.widget-pill .app-ico { flex: none; width: 18px; height: 18px; background: currentColor; opacity: 0.82; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
+.widget-pill img { flex: none; width: 20px; height: 20px; border-radius: 22%; object-fit: cover; }
+.widget-name { flex: none; }
+.widget-sum { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; padding-right: 4px; font: 400 13px/1.2 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; transition: opacity 0.3s 0.16s; }
+.widget-sum > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget-sum .app-dot { width: 7px; height: 7px; }
+.widget.open .widget-sum { opacity: 0; transition: opacity 0.14s; }
+.widget-toggle, .widget-full { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s; }
+.widget-full::before { width: 17px; height: 17px; }
+.widget-full[hidden], .widget:not(.open) .widget-full { display: none; }
+.widget.open .widget-full { animation: enter 0.3s 0.12s ease-out backwards; }
+@media (hover: hover) { :is(.widget-toggle, .widget-full):hover { background: var(--fill); color: var(--ink); } }
+.widget.open .threads-chev { transform: rotate(180deg); }
+.widget-pill:active .widget-name, .widget-pill:active .app-ico { opacity: 0.6; }
+.widget-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; padding: 14px 16px 16px; opacity: 0; transform: translateY(-6px); transition: opacity 0.14s, transform 0.3s var(--ease-fluid); }
+.widget.open .widget-body { opacity: 1; transform: none; transition: opacity 0.28s 0.1s, transform 0.46s var(--ease-fluid) 0.06s; }
+@starting-style { .widget.open .widget-body { opacity: 0; transform: translateY(-6px); } }
+/* One column of pills: Threads takes the widgets' width, and a resting pill never gives up its height to an open card. */
+#home-top.has-widgets > #threads-stack { pointer-events: none; }
+#home-top.has-widgets > #threads-stack:not(.open) { flex: none; }
+#home-top.has-widgets > #threads-stack:not(.open) #threads-group { width: var(--widget-w); }
+#home-top.has-widgets #threads-pill { flex: 1 1 auto; }
+#home-top > .closing { flex: none; }
+#home-top.has-widgets { padding-bottom: 8px; }
 
 .titles { flex: 1; min-width: 0; }
 #title { margin: 0; font: 500 16px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

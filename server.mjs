@@ -38,6 +38,7 @@ const detected = (await Promise.all(allHarnessIds(root).map(async h => {
 const signins = new Map(); // harness -> { url, code, paste, error, flow }
 // Apps: the person's own, listed in $BLANK_HOME/apps.json, never in this code:
 //   [{"name": "Mail", "url": "https://…", "icon": "mail.png"}, {"name": "Steam", "command": ["/path/to/steam"], "icon": "steam.png"}]
+// A url opens in the floating panel; a card with "widget": true also sits on the home screen under Threads.
 // A url opens in the floating panel; a command runs on this computer, started by name only (never a command from the
 // page). Icons live beside it, in $BLANK_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };
@@ -796,7 +797,7 @@ const http = createServer(async (req, res) => {
       }
       return json(res, 200, sayIdentity());
     }
-    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, card, icon, command, full, frame }) => ({ name, url, ...(card ? { card } : {}), icon, program: Boolean(command), ...(full ? { full: true } : {}), ...(frame ? { frame: true } : {}) })));
+    if (path === '/apps' && req.method === 'GET') return json(res, 200, appList().map(({ name, url, card, icon, command, full, frame, widget }) => ({ name, url, ...(card ? { card } : {}), icon, program: Boolean(command), ...(full ? { full: true } : {}), ...(frame ? { frame: true } : {}), ...(card && widget ? { widget: true } : {}) })));
     if (path.startsWith('/apps/') && req.method === 'GET') {
       const file = join(root, 'apps', basename(path));
       return existsSync(file) ? sendFile(req, res, file, 'sandbox', null, 'private, max-age=3600') : res.writeHead(404).end();

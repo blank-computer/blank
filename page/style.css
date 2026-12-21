@@ -158,9 +158,6 @@ a { color: var(--accent-mark); }
 :root { --dock-h: 58px; --home-w: 248px; --pill-w: var(--home-w); --dock-gap: max(24px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); }
 /* On phones it sits slightly lower (28px) so it stays clear of the Working/Stop row above it. */
 @media (max-width: 759px) { :root { --dock-gap: max(28px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); } }
-/* Home and a thread's input bar stand in the same place, so only the bar's own controls come in softly. */
-#app:not(.home) #composer > :not(.plate, .sh-pill, .sh-card) { animation: slotSwap 0.28s var(--ease-fluid) backwards; }
-@keyframes slotSwap { from { opacity: 0; transform: scale(0.84); } }
 
 /* Home: the drum. Cards of one size on a wheel, Threads in the middle; the one in the middle is whole and live, its
    neighbours smaller and fainter and drawn in toward it (never tilted), the far ones gone into the ground. Every card
@@ -484,6 +481,8 @@ button.ln:active { opacity: 0.6; }
 #composer.open .rest-only { display: none; }
 @starting-style { #composer .rest-only { opacity: 0; transform: scale(0.6); } }
 #composer .rest-only { transition: opacity 0.24s 0.08s, transform 0.4s var(--ease-fluid) 0.04s, background-color 0.2s, color 0.2s; }
+/* A thread opens at once: its bar is simply there (these come in softly only when the field closes). */
+#app.entering #composer .rest-only { transition: none; }
 #type { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--r-round); color: var(--muted); }
 #type .aa { font: 500 16px/1 var(--title); letter-spacing: -0.01em; }
 @media (max-width: 759px) { #bar :is(#back, #more) { display: none; } }

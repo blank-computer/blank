@@ -23,6 +23,10 @@ document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <vide
 const auth = { authorization: `Bearer ${secret}` };
 
 const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, page: null, stateMode: false, autoOpenedOne: false };
+// The harnesses there are to choose from. Pi belongs to State alone: with State off it is in no picker, list or switch
+// (threads it already holds stay as they are).
+let installed;
+Object.defineProperty(state, 'harnesses', { get: () => state.stateMode ? installed : installed?.filter(id => id !== 'pi'), set: v => { installed = v; } });
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -215,8 +219,8 @@ function row(t, line, end, extra) {
   if (!t.busy) top.append(h('span', 'row-time', ago(t.last?.t ?? t.created)));
   main.append(top, line, ...(extra ? [extra] : []));
   el.append(mark(t.harness), main, end ?? '');
-  el.onclick = () => morph(() => openThread(t.id));
-  el.onkeydown = e => { if (e.key === 'Enter') morph(() => openThread(t.id)); };
+  el.onclick = () => openThread(t.id);
+  el.onkeydown = e => { if (e.key === 'Enter') openThread(t.id); };
   return el;
 }
 // An idle row swiped (or dragged on desktop) left or right glides out, collapses its space, and is put away;
@@ -360,7 +364,7 @@ function drawWaiting() {
       const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread), q.error) : askCard(q, respond), from = h('button', 'from');
       card.update ??= () => {};
       from.append(mark(q.harness), h('span', null, q.title || 'New thread'));
-      from.onclick = () => morph(() => openThread(q.thread, q.seq));
+      from.onclick = () => openThread(q.thread, q.seq);
       // Discarded without an answer (his word, 6 Dec).
       const discard = h('button', 'icon close discard');
       discard.setAttribute('aria-label', 'Discard');
@@ -408,10 +412,11 @@ function carry(threadId) {
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
 const home = () => $('app').classList.contains('home');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-// One surface becomes the next: the card in the middle grows into what it opens, and that folds back onto the card.
+// One surface becomes the next: the card in the middle grows into the page it opens, and that folds back onto the card.
+// (Threads are the exception: they open and close at once.)
 // What is on show now and what is on show after `change` share one name, so the browser carries one into the other.
 let morphing = false;
-const heroEl = () => !home() ? $('main') : state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
+const heroEl = () => state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
 function morph(change) {
   if (morphing || reduced() || !document.startViewTransition || document.hidden) return change();
   const from = heroEl();
@@ -431,7 +436,9 @@ function enter(entry, pop) {
   $('text')?.blur();
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
+  $('app').classList.add('entering');
   $('app').classList.remove('home');
+  requestAnimationFrame(() => requestAnimationFrame(() => $('app').classList.remove('entering')));
   nodes.clear(); keep.clear();
   clearLive();
   $('turns').replaceChildren(); $('cut').replaceChildren();
@@ -479,8 +486,8 @@ addEventListener('popstate', e => {
     if (s.page && !s.fresh) openPage(s.page, true, s.sub); else hidePage();
     chooseThread(Boolean(s.choose) && home() && !state.page, true);
   };
-  // Choosing a harness happens inside the card, so there is nothing to carry anywhere.
-  if (home() && !state.page && !s.thread && !s.page && !s.fresh) return go();
+  // A thread opens and closes at once, with nothing in the way; and choosing a harness happens inside the card.
+  if (!home() || s.thread || s.fresh || (!state.page && !s.page)) return go();
   morph(go);
 });
 $('back').onclick = () => goHome();
@@ -1821,7 +1828,7 @@ function applyStateMode(on, { live = false } = {}) {
   if (home()) drawDash();
   drawUsage();
   if (live && changed) {
-    flash(next ? 'State mode on · one Pi Durable conversation.' : 'State mode off · all threads and harnesses restored.');
+    flash(next ? 'State on · one continuous conversation.' : 'State off · all your threads are back.');
   }
 }
 function buildSettingsContent() {
@@ -1901,11 +1908,12 @@ function buildSettingsContent() {
       : 'Not set up yet. Ask any agent to set up voice (it downloads a ~480 MB offline speech model).';
   };
   const stateRow = h('div', 'rowi');
-  stateRow.append(h('span', 'icon state-ico'), h('span', 'lab', 'One-thread Pi mode'), stateSeg);
-  const stateAbout = h('div', null,
-    h('p', 'hint', 'Standard (Off): separate threads with Claude Code, Codex and Antigravity — recommended for most workflows.'),
-    h('p', 'hint', 'State (On): replaces the thread list with one continuous Pi Durable conversation that manages its own working context — releasing finished turns and pulling originals back from verbatim history when needed.'),
-    h('p', 'hint', 'Reversible anytime: switching Off restores all your separate threads untouched. When you switch back On, your first message includes a short index of threads that changed while you were away.'),
+  stateRow.append(h('span', 'icon state-ico'), h('span', 'lab', 'Use State'), stateSeg);
+  const stateAbout = h('div');
+  stateAbout.append(
+    h('p', 'hint', 'Experimental, and off unless you turn it on. Off is blank as you know it: separate threads with Claude Code, Codex and Antigravity.'),
+    h('p', 'hint', 'On replaces the thread list with one continuous conversation, run by Pi, that looks after its own working context: it lets finished turns go and brings the originals back when they are needed.'),
+    h('p', 'hint', 'Not sure? Ask any agent “what does State do in blank?” before turning it on. It is reversible at any time: Off brings every thread back untouched.'),
   );
   const pages = {
     agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
@@ -2832,7 +2840,7 @@ let drumThreads = { busy: [], shelf: [], waiting: [] };
 // One line of a card: what leads it, its words, quieter words, and what stands at its end.
 function drumLine(lead, a, b, end, go) {
   const el = h(go ? 'button' : 'div', 'ln');
-  if (go) { el.type = 'button'; el.onclick = e => { e.stopPropagation(); haptic('open'); morph(go); }; }
+  if (go) { el.type = 'button'; el.onclick = e => { e.stopPropagation(); haptic('open'); go(); }; }
   if (lead) { const l = h('span', 'ln-lead'); l.append(lead); el.append(l); }
   el.append(h('span', 'ln-a', a));
   el.append(h('span', 'ln-b', b || ''));
@@ -2870,7 +2878,7 @@ function threadsCard() {
   const add = btn('plus dc-add', 'New thread', () => {
     if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
     const list = harnessChoices();
-    if (list.length === 1) return morph(() => openFresh(list[0]));
+    if (list.length === 1) return openFresh(list[0]);
     history.pushState({ choose: true }, '');
     chooseThread(true);
   });
@@ -3036,7 +3044,7 @@ function widgetsCard() {
     drumSay(card, `${active} on`);
     card.body.replaceChildren(
       ...choices.slice(0, 3).map(widgetDrumLine),
-      drumLine(h('span', 'icon apps'), `All ${choices.length} widgets`, '', h('span', 'icon forward'), () => openPage('widgets')),
+      drumLine(h('span', 'icon apps'), `All ${choices.length} widgets`, '', h('span', 'icon forward'), () => morph(() => openPage('widgets'))),
     );
   };
   return card;

@@ -126,7 +126,7 @@
 /* Opened large: over the page on its own ground, the drawing as big as the window lets it be. */
 .dg-modal { border: 0; margin: 0; padding: 16px; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: transparent; overflow: auto; }
 .dg-modal[open] { display: grid; place-items: center; }
-.dg-modal::backdrop { background: color-mix(in srgb, var(--ground, #E6E5E5) 80%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.dg-modal::backdrop { background: color-mix(in srgb, var(--ground, #F0EFEF) 80%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
 .dg-modal:focus-visible { outline: 0; }
 .dg-modal .diagram { margin: 0; width: fit-content; max-width: 100%; padding: 18px; }
 .dg-modal .dg-svg { cursor: default; }

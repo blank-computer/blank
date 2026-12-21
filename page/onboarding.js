@@ -16,7 +16,7 @@ const KIT_MODE = qs.get('kit') === '1';
 
 // The lit ground (top, bottom), matching blank's cobalt accent.
 const THEMES = [
-  { id: 'stock', label: 'Light', top: '#CECCCD', bottom: '#E6E5E5', ground: '#E6E5E5', ink: '#121212', accent: '#6480FA', accentDeep: '#4A66EC', mark: '#1929A2', dot: '#E6E5E5' },
+  { id: 'stock', label: 'Light', top: '#DCDBDC', bottom: '#F0EFEF', ground: '#F0EFEF', ink: '#121212', accent: '#6480FA', accentDeep: '#4A66EC', mark: '#1929A2', dot: '#F0EFEF' },
 ];
 
 const HARN = [

@@ -415,32 +415,55 @@ const home = () => $('app').classList.contains('home');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // One surface becomes the next: the card in the middle grows into the page it opens, and that folds back onto the card.
 // (Threads are the exception: they open and close at once.)
-// What is on show now and what is on show after `change` share one name, so the browser carries one into the other.
-let morphing = false;
+// Pure GPU FLIP (transform + opacity only): zero View Transition snapshot stall, zero per-frame shadow repaints.
+let morphCancel = null;
 const heroEl = () => state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
-// The frame that travels wears the surface's own skin (ground, corners, shadow) from the first frame to the last, so the
-// shadow moves with it and nothing arrives late; what was inside goes at once and only the new comes in.
-function heroSkin(el) {
-  if (!el) return null;
-  const c = getComputedStyle(el), lift = el.querySelector(':scope > .dc-lift');
-  const shadows = [c.boxShadow, lift && Number(lift.style.opacity) > 0.5 ? getComputedStyle(lift).boxShadow : ''].flatMap(x => x && x !== 'none' ? x.split(/,(?![^(]*\))/) : []).map(x => x.trim()).filter(x => !x.includes('inset'));
-  return { r: c.borderTopLeftRadius, s: shadows.join(', ') || 'none', bg: c.backgroundColor };
-}
 function morph(change) {
-  if (morphing || reduced() || !document.startViewTransition || document.hidden) return change();
-  const from = heroEl(), skin = heroSkin(from), root = document.documentElement.style;
-  let to = null;
-  from?.style.setProperty('view-transition-name', 'hero');
-  const vt = document.startViewTransition(() => {
-    from?.style.removeProperty('view-transition-name');
-    morphing = true;
-    try { change(); } finally { morphing = false; }
-    to = heroEl();
-    to?.style.setProperty('view-transition-name', 'hero');
-    const next = heroSkin(to) ?? skin;
-    for (const [k, v] of Object.entries({ r0: (skin ?? next)?.r, s0: (skin ?? next)?.s, r1: next?.r, s1: next?.s, bg: next?.bg })) root.setProperty(`--hero-${k}`, v ?? 'none');
-  });
-  vt.finished.finally(() => to?.style.removeProperty('view-transition-name'));
+  morphCancel?.();
+  if (reduced() || document.hidden) return change();
+  const from = heroEl(), r0 = from?.getBoundingClientRect();
+  change();
+  const to = heroEl(), r1 = to?.getBoundingClientRect();
+  if (!to || !r0 || !r1 || !r0.width || !r0.height || !r1.width || !r1.height) return;
+  const anims = [], EASE = 'cubic-bezier(0.22, 1, 0.36, 1)', DUR = 260;
+  const dx = (r0.left + r0.width / 2) - (r1.left + r1.width / 2);
+  const dy = (r0.top + r0.height / 2) - (r1.top + r1.height / 2);
+  const sx = r0.width / r1.width, sy = r0.height / r1.height;
+  const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01;
+  let plate = null;
+  if (moved) {
+    plate = h('div', 'morph-plate');
+    to.classList.add('morph-host');
+    to.prepend(plate);
+    anims.push(plate.animate(
+      [{ transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` }, { transform: 'translate3d(0, 0, 0) scale(1, 1)' }],
+      { duration: DUR, easing: EASE, fill: 'both' }
+    ));
+  }
+  const kids = [...to.children].filter(el => el !== plate && !el.classList.contains('dc-lift'));
+  for (const el of kids) {
+    anims.push(el.animate(
+      [{ opacity: 0, transform: `translate3d(0, ${moved && sy < 1 ? 8 : 4}px, 0)` }, { opacity: 1, transform: 'translate3d(0, 0, 0)' }],
+      { duration: moved ? 190 : 160, delay: moved ? 40 : 0, easing: 'ease-out', fill: 'both' }
+    ));
+  }
+  if (!state.page && from !== to) {
+    for (const c of drum.cards) {
+      if (c.el === to || c.away) continue;
+      const op = Number(c.el.style.opacity || 0);
+      if (op > 0.01) anims.push(c.el.animate([{ opacity: 0 }, { opacity: op }], { duration: 190, delay: 40, easing: 'ease-out', fill: 'both' }));
+    }
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return; done = true;
+    if (morphCancel === finish) morphCancel = null;
+    for (const a of anims) a.cancel();
+    plate?.remove();
+    to.classList.remove('morph-host');
+  };
+  morphCancel = finish;
+  Promise.allSettled(anims.map(a => a.finished)).then(finish);
 }
 function enter(entry, pop) {
   hidePage();
@@ -2247,6 +2270,7 @@ function drawUsage() {
   b.classList.toggle('high', most >= 0.8);
   b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
   drawDrum('usage');
+  usageWarm();
 }
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
 const expiresWhen = t => {
@@ -2321,33 +2345,39 @@ function usageDetail() {
   if (!limits.length) return [h('p', 'hint', 'No signed-in agents yet.')];
   return limits.map(([harness, live]) => usageGroup(harness, live));
 }
-// Usage, built once and kept like Settings: drawn again only when what it shows has changed (a minute passing turns
-// the "renews at" words), and asked for afresh each time it opens, drawn once the card has finished opening.
-let usageView = null;
+// Usage, built once and kept warm off the tap frame: drawn again only when what it shows has changed, and refreshed
+// over the wire only after the expand animation has settled so tapping Usage has zero DOM or network work on frame 0.
+let usageView = null, usageWarmTimer = 0;
+function usageWarm() {
+  clearTimeout(usageWarmTimer);
+  usageWarmTimer = setTimeout(() => { usagePanel().draw(); }, 60);
+}
 function usagePanel() {
   if (usageView) return usageView;
   const el = h('div', 'usage-card');
-  let sig = '', calm = 0;
+  let sig = '', fetchTimer = 0;
   const draw = () => {
     const next = JSON.stringify([[...limitsOf()], Math.floor(Date.now() / 60_000)]);
     if (next === sig) return;
     sig = next;
     el.replaceChildren(...usageDetail());
   };
-  const soon = fn => v => setTimeout(() => fn(v), Math.max(0, calm - Date.now()));
   const opened = () => {
-    calm = Date.now() + 550;
     draw();
-    fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(soon(d => {
-      if (!d || typeof d !== 'object') return;
-      for (const [h, live] of Object.entries(d)) {
-        if (!live || (!live.windows?.length && !(live.resetCredits?.available > 0))) continue;
-        state.limits[h] = { ...live, plan: live.plan ?? state.limits[h]?.plan ?? null };
-      }
-      drawUsage(); draw();
-    })).catch(() => {});
+    clearTimeout(fetchTimer);
+    fetchTimer = setTimeout(() => {
+      if (state.page !== 'usage') return;
+      fetch('/limits', { headers: auth }).then(r => r.ok ? r.json() : null).then(d => {
+        if (!d || typeof d !== 'object') return;
+        for (const [h, live] of Object.entries(d)) {
+          if (!live || (!live.windows?.length && !(live.resetCredits?.available > 0))) continue;
+          state.limits[h] = { ...live, plan: live.plan ?? state.limits[h]?.plan ?? null };
+        }
+        drawUsage(); draw();
+      }).catch(() => {});
+    }, 320);
   };
-  usageView = { title: 'Usage', el, opened };
+  usageView = { title: 'Usage', el, draw, opened };
   return usageView;
 }
 // Apps: the person's own, from apps.json in their data folder (see server.mjs). A program runs on the computer
@@ -3046,7 +3076,7 @@ function widgetDrumLine(c) {
   return row;
 }
 function widgetsCard() {
-  const card = drumCard('widgets', 'Apps', h('span', 'icon apps'), () => openPage('widgets'));
+  const card = drumCard('widgets', 'Panels', h('span', 'icon apps'), () => openPage('widgets'));
   const settings = h('button', 'icon cog');
   settings.type = 'button';
   settings.setAttribute('aria-label', 'Settings');
@@ -3058,7 +3088,7 @@ function widgetsCard() {
     drumSay(card, `${active} on`);
     card.body.replaceChildren(
       ...choices.slice(0, 3).map(widgetDrumLine),
-      drumLine(h('span', 'icon apps'), `All ${choices.length} apps`, '', h('span', 'icon forward'), () => morph(() => openPage('widgets'))),
+      drumLine(h('span', 'icon apps'), `All ${choices.length} panels`, '', h('span', 'icon forward'), () => morph(() => openPage('widgets'))),
     );
   };
   return card;
@@ -3087,13 +3117,13 @@ function widgetsPanel() {
       open.append(b);
     }
     el.replaceChildren(
-      h('p', 'hint', 'Tap an app to open it, or switch it on to keep its card on your home drum.'),
+      h('p', 'hint', 'Tap a panel to open it, or switch it on to keep it on your home drum.'),
       toggles,
-      ...(open ? [h('p', 'hint', 'Apps without a card open from here.'), open] : []),
+      ...(open ? [h('p', 'hint', 'Other tools open from here.'), open] : []),
     );
   };
   draw();
-  widgetsView = { title: 'Apps', el, opened: draw };
+  widgetsView = { title: 'Panels', el, opened: draw };
   return widgetsView;
 }
 function buildDrum() {
@@ -3167,7 +3197,7 @@ function spinDrum() {
 }
 function rollDrum(i) {
   drum.to = Math.max(0, Math.min(drumEnd(), Math.round(i)));
-  if (reduced()) { haltDrum(); drum.pos = drum.to; drum.vel = 0; return drawWheel(); }
+  if (reduced() || (Math.abs(drum.pos - drum.to) < 0.0006 && Math.abs(drum.vel) < 0.006)) { haltDrum(); drum.pos = drum.to; drum.vel = 0; return drawWheel(true); }
   spinDrum();
 }
 // Puts the wheel on the card it was last on, at once (coming home, or after the cards changed).
@@ -3246,13 +3276,18 @@ function chooseThread(on, quiet) {
   const card = drum.cards.find(c => c.key === 'threads');
   quiet ? card?.choose?.(on) : morph(() => card?.choose?.(on));
 }
+let homeRefreshTimer = 0;
 function comeHome() {
   if (state.page) return;
   centreDrum();
-  drawDrum('browser'); drawDrum('usage'); drawDrum('widgets');
-  if (Date.now() - (drum.read ?? 0) < 30_000) return;
-  drum.read = Date.now();
-  for (const c of drum.cards) c.read?.();
+  clearTimeout(homeRefreshTimer);
+  homeRefreshTimer = setTimeout(() => {
+    if (state.page || !home()) return;
+    drawDrum('browser'); drawDrum('usage'); drawDrum('widgets');
+    if (Date.now() - (drum.read ?? 0) < 30_000) return;
+    drum.read = Date.now();
+    for (const c of drum.cards) c.read?.();
+  }, 280);
 }
 addEventListener('visibilitychange', () => { if (!document.hidden && home()) comeHome(); });
 
@@ -3267,7 +3302,7 @@ function pageFor(key) {
     return { title: 'Threads', threads: true, acts: [add] };
   }
   if (key === 'usage') return { title: 'Usage', view: usagePanel() };
-  if (key === 'widgets') return { title: 'Apps', view: widgetsPanel() };
+  if (key === 'widgets') return { title: 'Panels', view: widgetsPanel() };
   if (key === 'settings') {
     // A page of Settings is a step of history too, so Back (its own or the system's) steps up one level.
     const view = settingsPanel();

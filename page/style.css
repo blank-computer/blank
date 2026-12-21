@@ -264,16 +264,16 @@ button.ln:active { opacity: 0.6; }
 #page.float #page-body { margin-block: auto; padding: 64px 16px; }
 #page.float #page-view { max-width: 420px; }
 #page.float:not([data-key="usage"]) #page-view { cursor: auto; }
-/* The card in the middle becomes what it opens and back: one named surface, carried by the browser. The travelling frame
-   wears the skin itself (ground, corners, shadow, each going from the one's to the other's), so the shadow is on it at
-   every frame; what was inside is gone at once, and only the new comes in, pinned to the top and uncovered as it grows. */
-::view-transition-group(*) { animation-duration: 0.4s; animation-timing-function: var(--ease-fluid); }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.22s; animation-timing-function: ease-out; }
-::view-transition-image-pair(hero) { overflow: clip; isolation: auto; background: var(--hero-bg); border-radius: var(--hero-r1); corner-shape: var(--corner); box-shadow: var(--hero-s1); animation: heroSkin 0.4s var(--ease-fluid) both; }
-@keyframes heroSkin { from { border-radius: var(--hero-r0); box-shadow: var(--hero-s0); } }
-::view-transition-old(hero) { display: none; }
-::view-transition-new(hero) { mix-blend-mode: normal; animation: heroIn 0.26s 0.04s ease-out both; }
-@keyframes heroIn { from { opacity: 0; } }
+/* Card-to-surface morph: only GPU transform and opacity animate (zero shadow/layout repaints, zero View Transition stall).
+   .morph-plate wears the settled container's own skin (ground, corners, shadow) and scales smoothly from the old rect;
+   the old card's contents vanish at once and the new contents fade in cleanly without being squashed. */
+#page-body > * { position: relative; isolation: isolate; }
+.morph-host { background: transparent !important; box-shadow: none !important; }
+.dc.morph-host > .dc-lift { opacity: 0 !important; }
+.morph-plate { position: absolute; inset: 0; z-index: -1; border-radius: inherit; corner-shape: inherit; pointer-events: none;
+  background: var(--frost-solid); box-shadow: var(--frost-shadow); will-change: transform; }
+.dc > .morph-plate { box-shadow: 0 0 0 1px var(--rim), 0 10px 30px rgb(30 26 27 / 0.08),
+  inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 34px 60px -26px rgb(30 26 27 / 0.2); }
 #page-head { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 12px 0 20px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
 #page-head .icon { color: var(--muted); }
 @media (hover: hover) { #page-head .icon:hover { background: var(--fill); color: var(--ink); } }

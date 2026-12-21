@@ -98,7 +98,7 @@ export function claudeEvents(msg, ctx) {
     if (msg.subtype === 'init' && !ctx.announced) {
       ctx.announced = true;
       const defaultEffort = ctx.defaultEffort ?? (!ctx.effort && msg.effort ? msg.effort : null);
-      out.push({ type: 'thread.started', harness: 'claude', model: msg.model, cwd: msg.cwd, session: msg.session_id, version: msg.claude_code_version, ...(defaultEffort ? { defaultEffort } : {}), ...(ctx.resumed ? { resumed: true } : {}) });
+      out.push({ type: 'thread.started', harness: 'claude', model: msg.model, cwd: msg.cwd, session: msg.session_id, version: msg.claude_code_version, ...(ctx.models?.length ? { models: ctx.models } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(ctx.resumed ? { resumed: true } : {}) });
     }
     if (msg.subtype === 'compact_boundary') out.push({ type: 'compaction', before: msg.compact_metadata?.pre_tokens });
     // Tasks are sub-agents and shell commands alike; a shell command sent to
@@ -199,6 +199,47 @@ export function claudeUsage(a) {
   } catch { return { limits: [], plan: null }; }
 }
 
+// Non-overflow models from the SDK's supportedModels(): [resolvedModel, displayName], skipping the redundant 'default' alias.
+export function claudeModels(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [], seen = new Set();
+  for (const m of list) {
+    if (!m || m.overflow || m.value === 'default') continue;
+    const id = m.resolvedModel || m.value;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push([id, m.displayName || id]);
+  }
+  return out;
+}
+
+// Standalone live model probe (zero prompts/tokens).
+export async function models({ query = sdkQuery, timeoutMs = 15_000 } = {}) {
+  let stop;
+  const done = new Promise(r => { stop = r; });
+  const q = query({
+    prompt: (async function* () { await done; })(),
+    options: {
+      cwd: homedir(),
+      env: { ...plain(), CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_DOCTOR_COMMAND: '1' },
+      pathToClaudeCodeExecutable: executable() ?? undefined,
+      settingSources: [], skills: [], disallowedTools: NOISE,
+      settingsDelivery: 'initialize',
+      settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
+    },
+  });
+  let timer;
+  try {
+    if (typeof q?.supportedModels !== 'function') return [];
+    const raw = await Promise.race([
+      Promise.resolve().then(() => q.supportedModels()),
+      new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), timeoutMs); }),
+    ]);
+    return claudeModels(raw);
+  } catch { return []; }
+  finally { clearTimeout(timer); stop(); q?.close?.(); }
+}
+
 // Standalone live usage probe (same SDK call as inside a thread, zero prompts/tokens).
 export async function usage({ query = sdkQuery, timeoutMs = 15_000 } = {}) {
   let stop;
@@ -210,6 +251,7 @@ export async function usage({ query = sdkQuery, timeoutMs = 15_000 } = {}) {
       env: { ...plain(), CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_DOCTOR_COMMAND: '1' },
       pathToClaudeCodeExecutable: executable() ?? undefined,
       settingSources: [], skills: [], disallowedTools: NOISE,
+      settingsDelivery: 'initialize',
       settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
     },
   });
@@ -329,6 +371,7 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
         systemPrompt: { type: 'preset', preset: 'claude_code', append },
         settingSources: [], skills: [], disallowedTools: NOISE, strictMcpConfig: true,
         // No claude.ai connectors; no memory of Claude Code's own: the record is the memory.
+        settingsDelivery: 'initialize',
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false, autoDreamEnabled: false, enabledPlugins: PLUGINS_OFF },
         // The kernel tools plus any shared user MCPs from ~/.blank/mcp.json.
         ...(() => {
@@ -346,10 +389,13 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
     usageTimer = setInterval(() => { if (q === current && (turn || background.size > 0)) usage(current); }, USAGE_POLL_MS);
     usageTimer.unref?.();
     // Nothing is sent until Claude Code is known to bill the subscription.
-    // While waiting on that, ask getSettings() for the harness's effective default effort (only when none was chosen).
+    // While waiting on that, ask getSettings() for the harness's effective default effort (only when none was chosen)
+    // and supportedModels() for the live model list.
     const settings = !effort ? Promise.resolve(current.getSettings?.()).catch(() => null) : null;
-    Promise.all([Promise.resolve(current.accountInfo?.()), settings]).then(([a, s]) => {
+    const listed = typeof current.supportedModels === 'function' ? Promise.resolve(current.supportedModels()).then(claudeModels).catch(() => null) : null;
+    Promise.all([Promise.resolve(current.accountInfo?.()), settings, listed]).then(([a, s, m]) => {
       if (s?.applied?.effort) ctx.defaultEffort = s.applied.effort;
+      if (m?.length) ctx.models = m;
       if (a === undefined || subscription(a)) return check(true);
       throw new Error(`Claude Code is not using a Claude subscription; nothing was sent. (${JSON.stringify({ ...a, email: undefined, organization: undefined })})`);
     }).catch(e => {
@@ -362,9 +408,15 @@ export function open({ resume, cwd, model, effort, fast = null, mode = 'auto', m
       let failed = null;
       try {
         for await (const msg of current) {
-          if (msg.type === 'system' && msg.subtype === 'init' && !ctx.announced && !ctx.defaultEffort && settings) {
-            const s = await settings;
-            if (s?.applied?.effort) ctx.defaultEffort = s.applied.effort;
+          if (msg.type === 'system' && msg.subtype === 'init' && !ctx.announced) {
+            if (!ctx.defaultEffort && settings) {
+              const s = await settings;
+              if (s?.applied?.effort) ctx.defaultEffort = s.applied.effort;
+            }
+            if (!ctx.models && listed) {
+              const m = await listed;
+              if (m?.length) ctx.models = m;
+            }
           }
           absorb(msg);
         }

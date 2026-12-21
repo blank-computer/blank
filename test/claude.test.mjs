@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { adapterMade, essence, fixture } from '../tools/replay.mjs';
-const { open, claudeEvents, claudeUsage, usage } = await import('../harness/claude.mjs');
+const { open, claudeEvents, claudeModels, claudeUsage, models, usage } = await import('../harness/claude.mjs');
 import { readFileSync } from 'node:fs';
 
 const blocksOf = content => content.map(b => b.type === 'image' ? { type: 'image', mimeType: b.source.media_type, data: b.source.data } : { type: 'text', text: b.text });
@@ -230,17 +230,64 @@ test('claude: accepts prompts while background tasks run and steers a background
 });
 
 test('claude: standalone usage() probes limits without sending a prompt and closes cleanly', async () => {
-  let closed = false;
+  let closed = false, delivery = null;
   const res = await usage({
-    query: () => ({
-      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({
-        subscription_type: 'max',
-        rate_limits: { five_hour: { utilization: 25, resets_at: '2026-12-18T12:00:00Z' } },
-      }),
-      close() { closed = true; },
-    }),
+    query: ({ options }) => {
+      delivery = options.settingsDelivery;
+      return {
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({
+          subscription_type: 'max',
+          rate_limits: { five_hour: { utilization: 25, resets_at: '2026-12-18T12:00:00Z' } },
+        }),
+        close() { closed = true; },
+      };
+    },
   });
   assert.equal(closed, true);
+  assert.equal(delivery, 'initialize');
   assert.equal(res.plan, 'Max');
   assert.deepEqual(res.windows, [{ name: '5 hours', used: 0.25, resets: Date.parse('2026-12-18T12:00:00Z') }]);
+});
+
+test('claude: claudeModels(), standalone models(), and open() report live non-overflow models and deliver settings via initialize', async () => {
+  const sample = [
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6' },
+    { value: 'claude-opus-5', resolvedModel: 'claude-opus-5', displayName: 'Opus 5', overflow: true },
+  ];
+  assert.deepEqual(claudeModels(sample), [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6']]);
+  let closed = false, delivery = null;
+  const listed = await models({
+    query: ({ options }) => {
+      delivery = options.settingsDelivery;
+      return { supportedModels: async () => sample, close() { closed = true; } };
+    },
+  });
+  assert.equal(closed, true);
+  assert.equal(delivery, 'initialize');
+  assert.deepEqual(listed, [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6']]);
+
+  const events = [];
+  let openDelivery = null;
+  const session = open({
+    cwd: '/tmp',
+    emit: e => events.push(e),
+    query: ({ prompt, options }) => {
+      openDelivery = options.settingsDelivery;
+      return Object.assign((async function* () {
+        yield { type: 'system', subtype: 'init', session_id: 's', model: 'claude-opus-5-6', tools: [] };
+        for await (const _ of prompt) yield { type: 'result', subtype: 'success', usage: {}, session_id: 's' };
+      })(), {
+        accountInfo: async () => undefined,
+        supportedModels: async () => sample,
+        close() {},
+      });
+    },
+  });
+  session.prompt([{ type: 'text', text: 'hi' }]);
+  for (let i = 0; i < 40 && !events.some(e => e.type === 'thread.started'); i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(openDelivery, 'initialize');
+  assert.deepEqual(events.find(e => e.type === 'thread.started')?.models, [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6']]);
+  await session.close();
 });

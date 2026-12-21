@@ -118,9 +118,10 @@ async function setStateMode(enabled) {
   changed(on ? 'one' : null);
   return { enabled: on, harnesses: await harnessList() };
 }
+const claudeModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/claude.mjs').then(m => m.models()));
 const codexModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/codex.mjs').then(m => m.models()));
 const piModelsCache = cached(5 * 60_000, 60_000, () => import('./harness/pi.mjs').then(m => m.models()));
-const CLAUDE_MODELS = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
+const CLAUDE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 const harnessUsageCache = new Map();
 const usageFor = h => {
   if (!harnessUsageCache.has(h)) harnessUsageCache.set(h, cached(30_000, 10_000, async () => {
@@ -137,9 +138,10 @@ const usageFor = h => {
 };
 const pairCache = cached(30_000, 10_000, () => tailscaleServe());
 function harnessList() { return harnessCache.get(signins.size > 0); }
-function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); if (id === 'pi') piModelsCache.clear(); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
+function endSignin(id) { const s = signins.get(id); if (!s) return; clearTimeout(s.timer); s.flow?.close(); signins.delete(id); if (id === 'claude') claudeModelsCache.clear(); if (id === 'pi') piModelsCache.clear(); harnessCache.clear(); harnessUsageCache.get(id)?.clear(); }
 async function signin({ harness: id, op, code, provider }) {
   harnessCache.clear(); harnessUsageCache.get(id)?.clear();
+  if (id === 'claude') claudeModelsCache.clear();
   if (id === 'pi') piModelsCache.clear();
   if (!detected.includes(id)) throw new Error(`${id} is not installed here`);
   const m = await loadHarness(id, root);
@@ -748,7 +750,7 @@ const http = createServer(async (req, res) => {
     if (path === '/codex/models' && req.method === 'GET') return json(res, 200, await codexModelsCache.get());
     if (path === '/models' && req.method === 'GET') {
       const h = url.searchParams.get('harness') || '';
-      if (h === 'claude') return json(res, 200, CLAUDE_MODELS);
+      if (h === 'claude') { const m = await claudeModelsCache.get().catch(() => null); return json(res, 200, m?.length ? m : CLAUDE_MODELS); }
       if (h === 'codex') return json(res, 200, (await codexModelsCache.get()) ?? []);
       if (h === 'pi') return json(res, 200, (await piModelsCache.get()) ?? []);
       if (h === 'antigravity') { const m = await import('./harness/antigravity.mjs').then(x => x.models()).catch(() => []); if (m.length) return json(res, 200, m); }

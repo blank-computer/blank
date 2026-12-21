@@ -1684,7 +1684,7 @@ addEventListener('keydown', e => {
 });
 
 const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], antigravity: ['low', 'medium', 'high', 'xhigh'], pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] };
-const MODELS = { claude: [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']] };
+const MODELS = { claude: [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']] };
 function field(label, control) { const l = h('label', 'field'); l.append(h('span', null, label), control); return l; }
 function choice(values, current, onpick) {
   const s = h('select');
@@ -1733,13 +1733,13 @@ $('more').onclick = () => {
     return choice([['', def ? `default (${def})` : 'default'], ...opts.map(e => [e, e])], t.effort, effort => set({ effort }));
   };
   let effortControl = effortSelect(defaultEffort, knownEfforts);
-  if (t.harness === 'pi') {
-    fetch('/models?harness=pi', { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
+  if (t.harness === 'pi' || t.harness === 'claude') {
+    fetch(`/models?harness=${encodeURIComponent(t.harness)}`, { headers: auth }).then(r => r.ok ? r.json() : null).then(models => {
       if (!models?.length || !modelControl.isConnected || $('sheet').hidden || state.view !== v) return;
       const cur = modelControl.value;
       if (cur !== (using ?? '') && cur !== (t.model ?? '')) return;
       const options = using && !models.some(([id]) => id === using) ? [...models, [using, using]] : models;
-      const nextOpts = using ? options : [['', 'Use Pi default'], ...options];
+      const nextOpts = using ? options : [['', t.harness === 'pi' ? 'Use Pi default' : 'Use default'], ...options];
       if (modelControl.tagName === 'SELECT' && JSON.stringify([...modelControl.options].map(o => [o.value, o.textContent])) === JSON.stringify(nextOpts)) return;
       const select = choice(nextOpts, using, picked => { if (picked) set({ model: picked }); });
       const focused = document.activeElement === modelControl;

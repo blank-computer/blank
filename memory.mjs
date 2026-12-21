@@ -12,9 +12,13 @@ import { root as defaultRoot } from './home.mjs';
 const SCHEMA_VERSION = '1';
 // Bumped when the meaning of stored rows changes (source labels, reply pairing): rows are re-read from the
 // logs once, without a schema change, so processes still running older code keep working on the same file.
-const LABELS_VERSION = '2';
+const LABELS_VERSION = '3';
 // The header the server writes on a message from another thread; only trusted on prompts whose from is 'agent'.
 const SENDER = /^Message from (parent )?thread ([a-z0-9-]{1,64}) \("/;
+// Imported sessions file two machine-written texts under the user's role: the summary a harness opens a compacted
+// session with, and the standing brief an earlier version of this app put in front of the person's own words.
+const SUMMARY = /^This session is being continued from a previous conversation that ran out of context\./;
+const BRIEF = /^You are Main, the dashboard and orchestrator\.[\s\S]*?\nThread snapshots, newest first[^\n]*(?:\n+|$)/;
 const EXHAUST = /"type":"(?:thinking|tool\.started|tool\.ended|usage|subagent\.started|subagent\.ended|job\.started|job\.ended|notice|compaction)"/;
 const HOME_PATH = /(?:(?<![\w/])~\/|(?<![\w/:])\/(?:home|Users)\/[^/\s'"`<>)\]]+\/)[^\s'"`<>)\]]+/g;
 
@@ -28,7 +32,8 @@ export function parseTime(raw, endOfDay = false) {
 }
 
 const stamp = t => t ? new Date(t).toLocaleString('sv').slice(0, 16) : '';
-const his = e => e.type === 'prompt' && !['limit', 'agent', 'welcome'].includes(e.from);
+const summary = e => e.from === 'import' && SUMMARY.test(e.blocks?.[0]?.text ?? '');
+const his = e => e.type === 'prompt' && !['limit', 'agent', 'welcome'].includes(e.from) && !summary(e);
 const shownLabel = e => [e.title, e.path ?? e.url].filter(Boolean).join(' — ');
 
 function makePathResolver() {
@@ -84,8 +89,10 @@ function makePathResolver() {
 // agent, by sender id or a legacy header), from agent (any other machine-written prompt), shown, asked.
 export function entryOf(e) {
   if (e.type === 'prompt' && e.from !== 'limit' && e.from !== 'welcome') {
-    const text = (e.blocks ?? []).map(b => b.text ?? (b.path ? `[${b.type}: ${b.path}]` : `[${b.type}]`)).join('\n').trim();
+    let text = (e.blocks ?? []).map(b => b.text ?? (b.path ? `[${b.type}: ${b.path}]` : `[${b.type}]`)).join('\n').trim();
+    if (e.from === 'import') text = text.replace(BRIEF, '').trim();
     if (!text) return null;
+    if (summary(e)) return { who: 'from agent', person: false, text };
     if (e.from === 'agent') {
       if (e.sender) return { who: `from ${e.fromParent ? 'parent' : 'thread'} ${e.sender}`, person: false, sent: true, text };
       const m = SENDER.exec(text); // pre-link logs

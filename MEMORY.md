@@ -15,7 +15,7 @@ Every hit names its source from the event itself, never from what the text claim
 | `worker` | a sub-agent inside a turn (a message carrying `parent`) |
 | `from parent <id>`, `from thread <id>` | another thread's agent, by sender ID (older logs: server header) |
 | `sent` | link to a receiving thread and the sequence number of its prompt |
-| `from agent` | any other machine-written prompt (schedules, restarts, older child threads) |
+| `from agent` | any other machine-written prompt (schedules, restarts, older child threads, a harness's own summary in an imported session) |
 | `shown` | a file or address actually shown; a file merely mentioned is not one |
 | `asked` | a question put to the person |
 

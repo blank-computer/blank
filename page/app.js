@@ -1230,6 +1230,7 @@ function setTabSwitcher(open) {
 }
 function closeTabSwitcher() { setTabSwitcher(false); }
 function renderTabs() {
+  drawDrum('browser'); // the drum's Browser card lists them too
   const foot = $('web-foot'), grid = $('web-switcher-grid'), count = $('web-tab-count'), headCount = $('web-switcher-count');
   const isBrowser = $('panel').classList.contains('is-browser');
   if (foot) foot.hidden = !isBrowser;
@@ -2762,7 +2763,7 @@ if (vv) {
   fitViewport();
 }
 
-globalThis.blank = { state, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
+globalThis.blank = { state, web, outbox: () => outbox, queue }; // for the proofs: gaps counted, what waits
 // A tapped notification (the phone's shell) enters its thread or opens an app directly (app:<name>).
 globalThis.blankOpen = id => {
   if (typeof id === 'string' && id.startsWith('app:')) {
@@ -2938,14 +2939,22 @@ function usageCard(c) {
   };
   return card;
 }
+// The browser's open tabs, the one in view first; a line opens the browser on that tab, the plus on a new one.
 function browserCard(c) {
   const card = drumCard(c.key, c.name, drumIcon(c), () => openBrowser());
+  const add = h('button', 'icon plus dc-add');
+  add.type = 'button';
+  add.setAttribute('aria-label', 'New tab');
+  add.onclick = e => { e.stopPropagation(); haptic('open'); openBrowser(undefined, { newTab: true }); };
+  card.acts.replaceChildren(add);
   card.draw = () => {
-    const tabs = web.tabs.filter(t => t.url);
+    const tabs = web.tabs.filter(t => t.url && t.url !== 'about:blank').sort((a, b) => (b === web.activeTab) - (a === web.activeTab));
     drumSay(card, tabs.length ? `${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}` : '');
-    if (!tabs.length) return card.body.replaceChildren(h('p', 'dc-say', 'The web, beside your threads. Agents can use it too.'));
-    const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
-    card.body.replaceChildren(...tabs.slice(0, 4).map(t => drumLine(null, t.title || host(t.url), t.title ? host(t.url) : '', null, () => { activateTab(t); openBrowser(); })));
+    if (!tabs.length) return card.body.replaceChildren(drumLine(null, 'No open tabs', '', [h('span', 'ln-when', 'Open browser'), h('span', 'icon forward')], () => openBrowser()));
+    card.body.replaceChildren(...tabs.slice(0, 4).map(t => {
+      const named = t.title && t.title !== 'about:blank';
+      return drumLine(h('span', `dot${t === web.activeTab ? '' : ' off'}`), named ? t.title : formatHost(t.url), '', named ? h('span', 'ln-when', formatHost(t.url)) : null, () => { openBrowser(); activateTab(t.id); });
+    }));
   };
   return card;
 }

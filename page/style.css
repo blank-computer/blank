@@ -210,6 +210,7 @@ a { color: var(--accent-mark); }
 .ln-when { font: 400 12px/1 var(--ui); font-variant-numeric: tabular-nums; }
 .ln .dot { margin: 0 2px; }
 .ln .dot.off { visibility: hidden; }
+.ln-lead > .dot { margin: 0 0 0 3px; background: var(--accent); }
 .ln .asked { min-width: 18px; height: 18px; font-size: 11px; }
 button.ln:active { opacity: 0.6; }
 .nums { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 2px 0 10px; }

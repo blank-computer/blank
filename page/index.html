@@ -23,29 +23,6 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <button class="icon usage" id="usage" aria-label="Usage"></button>
   </nav>
   <main id="main">
-    <!-- The dock is the card: laid out at the card's size, it shows only the dock until Usage, Settings or Apps opens,
-         revealed by a clip that moves on the compositor (no width or height is ever animated). -->
-    <nav id="dash-bar" aria-label="Home dock">
-      <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
-      <div id="dash-surface" class="surface">
-        <div id="dash-panel" hidden>
-          <header id="dash-panel-head">
-            <h2 id="dash-panel-title"></h2>
-            <button type="button" class="icon close" id="dash-panel-close" aria-label="Close"></button>
-          </header>
-          <div id="dash-panel-body"></div>
-        </div>
-        <div id="dash-foot">
-          <div id="dash-apps-strip" hidden></div>
-          <div id="dash-home">
-            <span class="slot"><button class="icon apps" id="dash-apps" aria-label="Apps"></button></span>
-            <span class="slot"><button class="icon sites" id="dash-browser" aria-label="Browser"></button></span>
-            <span class="slot"><button class="icon cog" id="dash-settings" aria-label="Settings"></button></span>
-            <span class="slot"><button class="icon usage" id="dash-usage" aria-label="Usage"></button></span>
-          </div>
-        </div>
-      </div>
-    </nav>
     <header class="bar" id="bar">
       <button class="icon back" id="back" aria-label="Back to the dashboard"><span class="badge" id="badge" hidden></span></button>
       <span id="bar-mark"></span>
@@ -54,48 +31,41 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
       <button class="icon more" id="more" aria-label="This thread's settings"></button>
     </header>
     <p id="offline" hidden></p>
+    <!-- Home is the drum: cards of one size on a wheel, the centred one live. A tap steps into its page. -->
     <div id="dash">
-      <div id="home-top">
-        <!-- The same clip as the dock: the card is laid out whole and shows only its pill until it opens. -->
-        <div id="threads-stack">
-          <span class="sh-pill" aria-hidden="true"></span><span class="sh-card" aria-hidden="true"></span><span class="rim" aria-hidden="true"></span>
-          <div id="threads-body" class="surface">
-          <div id="threads-head">
-            <span id="threads-group">
-              <button type="button" id="threads-pill" aria-expanded="false">
-                <span id="threads-icons"></span>
-                <span id="threads-summary">Threads</span>
-                <span class="count" id="threads-pill-badge" hidden></span>
-              </button>
-              <button type="button" class="icon plus" id="new" aria-label="New thread"></button>
-              <button type="button" id="threads-toggle" aria-label="Expand threads" aria-expanded="false"><span class="threads-chev" aria-hidden="true"></span></button>
-            </span>
-          </div>
-          <div id="threads-new" hidden></div>
-          <div id="threads-drawer" hidden>
-            <section id="waiting" hidden>
-              <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
-              <div id="waiting-cards"></div>
-            </section>
-            <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
-            <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
-            <section id="list">
-              <h2 class="label">Threads</h2>
-              <div id="threads"></div>
-              <p id="invite" hidden>Nothing here yet. Press plus to start a thread.</p>
-            </section>
-          </div>
-          </div>
-        </div>
-      </div>
-      <section id="feedback" class="feedback" hidden>
-        <p>One-time note after your first few threads: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
-        <div class="feedback-actions">
-          <a class="fill" id="feedback-book" href="https://blank.computer/book" target="_blank" rel="noopener">Book a quick call</a>
-          <button class="ghost" id="feedback-dismiss" type="button">Never ask again</button>
-        </div>
-      </section>
+      <div id="drum" aria-label="Home"></div>
+      <div id="drum-pips" aria-hidden="true"></div>
     </div>
+    <section id="page" hidden>
+      <header id="page-head">
+        <button type="button" class="icon back" id="page-back" aria-label="Back"></button>
+        <h1 id="page-title"></h1>
+        <span id="page-acts"></span>
+      </header>
+      <div id="page-body">
+        <div id="threads-page" hidden>
+          <section id="feedback" class="feedback" hidden>
+            <p>One-time note after your first few threads: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
+            <div class="feedback-actions">
+              <a class="fill" id="feedback-book" href="https://blank.computer/book" target="_blank" rel="noopener">Book a quick call</a>
+              <button class="ghost" id="feedback-dismiss" type="button">Never ask again</button>
+            </div>
+          </section>
+          <section id="waiting" hidden>
+            <h2 class="label">Waiting on you <span class="count" id="waiting-count"></span></h2>
+            <div id="waiting-cards"></div>
+          </section>
+          <section id="offered" hidden><h2 class="label">Offered</h2><div id="offered-cards"></div></section>
+          <section id="busy" hidden><h2 class="label">Working</h2><div id="busy-rows"></div></section>
+          <section id="list">
+            <h2 class="label">Threads</h2>
+            <div id="threads"></div>
+            <p id="invite" hidden>Nothing here yet. Press plus to start a thread.</p>
+          </section>
+        </div>
+        <div id="page-view" hidden></div>
+      </div>
+    </section>
     <div id="log">
       <p id="older" hidden>Loading earlier turns…</p>
       <div id="turns"></div>

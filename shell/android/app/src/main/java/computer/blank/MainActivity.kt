@@ -25,6 +25,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -191,6 +192,7 @@ class MainActivity : AppCompatActivity() {
       "viewEval:function(i,j){blankAndroid.viewEval(String(i),String(j))}," +
       "viewShot:function(i,a){blankAndroid.viewShot(String(i),String(a))}," +
       "viewType:function(t){blankAndroid.viewType(String(t))},viewKey:function(k){blankAndroid.viewKey(String(k))}," +
+      "haptic:function(k){blankAndroid.haptic(String(k||'tick'))}," +
       "edges:function(){return JSON.parse(blankAndroid.edges())}," +
       "gateStatus:function(){return JSON.parse(blankAndroid.gateStatus())}," +
       "gateConfig:function(o){blankAndroid.gateConfig(typeof o==='string'?o:JSON.stringify(o))}," +
@@ -289,6 +291,11 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun viewType(text: String) = runOnUiThread { panel.type(text) }
     @JavascriptInterface fun viewKey(key: String) = runOnUiThread { panel.key(key) }
     @JavascriptInterface fun edges(): String = edgesNow
+    /** A detent under the finger: `tick` as a card clicks into the middle of the drum, `open` on stepping in. */
+    @JavascriptInterface fun haptic(kind: String) = runOnUiThread {
+      val c = if (kind == "open") (if (Build.VERSION.SDK_INT >= 23) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.VIRTUAL_KEY) else HapticFeedbackConstants.CLOCK_TICK
+      web?.performHapticFeedback(c)
+    }
     @JavascriptInterface fun gateStatus(): String = GateState.statusJson(this@MainActivity)
     @JavascriptInterface fun gateConfig(json: String) { GateState.applyConfig(this@MainActivity, json) }
     @JavascriptInterface fun gateUnlock(day: String) { GateState.unlockToday(this@MainActivity, day.takeIf { it.isNotEmpty() }) }

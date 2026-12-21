@@ -142,7 +142,7 @@ a { color: var(--accent-mark); }
 #main > :is(#dash, #log) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 16px 12px; }
 /* The thread runs on under the input bar (an island, below); its end can still be scrolled clear of it. */
 #main > #log { padding-bottom: calc(var(--foot-h, 92px) + 24px); }
-.home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) :is(#dash-bar, #dash), #recorder:not([hidden]) ~ #composer { display: none !important; }
+.home :is(#bar, #log, #working, #tray, #composer), #app:not(.home) :is(#dash, #page), .paged #dash, #recorder:not([hidden]) ~ #composer { display: none !important; }
 .home #dash, #app:not(.home) #log { animation: enter 0.14s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -154,167 +154,138 @@ a { color: var(--accent-mark); }
    either side (his word, 4 Dec). */
 #bar { position: relative; }
 #bar::after { content: ''; position: absolute; left: calc(12px - var(--dock-w)); right: 12px; bottom: 0; height: 1px; background: var(--sep); }
-/* The dashboard's dock: the floating island at the foot, and the card it grows into (Usage, Settings, or more apps than
-   fit in it). #dash-bar is laid out at the card's own size; a clip moved by the compositor (never a width, height or
-   radius) shows only the dock until a card opens, the dock's icons staying on as the card's foot. */
+/* The sizes of the input bar's island (a thread's dock), kept by what stands where it does. */
 :root { --dock-h: 58px; --home-w: 248px; --pill-w: var(--home-w); --dock-gap: max(24px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); }
-/* On phones, keep the floating dock slightly lower (28px) so it stays clear of the Working/Stop row above it. */
+/* On phones it sits slightly lower (28px) so it stays clear of the Working/Stop row above it. */
 @media (max-width: 759px) { :root { --dock-gap: max(28px, calc(env(safe-area-inset-bottom, 0px) - var(--shell-bottom, 0px) + 14px)); } }
-#dash-bar { --home-w: 198px; --pill-w: var(--home-w); position: absolute; left: 50%; bottom: var(--dock-gap); translate: -50% 0; z-index: 28; width: min(calc(100% - 24px), 500px);
-  max-height: calc(100% - max(var(--shell-top, 0px), env(safe-area-inset-top, 0px)) - var(--dock-gap) - 20px);
-  display: flex; flex-direction: column; pointer-events: none;
-  --pill-r: min(var(--r-pill), calc(var(--dock-h) / 2)); --card-r: var(--r-surface);
-  --clip: inset(calc(100% - var(--dock-h)) calc(50% - var(--pill-w) / 2) 0 round var(--pill-r));
-  --clip-rim: inset(calc(100% - var(--dock-h) - 2px) calc(50% - var(--pill-w) / 2 - 1px) 0 round calc(var(--pill-r) + 1px)); }
-#dash-bar.dock-card { --clip: inset(0 round var(--card-r)); --clip-rim: inset(0 round calc(var(--card-r) + 1px)); }
-/* Switching between home dock and thread Dock twin: both sit at the exact same 248×58 pill coordinates (--dock-gap),
-   so the frosted capsule stays rock-steady (zero vertical jump) while only the inner controls cross-morph softly. */
-.home #dash-bar #dash-home .slot, #app:not(.home) #composer > :not(.plate, .sh-pill, .sh-card) { animation: slotSwap 0.28s var(--ease-fluid) backwards; }
+/* Home and a thread's input bar stand in the same place, so only the bar's own controls come in softly. */
+#app:not(.home) #composer > :not(.plate, .sh-pill, .sh-card) { animation: slotSwap 0.28s var(--ease-fluid) backwards; }
 @keyframes slotSwap { from { opacity: 0; transform: scale(0.84); } }
-/* What the dock and the Threads card share: the solid surface under its clip; a 1px rim that follows the clip exactly
-   (its own box is 1px larger all round, clipped by the same insets); and two still soft shadows, the pill's and the
-   card's, that trade places by opacity. */
-.surface { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; pointer-events: auto;
-  background: var(--frost-solid); clip-path: var(--clip); transition: clip-path 0.5s var(--ease-fluid); }
-:is(#dash-bar, #threads-stack, .widget) > .rim { position: absolute; inset: -1px; background: var(--rim); clip-path: var(--clip-rim); transition: clip-path 0.5s var(--ease-fluid); pointer-events: none; }
-:is(#dash-bar, #threads-stack, .widget) > :is(.sh-pill, .sh-card) { position: absolute; pointer-events: none; box-shadow: var(--lift); }
-:is(#dash-bar, #threads-stack, .widget) > .sh-card { inset: 0; border-radius: var(--card-r); opacity: 0; transition: opacity 0.2s; }
-:is(#dash-bar.dock-card, #threads-stack.open, .widget.open) > .sh-pill { opacity: 0; transition: opacity 0.2s; }
-:is(#dash-bar.dock-card, #threads-stack.open, .widget.open) > .sh-card { opacity: 1; transition: opacity 0.34s 0.2s; }
-/* The pill's shadow keeps the dock's own size and is stretched (by the compositor) to the row of apps. */
-#dash-bar > .sh-pill { bottom: 0; left: calc(50% - var(--home-w) / 2); width: var(--home-w); height: var(--dock-h); border-radius: var(--pill-r); transform: scaleX(var(--pill-k, 1)); transition: opacity 0.3s 0.18s, transform 0.5s var(--ease-fluid); }
-#dash-bar.dock-card > .sh-pill { transition: opacity 0.2s, transform 0.5s var(--ease-fluid); }
-/* Put away at once (into a thread, or the browser over it): nothing moves. */
-:is(#dash-bar, #threads-stack).snap, :is(#dash-bar, #threads-stack).snap * { transition: none !important; }
-/* The card's words fade and rise in as it opens, and fade first as it closes. */
-#dash-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; opacity: 0; transform: translateY(10px); transition: opacity 0.16s, transform 0.4s var(--ease-fluid); }
-#dash-bar.dock-card #dash-panel { opacity: 1; transform: none; transition: opacity 0.3s 0.1s, transform 0.5s var(--ease-fluid) 0.06s; }
-@starting-style { #dash-bar.dock-card #dash-panel { opacity: 0; transform: translateY(10px); } }
-#dash-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--sep); }
-#dash-panel-title { margin: 0; font: 500 16px/1.2 var(--title); color: var(--ink); }
-#dash-panel-close { width: 36px; height: 36px; color: var(--muted); }
-#dash-panel-close::before { width: 18px; height: 18px; }
-#dash-panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
-/* The foot: the dock's own row, or the person's apps in its place. */
-#dash-foot { position: relative; flex: none; height: var(--dock-h); display: grid; place-items: center; }
-#dash-foot > * { grid-area: 1 / 1; }
-#dash-foot::before { content: ''; position: absolute; top: 0; left: 16px; right: 16px; height: 1px; background: var(--sep); opacity: 0; transition: opacity 0.3s; }
-#dash-bar.dock-card #dash-foot::before { opacity: 1; }
-#dash-home { display: flex; align-items: center; justify-content: center; gap: 2px; transition: opacity 0.22s, transform 0.42s var(--ease-fluid), visibility 0s; }
-#dash-bar.dock-strip #dash-home { opacity: 0; transform: scale(0.94); visibility: hidden; transition: opacity 0.16s, transform 0.3s var(--ease-fluid), visibility 0s 0.3s; }
-#dash-apps-strip { display: flex; align-items: center; gap: 6px; max-width: 100%; overflow-x: auto; overscroll-behavior: contain; height: var(--dock-h); padding: 0 12px 0 8px; opacity: 0; transform: scale(0.94); transition: opacity 0.16s, transform 0.3s var(--ease-fluid); }
-#dash-bar.dock-strip #dash-apps-strip { opacity: 1; transform: none; transition: opacity 0.26s 0.08s, transform 0.42s var(--ease-fluid) 0.04s; }
-@starting-style { #dash-bar.dock-strip #dash-apps-strip { opacity: 0; transform: scale(0.94); } }
-#dash-apps-strip .dock-apps-back { width: 38px; height: 38px; color: var(--muted); flex: none; }
-#dash-apps-strip .dock-apps-back::before { width: 18px; height: 18px; }
-#dash-apps-strip .dock-apps-sep { width: 1px; height: 26px; background: var(--sep); margin: 0 2px; flex: none; }
-#dash-apps-strip .dock-app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 7px; border-radius: var(--c-s); color: var(--ink); min-width: 52px; transition: background-color 0.18s, transform 0.18s var(--ease-fluid); }
-#dash-apps-strip .dock-app:hover { background: rgb(255 255 255 / 0.55); }
-#dash-apps-strip .dock-app:active { transform: scale(0.94); }
-#dash-apps-strip .dock-app img { width: 26px; height: 26px; border-radius: 22%; corner-shape: var(--corner); display: block; object-fit: cover; }
-#dash-apps-strip .dock-app .app-ico { width: 22px; height: 22px; display: block; background: currentColor; opacity: 0.78; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
-#dash-apps-strip .dock-app:hover .app-ico { opacity: 1; }
-#dash-apps-strip .dock-app span { font: 500 10.5px/1.1 var(--ui); color: var(--muted); max-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#dash-apps-strip .dock-apps-empty { margin: 0 10px 0 4px; font: 400 13.5px var(--ui); color: var(--muted); white-space: nowrap; }
-#dash-bar .icon { width: 42px; height: 42px; color: var(--muted); }
-@media (hover: hover) { #dash-bar .icon:hover { background: var(--fill); color: var(--ink); } }
-#dash-bar .icon.active { color: var(--accent-mark); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-#dash-bar.no-apps { --home-w: 152px; }
-.slot { position: relative; width: 44px; height: 44px; flex: none; }
-.slot > * { position: absolute; inset: 1px; transition: opacity 0.22s, transform 0.42s var(--ease-fluid), visibility 0s, background-color 0.2s, color 0.2s; }
-#dash.dock-card-open :is(#home-top, #feedback) { opacity: 0; pointer-events: none; transition: opacity 0.24s; }
-#main > #dash { --dash-foot: calc(var(--dock-gap) + var(--dock-h) + 12px);
-  display: flex; flex-direction: column; align-items: center; overflow: clip;
-  margin-top: calc(0px - var(--shell-top, 0px));
-  padding: calc(var(--shell-top, 0px) + max(14px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px) + 8px))) 16px var(--dash-foot); }
-#home-top { width: 100%; max-width: var(--col); display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 1 auto; min-height: 0; }
 
-/* ONE Threads card, the dock's twin at the top: laid out at full width and shown only as its pill (the clip, moved by
-   the compositor) until it opens into the list or the new-thread picker; the head's own items slide into place (FLIP). */
-#threads-stack { position: relative; width: 100%; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
-  --head-h: 46px; --pill-r: min(var(--r-pill), calc(var(--head-h) / 2)); --card-r: var(--r-surface);
-  --clip: inset(0 calc(50% - var(--pill-w) / 2) calc(100% - var(--head-h)) round var(--pill-r));
-  --clip-rim: inset(0 calc(50% - var(--pill-w) / 2 - 1px) calc(100% - var(--head-h) - 2px) round calc(var(--pill-r) + 1px)); }
-#threads-stack.open { --clip: inset(0 round var(--card-r)); --clip-rim: inset(0 round calc(var(--card-r) + 1px)); }
-#threads-stack > .sh-pill { top: 0; left: calc(50% - var(--pill-w) / 2); width: var(--pill-w); height: var(--head-h); border-radius: var(--pill-r); transition: opacity 0.3s 0.18s; }
-#threads-head { position: relative; flex: none; display: flex; align-items: center; justify-content: center; height: var(--head-h); }
-#threads-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--sep); opacity: 0; transition: opacity 0.2s; }
-#threads-stack.open #threads-head::after { opacity: 1; transition: opacity 0.3s 0.12s; }
-#threads-group { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; height: 100%; padding: 0 6px 0 16px; }
-#threads-stack.open #threads-group { flex: 1 1 auto; padding: 0 10px 0 22px; }
-#threads-pill { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 8px 0 0;
-  font: 500 14px/1.2 var(--ui); color: var(--ink); text-align: left; }
-#threads-stack.open #threads-pill { flex: 1 1 auto; }
-#threads-icons { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-#threads-icons:empty { display: none; }
-#threads-icons .mark { width: 18px; height: 18px; }
-#threads-icons .mark svg { width: 16px; height: 16px; }
-#threads-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#threads-head #new { flex: none; width: 36px; height: 36px; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s, transform 0.34s var(--ease-fluid); }
-#threads-head #new::before { width: 19px; height: 19px; }
-#threads-head #new:hover { background: var(--fill); color: var(--ink); }
-#threads-stack.mode-new #new { transform: rotate(45deg); color: var(--ink); background: var(--fill); }
-#threads-toggle { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); }
-#threads-toggle:hover { background: var(--fill); color: var(--ink); }
-.threads-chev { width: 14px; height: 14px; opacity: 0.65; background: currentColor; transition: transform 0.36s var(--ease-fluid);
-  -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat;
-  mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") center / contain no-repeat; }
-#threads-stack.mode-list .threads-chev { transform: rotate(180deg); }
-/* What opens under the head fades and settles in as the card opens (and fades first as it closes). */
-:is(#threads-new, #threads-drawer) { opacity: 0; transform: translateY(-6px); transition: opacity 0.14s, transform 0.3s var(--ease-fluid); }
-#threads-stack.open :is(#threads-new, #threads-drawer) { opacity: 1; transform: none; transition: opacity 0.28s 0.1s, transform 0.46s var(--ease-fluid) 0.06s; }
-@starting-style { #threads-stack.open :is(#threads-new, #threads-drawer) { opacity: 0; transform: translateY(-6px); } }
-#threads-new { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 12px 10px; }
-#threads-new .threads-new-label { margin: 4px 10px 4px; font: 500 12px/1.2 var(--ui); letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
-#threads-new button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border-radius: var(--c); font: 500 15px var(--ui); color: var(--ink); text-align: left; transition: background-color 0.16s; }
-#threads-new button:hover { background: rgb(255 255 255 / 0.52); }
-#threads-drawer { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 8px; }
-#threads-drawer > section { margin-bottom: 0; }
+/* Home: the drum. Cards of one size on a wheel; the one in the middle is whole and live, its neighbours smaller and
+   fainter and drawn in toward it (never tilted), the far ones gone into the ground. It is a plain scroller that snaps a
+   card to the middle, so touch, momentum and the snap are the system's own; how a card recedes is two keyframe
+   animations driven by where the card is in the scroller (a view timeline), on the compositor. */
+#main > #dash { position: relative; padding: 0; margin-top: calc(0px - var(--shell-top, 0px)); overflow: clip; container-type: size; }
+#drum { --dc-w: min(342px, calc(100% - 48px)); --dc-h: 252px; --dc-gap: 12px; --ln: 42px; --slot: calc(var(--dc-h) + var(--dc-gap));
+  --quiet: color-mix(in srgb, var(--ink) 54%, transparent);
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-snap-type: y mandatory; outline: none;
+  display: flex; flex-direction: column; align-items: center; gap: var(--dc-gap); padding-block: calc((100cqh - var(--dc-h)) / 2);
+  -webkit-mask-image: linear-gradient(180deg, transparent 2%, #000 24%, #000 76%, transparent 98%); mask-image: linear-gradient(180deg, transparent 2%, #000 24%, #000 76%, transparent 98%); }
+@media (min-width: 760px) and (min-height: 720px) { #drum { --dc-w: 428px; --dc-h: 296px; --ln: 52px; } }
+.dc { position: relative; flex: none; width: var(--dc-w); height: var(--dc-h); display: flex; flex-direction: column; scroll-snap-align: center; cursor: pointer; outline: none;
+  border-radius: calc(30px * var(--k)); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px var(--rim), 0 10px 30px rgb(30 26 27 / 0.08);
+  animation: drum linear both; animation-timeline: view(block); animation-range: cover calc(50% - 2 * var(--slot)) cover calc(50% + 2 * var(--slot)); }
+/* The lift under the card in the middle: a second shadow that fades in as the card arrives. */
+.dc::before { content: ''; position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; pointer-events: none;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 34px 60px -26px rgb(30 26 27 / 0.2);
+  animation: drumLift linear both; animation-timeline: view(block); animation-range: cover calc(50% - 2 * var(--slot)) cover calc(50% + 2 * var(--slot)); }
+@keyframes drum {
+  0% { transform: translateY(-46px) scale(0.78); transform-origin: 50% 0; opacity: 0.1; }
+  25% { transform: translateY(0) scale(0.88); transform-origin: 50% 0; opacity: 0.56; }
+  50% { transform: translateY(0) scale(1); transform-origin: 50% 50%; opacity: 1; }
+  75% { transform: translateY(0) scale(0.88); transform-origin: 50% 100%; opacity: 0.56; }
+  100% { transform: translateY(46px) scale(0.78); transform-origin: 50% 100%; opacity: 0.1; }
+}
+@keyframes drumLift { 0%, 30% { opacity: 0; } 50% { opacity: 1; } 70%, 100% { opacity: 0; } }
+/* Where the scroll cannot drive an animation, the page holds the same keyframes at each card's place (--p, app.js). */
+@supports not (animation-timeline: view()) { .dc, .dc::before { animation-duration: 1s; animation-play-state: paused; animation-delay: calc(var(--p, 0.5) * -1s); } }
+/* Only the card in the middle takes a tap on what is in it; a tap on another rolls it there. */
+.dc:not(.at) > * { pointer-events: none; }
+.dc-head { flex: none; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px 0 20px; }
+.dc-lead { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--ink); }
+.dc-lead:empty { display: none; }
+.dc-lead .mark, .ln-lead .mark, .use .mark { width: 18px; height: 18px; }
+.dc-lead .mark svg, .ln-lead .mark svg, .use .mark svg { width: 17px; height: 17px; }
+.dc .app-ico { display: block; width: 18px; height: 18px; background: currentColor; opacity: 0.86; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
+.dc img:not(.mark img) { width: 20px; height: 20px; border-radius: 22%; object-fit: cover; }
+.dc :is(.dc-lead, .ln-lead, .ln-t) > .icon { width: 18px; height: 18px; }
+.dc :is(.dc-lead, .ln-lead, .ln-t) > .icon::before { width: 18px; height: 18px; }
+.dc .icon > svg { width: 18px; height: 18px; display: block; }
+.dc-name { flex: 0 1 auto; min-width: 0; font: 500 15px/1.2 var(--ui); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-sum { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; padding-right: 8px; font: 400 13px/1.2 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-sum .app-dot { width: 7px; height: 7px; }
+.app-dot.deep { background: var(--accent-mark); }
+.dc-acts { flex: none; display: inline-flex; align-items: center; }
+.dc-acts:empty { display: none; }
+.dc-add { width: 32px; height: 32px; background: var(--fill); color: var(--ink); transition: background-color 0.18s, transform 0.18s var(--ease-fluid); }
+.dc-add::before { width: 18px; height: 18px; }
+.dc-add:active { transform: scale(0.92); background: var(--fill-2); }
+.dc-in { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0 20px 18px; }
+.dc-say { margin: 4px 0 0; font: 400 14px/1.5 var(--ui); color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.ln { flex: none; display: flex; align-items: center; width: 100%; height: var(--ln); border-top: 1px solid var(--sep); text-align: left; color: var(--ink); }
+.ln:first-child { border-top: 0; }
+.ln-lead { flex: none; width: 28px; display: inline-flex; align-items: center; color: var(--muted); }
+.ln-a { flex: 0 1 auto; min-width: 0; font: 500 14.5px/1.2 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ln-b { flex: 1 1 0; min-width: 0; padding-left: 9px; font: 400 13px/1.2 var(--ui); color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ln-t { flex: none; display: inline-flex; align-items: center; gap: 7px; padding-left: 8px; color: var(--quiet); }
+.ln-when { font: 400 12px/1 var(--ui); font-variant-numeric: tabular-nums; }
+.ln .dot { margin: 0 2px; }
+.ln .dot.off { visibility: hidden; }
+.ln .asked { min-width: 18px; height: 18px; font-size: 11px; }
+@media (hover: hover) { button.ln:hover .ln-a { color: var(--accent-mark); } }
+button.ln:active { opacity: 0.6; }
+.nums { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 2px 0 10px; }
+.nums div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nums b { font: 500 32px/1 var(--title); letter-spacing: -0.025em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nums span { font: 400 12.5px/1.15 var(--ui); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-rows { display: flex; flex-direction: column; }
+.dc-rows .ln { height: calc(var(--ln) - 4px); }
+.nums + .dc-rows .ln:first-child { border-top: 1px solid var(--sep); }
+.use { flex: none; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; row-gap: 8px; padding: 11px 0 12px; border-top: 1px solid var(--sep); }
+.use:first-child { border-top: 0; padding-top: 6px; }
+.use-a { font: 500 14.5px/1 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.use-a span { margin-left: 8px; font-weight: 400; font-size: 12.5px; color: var(--quiet); }
+.use-p { font: 500 13px/1 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; }
+.use-bar { grid-column: 1 / 4; height: 5px; border-radius: 9px; background: var(--fill-2); overflow: hidden; }
+.use-bar i { display: block; height: 100%; border-radius: 9px; background: color-mix(in srgb, var(--ink) 80%, transparent); }
+.use.high .use-bar i { background: var(--accent-deep); }
+.use.high .use-p { color: var(--accent-mark); }
+/* A switch: on the Settings card and in Settings, Cards. */
+.sw { flex: none; width: 38px; height: 23px; padding: 2px; border-radius: 99px; background: var(--fill-2); transition: background-color 0.2s; }
+.sw i { display: block; width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(30 26 27 / 0.2); transition: transform 0.24s var(--ease-fluid); }
+.sw.on { background: var(--ink); }
+.sw.on i { transform: translateX(15px); }
+/* Where the wheel is: a quiet rail of pips at the right edge. */
+#drum-pips { position: absolute; right: 9px; top: 50%; translate: 0 -50%; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+#drum-pips i { width: 4px; height: 4px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 18%, transparent); transition: height 0.3s var(--ease-fluid), background-color 0.3s; }
+#drum-pips i.on { height: 16px; background: color-mix(in srgb, var(--ink) 78%, transparent); }
+@media (min-width: 760px) { #drum-pips { right: calc(50% - 250px); } }
+
+/* A page: what a card opens into. One header (back, its name, its own buttons) over one scroller, the card's material
+   grown to hold everything it has. */
+#page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; animation: pageIn 0.34s var(--ease-fluid); }
+@keyframes pageIn { from { opacity: 0; transform: scale(0.96); } }
+.home:not(.paged) #dash { animation: drumIn 0.34s var(--ease-fluid); }
+@keyframes drumIn { from { opacity: 0; transform: scale(1.03); } }
+#page-head { flex: none; display: flex; align-items: center; gap: 4px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 10px 0 8px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
+#page-head .icon { color: var(--muted); }
+@media (hover: hover) { #page-head .icon:hover { background: var(--fill); color: var(--ink); } }
+#page-title { flex: 1; min-width: 0; margin: 0; font: 500 17px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-acts { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+#page-acts .expand::before { width: 19px; height: 19px; }
+#page-body { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
+#page-body > * { max-width: var(--col); margin: 0 auto; padding: 14px 16px 16px; border-radius: var(--c-surface); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: var(--frost-shadow); }
+#threads-page { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; }
+#threads-page > section { margin: 0; }
+#threads-page > .feedback { max-width: none; margin: 4px 4px 8px; background: rgb(255 255 255 / 0.55); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); border-radius: var(--c); }
 #list:has(#threads:empty):has(#invite[hidden]) { display: none; }
-/* No duplicate "Threads" heading inside the unified card (the top header already names it). */
+/* The page's own header names it. */
 #list > .label { display: none; }
-#dash.drawer-open #feedback { display: none; }
-
-/* Home widgets: an app's card on the home screen, under Threads and built the same way (a card laid out whole, shown as
-   its pill by the clip until it opens). With widgets there, Threads and they rest as one column of pills of one width,
-   and only one of them is open at a time. */
-#home-top { --widget-w: min(312px, calc(100vw - 32px)); }
-.widget { position: relative; width: 100%; display: flex; flex-direction: column; flex: none; min-height: 0; pointer-events: none;
-  --head-h: 46px; --pill-w: var(--widget-w); --pill-r: min(var(--r-pill), calc(var(--head-h) / 2)); --card-r: var(--r-surface);
-  --clip: inset(0 calc(50% - var(--pill-w) / 2) calc(100% - var(--head-h)) round var(--pill-r));
-  --clip-rim: inset(0 calc(50% - var(--pill-w) / 2 - 1px) calc(100% - var(--head-h) - 2px) round calc(var(--pill-r) + 1px)); }
-.widget.open { flex: 0 1 auto; --clip: inset(0 round var(--card-r)); --clip-rim: inset(0 round calc(var(--card-r) + 1px)); }
-.widget > .sh-pill { top: 0; left: calc(50% - var(--pill-w) / 2); width: var(--pill-w); height: var(--head-h); border-radius: var(--pill-r); transition: opacity 0.3s 0.18s; }
-.widget-head { position: relative; flex: none; display: flex; align-items: center; justify-content: center; height: var(--head-h); }
-.widget-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--sep); opacity: 0; transition: opacity 0.2s; }
-.widget.open .widget-head::after { opacity: 1; transition: opacity 0.3s 0.12s; }
-.widget-group { display: flex; align-items: center; gap: 2px; width: var(--pill-w); max-width: 100%; height: 100%; padding: 0 6px 0 16px; }
-.widget.open .widget-group { width: 100%; padding: 0 10px 0 22px; }
-.widget-pill { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; font: 500 14px/1.2 var(--ui); color: var(--ink); text-align: left; }
-.widget-pill .app-ico { flex: none; width: 18px; height: 18px; background: currentColor; opacity: 0.82; -webkit-mask: var(--app-i) center / contain no-repeat; mask: var(--app-i) center / contain no-repeat; }
-.widget-pill img { flex: none; width: 20px; height: 20px; border-radius: 22%; object-fit: cover; }
-.widget-name { flex: none; }
-.widget-sum { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; padding-right: 4px; font: 400 13px/1.2 var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; transition: opacity 0.3s 0.16s; }
-.widget-sum > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.widget-sum .app-dot { width: 7px; height: 7px; }
-.widget.open .widget-sum { opacity: 0; transition: opacity 0.14s; }
-.widget-toggle, .widget-full { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-round); color: var(--muted); transition: background-color 0.2s, color 0.2s; }
-.widget-full::before { width: 17px; height: 17px; }
-.widget-full[hidden], .widget:not(.open) .widget-full { display: none; }
-.widget.open .widget-full { animation: enter 0.3s 0.12s ease-out backwards; }
-@media (hover: hover) { :is(.widget-toggle, .widget-full):hover { background: var(--fill); color: var(--ink); } }
-.widget.open .threads-chev { transform: rotate(180deg); }
-.widget-pill:active .widget-name, .widget-pill:active .app-ico { opacity: 0.6; }
-.widget-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; padding: 14px 16px 16px; opacity: 0; transform: translateY(-6px); transition: opacity 0.14s, transform 0.3s var(--ease-fluid); }
-.widget.open .widget-body { opacity: 1; transform: none; transition: opacity 0.28s 0.1s, transform 0.46s var(--ease-fluid) 0.06s; }
-@starting-style { .widget.open .widget-body { opacity: 0; transform: translateY(-6px); } }
-/* One column of pills: Threads takes the widgets' width, and a resting pill never gives up its height to an open card. */
-#home-top.has-widgets > #threads-stack { pointer-events: none; }
-#home-top.has-widgets > #threads-stack:not(.open) { flex: none; }
-#home-top.has-widgets > #threads-stack:not(.open) #threads-group { width: var(--widget-w); }
-#home-top.has-widgets #threads-pill { flex: 1 1 auto; }
-#home-top > .closing { flex: none; }
-#home-top.has-widgets { padding-bottom: 8px; }
+/* Settings in a page scrolls with the page: the page in view stands in the flow, and the list steps out of it. */
+#page-view .settings-rise { min-height: 240px; }
+#page-view .settings-list.away { position: absolute; inset: 0 0 auto 0; }
+#page-view .settings-page.in { position: relative; overflow: visible; }
+.settings-cards { display: flex; flex-direction: column; gap: 12px; }
+.settings-cards .hint { margin: 0 4px; }
+.settings-cards .rowi > :is(.app-ico, img) { flex: none; width: 22px; height: 22px; }
+.settings-cards .rowi > .app-ico { display: block; background: currentColor; opacity: 0.8; -webkit-mask: var(--app-i) center / 20px no-repeat; mask: var(--app-i) center / 20px no-repeat; }
+.settings-cards .rowi > .icon > svg { width: 20px; height: 20px; display: block; }
+.settings-cards .rowi { padding-right: 14px; }
+/* New thread: which agent. */
+.pick { display: flex; flex-direction: column; gap: 4px; }
+.pick button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border-radius: var(--c); font: 500 15px var(--ui); color: var(--ink); text-align: left; transition: background-color 0.16s; }
+.pick button:hover { background: rgb(255 255 255 / 0.52); }
 
 .titles { flex: 1; min-width: 0; }
 #title { margin: 0; font: 500 16px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -328,8 +299,6 @@ a { color: var(--accent-mark); }
 .feedback-actions .ghost { background: var(--fill); color: var(--ink); font-size: 14px; }
 
 /* The dashboard: Waiting on you, Working, Threads; a section with nothing is not drawn. */
-#dash > * { max-width: var(--col); margin-left: auto; margin-right: auto; }
-#dash > section { margin-bottom: 16px; }
 .label, #sheet h3, .settings h3 { display: flex; align-items: center; gap: 8px; margin: 8px 12px; font: 500 13px var(--ui); color: var(--muted); }
 .count, .asked { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--accent-ink); font: 500 12px var(--ui); }
 :is(#waiting, #offered) .ask { margin: 0 0 8px; }
@@ -519,7 +488,7 @@ a { color: var(--accent-mark); }
 /* A short word that something failed: floats above the island (and safely above the home dock or open dock card on dashboard). */
 #foot > #flash { position: absolute; bottom: 100%; left: 50%; z-index: 35; width: max-content; max-width: min(calc(100% - 24px), var(--col)); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: var(--r-pill); font-size: 13.5px; color: var(--record); text-align: center; pointer-events: none; }
 .home #foot:has(#flash:not([hidden])) { z-index: 38; }
-.home #foot > #flash { bottom: calc(var(--dock-gap) + var(--dock-h) + 14px); }
+.home #foot > #flash { bottom: calc(var(--dock-gap) + 6px); }
 /* The mic while the microphone is readied: its mark turns into a small ring that turns, in the button; nothing else moves. */
 :is(.mic, .mic-icon).opening::before { width: 16px; height: 16px; background: none; -webkit-mask: none; mask: none; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--r-round); animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
@@ -652,7 +621,7 @@ a { color: var(--accent-mark); }
 }
 
 /* Floating frosted sub-panel cards (#sheet, used inside threads for This thread / Switch agent / left-dock panels)
-   plus shared translucent .subcard groups and refined controls across both #dash-panel and #sheet. */
+   plus shared translucent .subcard groups and refined controls across a page and #sheet. */
 #scrim { position: fixed; inset: 0; z-index: 40; background: rgb(28 26 26 / 0.14); animation: scrimIn 0.2s ease-out; }
 @keyframes scrimIn { from { opacity: 0; } }
 #sheet { position: fixed; z-index: 50; left: 50%; top: auto; bottom: max(var(--dock-gap), calc(var(--shell-bottom, 0px) + 18px)); transform: translateX(-50%);
@@ -920,11 +889,3 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .sites.agent-live::before { animation: browser-glimmer 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .sites.agent-live::before { animation: none; } }
 @media (min-width: 760px) { #bar-browser { display: none !important; } }
-
-/* Experimental State mode: one continuous Pi thread at the top of the dash, instant live toggle. */
-body.state-mode #threads-head #new,
-body.state-mode #threads-toggle,
-body.state-mode #threads-new,
-body.state-mode #threads-drawer { display: none !important; }
-body.state-mode #threads-group { padding: 0 16px !important; }
-body.state-mode #threads-pill { padding: 0 !important; }

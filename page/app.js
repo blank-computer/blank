@@ -22,7 +22,7 @@ const secret = localStorage.secret ?? '';
 document.cookie = `blank=${secret}; SameSite=Strict; path=/`; // <img> and <video> send no header
 const auth = { authorization: `Bearer ${secret}` };
 
-const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, dashTop: 0, drawerOpen: false, stateMode: false, autoOpenedOne: false };
+const state = { threads: [], limits: {}, voice: null, online: false, view: null, stuck: true, gaps: 0, page: null, stateMode: false, autoOpenedOne: false };
 const keep = new Map(), nodes = new Map(), waitingCards = new Map(), answering = new Map();
 const seen = store.get('seen', {});
 let seenReady = localStorage.getItem('seen') !== null;
@@ -338,36 +338,8 @@ function drawDash() {
   if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 10;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
-  // Compact top Threads stack card summary (icons + count + waiting badge)
-  const visible = [...busy, ...shelf];
-  const one = state.stateMode ? state.threads.find(t => t.id === 'one') : null;
-  const iconsEl = $('threads-icons');
-  if (iconsEl) {
-    if (state.stateMode) {
-      iconsEl.replaceChildren(mark('pi'));
-    } else {
-      const uniq = [...new Set(visible.map(t => t.harness))].slice(0, 3);
-      iconsEl.replaceChildren(...uniq.map(id => mark(id)));
-    }
-  }
-  const waitCount = state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0);
-  const sumEl = $('threads-summary');
-  if (sumEl) {
-    if (state.stateMode) {
-      sumEl.textContent = waitCount ? 'Waiting on you' : one?.busy ? (one.doing?.what || one.doing?.text || 'Working…') : (one?.title || 'Blank');
-    } else {
-      const parts = [];
-      if (visible.length) parts.push(`${visible.length} ${visible.length === 1 ? 'thread' : 'threads'}`);
-      else parts.push('Threads');
-      if (busy.length) parts.push(`${busy.length} working`);
-      sumEl.textContent = parts.join(' · ');
-    }
-  }
-  const pillBadge = $('threads-pill-badge');
-  if (pillBadge) {
-    pillBadge.textContent = String(waitCount);
-    pillBadge.hidden = !waitCount;
-  }
+  drumThreads = { busy, shelf, waiting: state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0) };
+  drawDrum('threads');
 }
 
 function drawWaiting() {
@@ -436,9 +408,8 @@ function carry(threadId) {
 const home = () => $('app').classList.contains('home');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function enter(entry, pop) {
-  closeDock(true);
+  hidePage();
   $('text')?.blur();
-  if (home()) state.dashTop = $('dash').scrollTop;
   if (!pop) history.state?.fresh ? history.replaceState(entry, '') : history.pushState(entry, '');
   saveDraft();
   $('app').classList.remove('home');
@@ -476,38 +447,34 @@ function goHome(pop) {
   state.view = null;
   syncViewing();
   $('app').classList.add('home');
-  $('dash').scrollTop = state.dashTop;
   drawBar(); drawWorking(); drawDash();
-  readWidgets();
+  comeHome();
 }
 addEventListener('popstate', e => {
   const s = e.state ?? {};
   if (web.mini?.pop) { web.mini.pop = false; return; }
   if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
-  if (s.thread) openThread(s.thread, null, true); else if (!s.fresh || !state.view?.fresh) goHome(true);
+  if (s.thread) return openThread(s.thread, null, true);
+  if (!s.fresh || !state.view?.fresh) goHome(true);
+  if (s.page && !s.fresh) openPage(s.page, true); else hidePage();
 });
 $('back').onclick = () => goHome();
 if ($('comp-back')) $('comp-back').onclick = () => goHome();
-// The plus: straight into a new thread if one harness, else expands the Threads widget inline into the harness picker.
-$('new').onclick = () => {
+// The plus: straight into a new thread if there is one harness, else a sheet to pick which.
+function newThread() {
   if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
   const last = store.get('harness', 'claude'), list = [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last));
   if (list.length === 1) return openFresh(list[0]);
-  if (state.drawerMode === 'new') return setDrawer(false);
-  const box = $('threads-new');
-  if (!box) return;
-  box.replaceChildren(
-    h('p', 'threads-new-label', 'New thread'),
-    ...list.map(id => {
-      const b = h('button', null);
-      b.type = 'button';
-      b.append(mark(id), h('span', null, harnessName(id)));
-      b.onclick = () => { setDrawer(false); openFresh(id); };
-      return b;
-    }),
-  );
-  setDrawer('new');
-};
+  const box = h('div', 'pick');
+  box.append(...list.map(id => {
+    const b = h('button', null);
+    b.type = 'button';
+    b.append(mark(id), h('span', null, harnessName(id)));
+    b.onclick = () => { closeSheet(); openFresh(id); };
+    return b;
+  }));
+  sheet('New thread', [box]);
+}
 const subscribe = () => { const v = state.view; if (v?.ready && send({ op: 'sub', thread: v.id, after: v.last })) v.subscribed = true; };
 function resume() {
   const v = state.view;
@@ -931,113 +898,8 @@ function frame(src) {
   f.src = src;
   return f;
 }
-// Phone-only smooth GPU clip-path morph between the top Threads pill and Browser's URL bar (exact same y=58, h=46).
-function morphThreadsToUrl(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const panel = $('panel'), header = panel?.querySelector('header'), body = $('panel-body');
-  if (!header) return;
-  const to = header.getBoundingClientRect();
-  if (!to.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const insetX = Math.max(0, (to.width - fromRect.width) / 2);
-  const dy = Math.round(fromRect.top - to.top);
-  const r = Math.round(to.height / 2);
-  header.animate([
-    { clipPath: `inset(0 ${insetX}px 0 ${insetX}px round ${r}px)`, transform: dy ? `translateY(${dy}px)` : 'none' },
-    { clipPath: `inset(0 0px 0 0px round ${r}px)`, transform: 'none' },
-  ], { duration: 420, easing });
-  for (const ch of header.children) {
-    ch.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 70, fill: 'backwards', easing: 'ease-out' });
-  }
-  body?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-}
-function morphUrlToThreads(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const stack = $('threads-stack');
-  if (!stack || state.drawerMode) return;
-  const surface = stack.querySelector('.surface'), rim = stack.querySelector('.rim'), sh = stack.querySelector('.sh-pill'), head = $('threads-head');
-  if (!surface || !sh) return;
-  const sRect = stack.getBoundingClientRect(), pRect = sh.getBoundingClientRect();
-  if (!sRect.width || !pRect.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const r = Math.round(pRect.height / 2);
-  const bottomClip = Math.max(0, Math.round(sRect.height - pRect.height));
-  const fromInsetX = Math.max(0, (sRect.width - fromRect.width) / 2);
-  const toInsetX = Math.max(0, (sRect.width - pRect.width) / 2);
-  surface.animate([
-    { clipPath: `inset(0 ${fromInsetX}px ${bottomClip}px ${fromInsetX}px round ${r}px)` },
-    { clipPath: `inset(0 ${toInsetX}px ${bottomClip}px ${toInsetX}px round ${r}px)` },
-  ], { duration: 420, easing });
-  if (rim) {
-    rim.animate([
-      { clipPath: `inset(0 ${Math.max(0, fromInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, fromInsetX - 1)}px round ${r + 1}px)` },
-      { clipPath: `inset(0 ${Math.max(0, toInsetX - 1)}px ${Math.max(0, bottomClip - 2)}px ${Math.max(0, toInsetX - 1)}px round ${r + 1}px)` },
-    ], { duration: 420, easing });
-  }
-  sh.animate([
-    { transform: `scaleX(${(fromRect.width / pRect.width).toFixed(3)})` },
-    { transform: 'scaleX(1)' },
-  ], { duration: 420, easing });
-  head?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, fill: 'backwards', easing: 'ease-out' });
-}
-function morphDockToFoot(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const foot = $('web-foot');
-  if (!foot || foot.hidden) return;
-  const to = foot.getBoundingClientRect();
-  if (!to.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const top = Math.max(0, Math.round(fromRect.top - to.top));
-  const right = Math.max(0, Math.round(to.right - fromRect.right));
-  const bottom = Math.max(0, Math.round(to.bottom - fromRect.bottom));
-  const left = Math.max(0, Math.round(fromRect.left - to.left));
-  const r = Math.round(fromRect.height / 2);
-  foot.animate([
-    { clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round ${r}px)` },
-    { clipPath: 'inset(0px 0px 0px 0px round 0px)' },
-  ], { duration: 420, easing });
-  for (const ch of foot.children) {
-    ch.animate([{ opacity: 0, transform: 'scale(0.84)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 70, fill: 'backwards', easing });
-  }
-}
-function morphFootToDock(fromRect) {
-  if (wide() || !fromRect?.width || reduced()) return;
-  const bar = $('dash-bar');
-  if (!bar || dockMode) return;
-  const surface = bar.querySelector('.surface'), rim = bar.querySelector('.rim'), sh = bar.querySelector('.sh-pill'), row = $('dash-home');
-  if (!surface || !sh) return;
-  const sRect = bar.getBoundingClientRect(), pRect = sh.getBoundingClientRect();
-  if (!sRect.width || !pRect.width) return;
-  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const r = Math.round(pRect.height / 2);
-  const topClip = Math.max(0, Math.round(sRect.height - pRect.height));
-  const fromInsetX = Math.max(0, (sRect.width - fromRect.width) / 2);
-  const toInsetX = Math.max(0, (sRect.width - pRect.width) / 2);
-  surface.animate([
-    { clipPath: `inset(${topClip}px ${fromInsetX}px 0 ${fromInsetX}px round ${r}px)` },
-    { clipPath: `inset(${topClip}px ${toInsetX}px 0 ${toInsetX}px round ${r}px)` },
-  ], { duration: 420, easing });
-  if (rim) {
-    rim.animate([
-      { clipPath: `inset(${Math.max(0, topClip - 2)}px ${Math.max(0, fromInsetX - 1)}px 0 ${Math.max(0, fromInsetX - 1)}px round ${r + 1}px)` },
-      { clipPath: `inset(${Math.max(0, topClip - 2)}px ${Math.max(0, toInsetX - 1)}px 0 ${Math.max(0, toInsetX - 1)}px round ${r + 1}px)` },
-    ], { duration: 420, easing });
-  }
-  sh.animate([
-    { transform: `scaleX(${(fromRect.width / pRect.width).toFixed(3)})` },
-    { transform: 'scaleX(1)' },
-  ], { duration: 420, easing });
-  row?.animate([{ opacity: 0, transform: 'scale(0.88)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: 60, fill: 'backwards', easing });
-}
 function fill(body, { name = '', tab, down, browser = false, app = false, full = false }) {
   const wasHidden = $('panel').hidden || Boolean(web.bg) || Boolean(web.mini);
-  const fromThreads = home() && !wide() && wasHidden && browser
-    ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
-    : null;
-  const fromDock = home() && !wide() && wasHidden && browser
-    ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
-    : null;
-  if (home()) closeDock(true);
   web.bg = false; syncBg();
   const mainEl = Array.isArray(body) ? web.el : body;
   $('panel').classList.toggle('chromeless', app);
@@ -1066,10 +928,6 @@ function fill(body, { name = '', tab, down, browser = false, app = false, full =
   unmini();
   setPanelFull(Boolean(full) && wide() && shell?.kind !== 'android');
   $('app').classList.add('with-panel');
-  if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
-    if (fromThreads?.width) morphThreadsToUrl(fromThreads);
-    if (fromDock?.width) morphDockToFoot(fromDock);
-  });
   place();
 }
 async function openItem(e) {
@@ -1098,9 +956,6 @@ async function openItem(e) {
 }
 function closePanel(popped) {
   if (!popped && !web.bg && history.state?.panel) return history.back();
-  const closingBrowserToHome = home() && !wide() && !$('panel').hidden && !web.bg && !web.mini && $('panel').classList.contains('is-browser');
-  const fromUrl = closingBrowserToHome ? $('panel').querySelector('header')?.getBoundingClientRect() : null;
-  const fromFoot = closingBrowserToHome ? $('web-foot')?.getBoundingClientRect() : null;
   web.fromShown = false;
   web.bg = false; syncBg();
   unmini();
@@ -1118,8 +973,6 @@ function closePanel(popped) {
   $('browser').classList.remove('in');
   $('app').classList.remove('with-panel');
   place();
-  if (fromUrl?.width) morphUrlToThreads(fromUrl);
-  if (fromFoot?.width) morphFootToDock(fromFoot);
 }
 $('panel-close').onclick = () => closePanel();
 // On the desk the panel floats beside the chat; this fills the window with it and back (his word, 4 Dec).
@@ -1223,7 +1076,7 @@ if (shell?.kind === 'android') $('app').classList.add('android');
 function syncBg() {
   const bg = Boolean(web.bg);
   $('app').classList.toggle('bg-browser', bg);
-  for (const id of ['browser', 'dash-browser', 'bar-browser']) $(id)?.classList.toggle('has-bg', bg);
+  for (const id of ['browser', 'bar-browser']) $(id)?.classList.toggle('has-bg', bg);
   if ($('bar-browser')) $('bar-browser').hidden = !bg;
 }
 function webView(src, tab = null) {
@@ -1545,14 +1398,7 @@ function openBrowser(src, { newTab = false } = {}) {
     return;
   }
   if (web.bg && $('browser').classList.contains('in')) {
-    const fromThreads = home() && !wide()
-      ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
-      : null;
-    const fromDock = home() && !wide()
-      ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
-      : null;
     web.bg = false; syncBg();
-    if (home()) closeDock(true);
     if (!wide()) history.pushState({ ...history.state, panel: true }, '');
     $('panel').classList.add('is-browser');
     $('web-foot').hidden = false;
@@ -1561,10 +1407,6 @@ function openBrowser(src, { newTab = false } = {}) {
     if (shell?.kind === 'android') $('app').classList.add('app-full');
     $('panel-full').hidden = !(wide() && shell?.kind !== 'android');
     $('panel-mini').hidden = !(shell && web.el?.matches('webview, .native'));
-    if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
-      if (fromThreads?.width) morphThreadsToUrl(fromThreads);
-      if (fromDock?.width) morphDockToFoot(fromDock);
-    });
     if (newTab) createTab(src ?? '', { activate: true, focusUrl: !src });
     else if (src) go(src);
     renderTabs();
@@ -1583,13 +1425,6 @@ function openBrowser(src, { newTab = false } = {}) {
     const sameNodes = els.length > 0 && els.every(el => el.parentElement === body) && body.children.length === els.length;
     if (sameNodes) {
       // Already mounted in #panel-body from before closePanel(): reveal without detaching live webviews.
-      const fromThreads = home() && !wide()
-        ? $('threads-stack')?.querySelector('.sh-pill')?.getBoundingClientRect()
-        : null;
-      const fromDock = home() && !wide()
-        ? $('dash-bar')?.querySelector('.sh-pill')?.getBoundingClientRect()
-        : null;
-      if (home()) closeDock(true);
       web.bg = false; syncBg();
       $('panel').classList.remove('chromeless');
       $('panel').classList.add('is-browser');
@@ -1608,10 +1443,6 @@ function openBrowser(src, { newTab = false } = {}) {
       unmini();
       $('app').classList.add('with-panel');
       if (shell?.kind === 'android') $('app').classList.add('app-full');
-      if (fromThreads?.width || fromDock?.width) requestAnimationFrame(() => {
-        if (fromThreads?.width) morphThreadsToUrl(fromThreads);
-        if (fromDock?.width) morphDockToFoot(fromDock);
-      });
       syncActiveTab(web.activeTab ?? web.tabs[0]);
     } else {
       fill(els, { browser: true, tab: shell ? null : (web.activeTab?.url || last) });
@@ -1662,7 +1493,7 @@ $('web-more').onclick = () => {
   }
   sheet('Browser', items);
 };
-$('browser').onclick = $('dash-browser').onclick = () => openBrowser();
+$('browser').onclick = () => openBrowser();
 if ($('bar-browser')) $('bar-browser').onclick = () => openBrowser();
 $('web-url').addEventListener('focus', () => {
   const input = $('web-url');
@@ -1716,7 +1547,7 @@ addEventListener('keydown', e => {
   }
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden) closeSheet();
-  else if (dockMode) closeDock();
+  else if (state.page && home()) closePage();
   else if ($('app').classList.contains('app-full')) { setPanelFull(false); place(); }
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
 });
@@ -1954,11 +1785,11 @@ function applyStateMode(on, { live = false } = {}) {
   const changed = state.stateMode !== next;
   state.stateMode = next;
   document.body.classList.toggle('state-mode', next);
-  if (next && state.drawerOpen) setDrawer(false);
   if (changed) {
     settingsCache.harnesses = null;
     settingsView?.syncStateMode?.();
   }
+  buildDrum();
   if (home()) drawDash();
   drawUsage();
   if (live && changed) {
@@ -2144,7 +1975,7 @@ function settingsPanel() {
     list.inert = true;
     page.classList.add('in');
     page.scrollTop = 0;
-    el.closest('#dash-panel-body, .sheet-body')?.scrollTo({ top: 0 });
+    el.closest('#page-body, .sheet-body')?.scrollTo({ top: 0 });
     page.querySelector('.page-head .back')?.focus({ preventScroll: true });
   };
   const row = (id, icon, label) => {
@@ -2166,9 +1997,30 @@ function settingsPanel() {
     return page;
   };
   for (const [id, [title, els]] of Object.entries(pages)) mountPage(id, title, els);
+  // Cards: which cards are on the home drum, and the apps that have no card to show (opened from here).
+  const cardsBox = h('div', 'settings-cards');
+  const drawCards = () => {
+    const choices = drumChoices(), other = visibleApps(appsCache).filter(a => !a.card);
+    if (vals.cards) vals.cards.textContent = `${choices.filter(c => c.on).length + 2} on the drum`;
+    const toggles = group(...choices.map(c => {
+      const r = h('div', 'rowi');
+      r.append(drumIcon(c), h('span', 'lab', c.name), drumSwitch(c, drawCards));
+      return r;
+    }));
+    const open = other.length ? group(...other.map(a => {
+      const b = h('button', 'rowi');
+      b.type = 'button';
+      b.append(appIconEl(a), h('span', 'lab', a.name), h('span', 'val', 'Open'), h('span', 'icon forward'));
+      b.onclick = () => launchOrOpenApp(a);
+      return b;
+    })) : null;
+    cardsBox.replaceChildren(h('p', 'hint', 'Threads and Settings are always on the drum. Choose what else sits between them.'), toggles, ...(open ? [h('p', 'hint', 'Apps without a card open from here.'), open] : []));
+  };
+  mountPage('cards', 'Cards', [cardsBox]);
   const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
   list.append(
     group(row('agents', 'agents-ico', 'Agents'), row('state', 'state-ico', 'State'), row('voice', 'voice-ico', 'Dictation'), row('mcp', 'plug', 'MCP servers')),
+    group(row('cards', 'apps', 'Cards')),
     group(...look.map(lookRow)),
     group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
     pluginGroup,
@@ -2196,14 +2048,14 @@ function settingsPanel() {
     }
     pluginGroup.replaceChildren(...rows);
   });
-  drawValues();
+  drawValues(); drawCards();
   // Each time it opens it starts at its list.
-  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); }, syncStateMode };
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); drawCards(); hydrate(); }, syncStateMode };
   return settingsView;
 }
 function openSettings() {
   const view = settingsPanel();
-  if (home()) return dockMode === 'settings' ? closeDock() : setDockMode('settings', view);
+  if (home()) return openPage('settings');
   sheet('Settings', [view.el]);
   view.opened();
 }
@@ -2328,7 +2180,7 @@ const dismissFounderCard = () => {
 };
 if ($('feedback-dismiss')) $('feedback-dismiss').onclick = dismissFounderCard;
 if ($('feedback-book')) $('feedback-book').onclick = dismissFounderCard;
-$('settings').onclick = $('dash-settings').onclick = openSettings;
+$('settings').onclick = openSettings;
 
 // ---- usage: one ring in the dock, filled to the fullest window of any harness; horizontal bars in its panel ----
 // Each harness's windows as its newest report lists them, whichever thread heard it: the harness says which windows
@@ -2364,10 +2216,10 @@ function limitsOf() {
 function drawUsage() {
   const most = Math.max(0, ...[...limitsOf().values()].flatMap(l => l?.windows.map(w => w.used) ?? []));
   const r = 8.25, c = 2 * Math.PI * r;
-  for (const b of [$('usage'), $('dash-usage')]) {
-    b.classList.toggle('high', most >= 0.8);
-    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
-  }
+  const b = $('usage');
+  b.classList.toggle('high', most >= 0.8);
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="${r}" opacity="0.4"/>${most ? `<circle cx="12" cy="12" r="${r}" stroke-linecap="round" stroke-dasharray="${(Math.min(1, most) * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>` : ''}</svg>`;
+  drawDrum('usage');
 }
 const when = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`; };
 const expiresWhen = t => {
@@ -2484,15 +2336,8 @@ function appIconEl(a) {
   }
   return Object.assign(h('img'), { src: appIconSrc(a), alt: '', decoding: 'async' });
 }
-function syncDockSlots() {
-  const bar = $('dash-bar'), appsBtn = $('dash-apps'), appsSlot = appsBtn?.closest('.slot'), railApps = $('apps');
-  if (!bar) return;
-  const hasApps = !appsLoaded || visibleApps(appsCache).length > 0;
-  if (appsSlot) appsSlot.hidden = !hasApps;
-  if (railApps) railApps.hidden = !hasApps;
-  bar.classList.toggle('no-apps', !hasApps);
-  if (!hasApps && dockMode === 'apps') closeDock(true);
-}
+// The rail's Apps is there only when there is an app.
+function syncDockSlots() { $('apps').hidden = appsLoaded && !visibleApps(appsCache).length; }
 async function loadApps() {
   const fresh = await fetch('/apps', { headers: auth }).then(r => r.ok ? r.json() : null, () => null);
   appsLoaded = true;
@@ -2501,7 +2346,7 @@ async function loadApps() {
   store.set('apps', fresh);
   for (const a of fresh) if (a.icon) new Image().src = appIconSrc(a);
   syncDockSlots();
-  drawWidgets();
+  buildDrum();
   return appsCache;
 }
 function appFor(url) {
@@ -2523,7 +2368,7 @@ function visibleApps(list) {
 }
 function launchOrOpenApp(a) {
   if (a.card) return openAppCard(a);
-  closeSheet(); closeDock(true);
+  closeSheet();
   return a.url ? openApp(a.name, a.url, a) : launch(a.name);
 }
 function renderAppGrid(list) {
@@ -2537,23 +2382,6 @@ function renderAppGrid(list) {
     return b;
   }));
   return grid;
-}
-// Apps in the dock's own place: up to five as a row where the dock's icons were; more, as a card like Usage.
-function renderDockApps(list) {
-  const apps = visibleApps(list);
-  if (apps.length > 5) return { title: 'Apps', el: renderAppGrid(list) };
-  const back = h('button', 'icon close dock-apps-back');
-  back.setAttribute('aria-label', 'Back to dock');
-  back.onclick = () => closeDock();
-  const sep = h('span', 'dock-apps-sep');
-  if (!apps.length) return { els: [back, sep, h('span', 'dock-apps-empty', 'No apps yet')] };
-  return { els: [back, sep, ...apps.map(a => {
-    const b = h('button', 'dock-app');
-    b.title = a.name;
-    b.append(appIconEl(a), h('span', null, a.name));
-    b.onclick = () => launchOrOpenApp(a);
-    return b;
-  })] };
 }
 // Native app card renderer: fetches live JSON from a PC route (`app.card`) into blank's own morph container
 // (just like Usage and Settings) without opening a separate web page or iframe.
@@ -2584,14 +2412,14 @@ function appCardPanel(app) {
     }
     if (act.open?.url) {
       const target = new URL(act.open.url, location.origin).href;
-      closeSheet(); closeDock(true);
+      closeSheet();
       openApp(act.open.title || app.name, target, { frame: act.open.frame ?? app.frame, full: Boolean(act.open.full) });
       return;
     }
     if (act.href) {
       const target = new URL(act.href, location.origin).href;
       if (act.href.startsWith('sms:') || act.href.startsWith('mailto:')) { location.href = act.href; return; }
-      if (app.frame && new URL(target).origin === location.origin) { closeSheet(); closeDock(true); openApp(app.name, target, app); return; }
+      if (app.frame && new URL(target).origin === location.origin) { closeSheet(); openApp(app.name, target, app); return; }
       window.open(target, '_blank', 'noopener');
       return;
     }
@@ -2845,16 +2673,15 @@ function appCardPanel(app) {
     draw();
     refresh(false);
   };
-  // rest(): back to the card's first page, read again quietly (a home widget does this once it has closed).
+  // rest(): back to the card's first page, read again quietly (what the drum's card shows is that page).
   const rest = () => { currentUrl = app.card; return refresh(true); };
   const view = { title: app.name, el, opened, refresh, rest };
   appCards.set(app.name, view);
   return view;
 }
 function openAppCard(app) {
-  if (home() && widgets.has(app.name)) { closeSheet(); return setWidget(openWidget === app.name ? null : app.name); }
+  if (home()) { closeSheet(); return openPage(`app:${app.name}`); }
   const view = appCardPanel(app);
-  if (home()) return dockMode === `app:${app.name}` ? closeDock() : setDockMode(`app:${app.name}`, view);
   sheet(app.name, [view.el]);
   view.opened();
 }
@@ -2887,23 +2714,16 @@ function openApp(name, url, opts = {}) {
   web.el.key = `app:${name}`;
   fill(web.el, { app: true, full });
 }
-function openApps() {
-  if (!home()) return sheet('Apps', [appGrid()]);
-  if (dockMode === 'apps') return closeDock();
-  const snap = JSON.stringify(appsCache);
-  setDockMode('apps', renderDockApps(appsCache));
-  loadApps().then(fresh => { if (dockMode === 'apps' && JSON.stringify(fresh) !== snap) setDockMode('apps', renderDockApps(fresh)); });
-}
+function openApps() { sheet('Apps', [appGrid()]); }
 function openUsage() {
+  if (home()) return openPage('usage');
   const view = usagePanel();
-  if (home()) return dockMode === 'usage' ? closeDock() : setDockMode('usage', view);
   sheet('Usage', [view.el]);
   view.opened();
 }
-// At home the dock opens in place (Apps fills the dock; Usage and Settings grow out of it); in a thread, the left
-// dock's icons open a sheet.
-$('apps').onclick = $('dash-apps').onclick = openApps;
-$('usage').onclick = $('dash-usage').onclick = openUsage;
+// In a thread, the left dock's icons open a sheet; at home each of these is a card on the drum.
+$('apps').onclick = openApps;
+$('usage').onclick = openUsage;
 
 // The keyboard covers the page rather than shrinking it (the Android shell):
 // the page fits itself to what is visible.
@@ -2953,217 +2773,328 @@ globalThis.blankOpen = id => {
   }
   return openThread(id);
 };
-// The home dock is the card (Usage, Settings, many apps) and the row of apps: one surface laid out at the card's size
-// and shown only as the dock until a card opens, by a clip the compositor moves (style.css). Opening and closing
-// measure nothing (a row of apps, once, for its width); a card's body is built once and kept.
-let dockMode = null, dockHide = 0;
-function closeDock(instant = false) { if (dockMode) setDockMode(null, null, instant); }
-// view: { title, el, opened } for a card, { els } for a row in the dock's place; none closes.
-function setDockMode(next, view = null, instant = false) {
-  const bar = $('dash-bar'), panel = $('dash-panel'), body = $('dash-panel-body'), strip = $('dash-apps-strip');
-  if (!bar) return;
-  if (next && state.drawerOpen) setDrawer(false);
-  if (next && openWidget) setWidget(null);
-  const card = Boolean(next && view?.el), row = Boolean(next && view?.els);
-  dockMode = next;
-  for (const [id, m] of [['dash-apps', 'apps'], ['dash-settings', 'settings'], ['dash-usage', 'usage']]) $(id)?.classList.toggle('active', next === m || (m === 'apps' && String(next || '').startsWith('app:')));
-  $('dash').classList.toggle('dock-card-open', card);
-  clearTimeout(dockHide);
-  if (card) {
-    $('dash-panel-title').textContent = view.title;
-    if (body.childElementCount !== 1 || body.firstElementChild !== view.el) body.replaceChildren(view.el);
-    panel.hidden = false;
-  }
-  if (row) {
-    strip.replaceChildren(...view.els);
-    strip.hidden = false;
-    const baseW = parseFloat(getComputedStyle(bar).getPropertyValue('--home-w'));
-    const w = Math.min(Math.ceil(strip.getBoundingClientRect().width), bar.clientWidth); // the one layout this takes
-    bar.style.setProperty('--pill-w', `${w}px`);
-    bar.style.setProperty('--pill-k', (w / baseW).toFixed(4));
-  } else {
-    bar.style.removeProperty('--pill-w');
-    bar.style.removeProperty('--pill-k');
-  }
-  instant ||= reduced();
-  if (instant) bar.classList.add('snap');
-  bar.classList.toggle('dock-card', card);
-  bar.classList.toggle('dock-strip', row);
-  if (card) view.opened?.();
-  // What closed is put away once the clip has closed over it.
-  const putAway = () => {
-    if (!card) { panel.hidden = true; }
-    if (!row) { strip.hidden = true; strip.replaceChildren(); }
+// ---- home: the drum, and the page a card opens into ----
+// Home is one wheel of cards of one size (Threads, each app's card, Usage, Browser, Settings). It is a plain scroller
+// that snaps a card to the middle, so the phone's own momentum turns it; how a card recedes (smaller, fainter, drawn
+// in toward the middle, never tilted) follows the scroll on the compositor (style.css). A tap on the card in the
+// middle steps into its page; back returns to the drum at that card.
+function haptic(kind) {
+  try {
+    if (shell?.haptic) return void shell.haptic(kind);
+    navigator.vibrate?.(kind === 'open' ? 14 : 8);
+  } catch {}
+}
+// Which cards are on the drum is this device's own choice (Settings, Cards); until chosen, an app's card is there
+// when apps.json marks it "widget": true.
+function drumChoices() {
+  const chosen = store.get('drum', {});
+  return [
+    ...visibleApps(appsCache).filter(a => a.card).map(a => ({ key: `app:${a.name}`, name: a.name, app: a, on: chosen[`app:${a.name}`] ?? Boolean(a.widget) })),
+    { key: 'usage', name: 'Usage', icon: 'usage', on: chosen.usage ?? true },
+    { key: 'browser', name: 'Browser', icon: 'sites', on: chosen.browser ?? true },
+  ];
+}
+function drumIcon(c) {
+  if (c.app) return appIconEl(c.app);
+  const el = h('span', `icon ${c.icon}`);
+  if (c.icon === 'usage') el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.25" opacity="0.4"/><path d="M12 3.75a8.25 8.25 0 0 1 7.1 12.45"/></svg>';
+  return el;
+}
+function drumSwitch(c, then) {
+  const b = h('button', `sw${c.on ? ' on' : ''}`);
+  b.type = 'button';
+  b.setAttribute('role', 'switch');
+  b.setAttribute('aria-checked', String(c.on));
+  b.setAttribute('aria-label', `${c.name} on the drum`);
+  b.append(h('i'));
+  b.onclick = e => {
+    e.stopPropagation();
+    store.set('drum', { ...store.get('drum', {}), [c.key]: !c.on });
+    buildDrum();
+    then?.();
   };
-  if (instant) { getComputedStyle(bar).clipPath; bar.classList.remove('snap'); putAway(); }
-  else dockHide = setTimeout(putAway, 520);
+  return b;
 }
-$('dash-panel-close')?.addEventListener('click', () => closeDock());
-
-// Moves elements to where a change puts them, sliding from where they were (FLIP): one layout, read once.
-function flip(els, change, duration = 460) {
-  const first = els.map(el => el.getBoundingClientRect());
-  for (const el of els) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
-  change();
-  if (reduced()) return;
-  els.forEach((el, i) => {
-    const a = first[i], b = el.getBoundingClientRect();
-    if (!a.width || !b.width) return;
-    const dx = a.left - b.left, dy = a.top - b.top;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).id = 'flip';
-  });
+const drum = { cards: [], at: 0, key: store.get('drumAt', 'threads'), sig: '', raf: 0, quiet: 0 };
+let drumThreads = { busy: [], shelf: [], waiting: 0 };
+const drumTimeline = CSS.supports?.('animation-timeline: view()') ?? false;
+// One line of a card: what leads it, its words, quieter words, and what stands at its end.
+function drumLine(lead, a, b, end, go) {
+  const el = h(go ? 'button' : 'div', 'ln');
+  if (go) { el.type = 'button'; el.onclick = e => { e.stopPropagation(); haptic('open'); go(); }; }
+  if (lead) { const l = h('span', 'ln-lead'); l.append(lead); el.append(l); }
+  el.append(h('span', 'ln-a', a));
+  el.append(h('span', 'ln-b', b || ''));
+  if (end) { const t = h('span', 'ln-t'); t.append(...[].concat(end)); el.append(t); }
+  return el;
 }
-// The Threads card opens the same way, down from its pill into the list or the new-thread picker; the head's own
-// items slide to their places. Its pill's width is the head's own, kept while it is closed.
-let drawerHide = 0;
-function setDrawer(open) {
-  const next = open === 'new' ? 'new' : open ? 'list' : null;
-  if ((state.drawerMode ?? null) === next) return;
-  if (next && dockMode) closeDock();
-  const stack = $('threads-stack'), d = $('threads-drawer'), n = $('threads-new'), group = $('threads-group');
-  if (!stack || !d) return;
-  const was = state.drawerMode;
-  state.drawerMode = next;
-  state.drawerOpen = Boolean(next);
-  $('threads-pill').setAttribute('aria-expanded', String(next === 'list'));
-  $('threads-toggle').setAttribute('aria-expanded', String(next === 'list'));
-  $('threads-toggle').setAttribute('aria-label', next === 'list' ? 'Collapse threads' : 'Expand threads');
-  clearTimeout(drawerHide);
-  moveStacks(() => {
-    if (next && openWidget) setWidget(null);
-    $('dash').classList.toggle('drawer-open', Boolean(next || openWidget));
-    flip([$('threads-pill'), $('new'), $('threads-toggle')], () => {
-      if (next) { holdStack(stack, false); d.hidden = next !== 'list'; n.hidden = next !== 'new'; }
-      else if (was) holdStack(stack, true);
-      stack.classList.toggle('open', Boolean(next));
-      stack.classList.toggle('mode-list', next === 'list');
-      stack.classList.toggle('mode-new', next === 'new');
-      if (!next) stack.style.setProperty('--pill-w', `${Math.ceil(group.getBoundingClientRect().width)}px`);
-    });
-  });
-  if (!next) drawerHide = setTimeout(() => { d.hidden = true; n.hidden = true; holdStack(stack, false); }, reduced() ? 0 : 520);
+function drumSay(card, text, dot) {
+  card.sum.replaceChildren(...(dot ? [h('span', `app-dot ${dot}`)] : []), ...(text ? [h('span', null, text)] : []));
 }
-// Home widgets: an app whose card has "widget": true in apps.json sits under Threads as a pill of its own (icon, name,
-// what its card says in a few words) and opens in place into that card. Threads and the widgets are one accordion:
-// opening one closes whichever was open, and the others slide to their new places (FLIP) as the clips move.
-const widgets = new Map(); // name → { app, el, body, view, parts, hide }
-let openWidget = null, widgetSig = '', stacksMoving = false, widgetsRead = 0;
-// The stacks under a change slide from where they were; a change made inside another's is part of that one.
-function moveStacks(change) {
-  if (stacksMoving || !widgets.size) return change();
-  stacksMoving = true;
-  try { flip([...$('home-top').children], change, 500); } finally { stacksMoving = false; }
-}
-// A closing card keeps its size while its clip closes over it, yet takes only its pill's room at once, so what is
-// below is already where it will rest.
-function holdStack(el, on) {
-  if (on) {
-    const hgt = el.offsetHeight, head = parseFloat(getComputedStyle(el).getPropertyValue('--head-h')) || 46;
-    el.style.height = `${hgt}px`;
-    el.style.marginBottom = `${head - hgt}px`;
-  } else { el.style.height = ''; el.style.marginBottom = ''; }
-  el.classList.toggle('closing', on);
-}
-function widgetSays(d) {
-  if (!d) return { text: '' };
-  if (d.error && !d.status && !d.stats && !d.list) return { text: 'Not reachable', dot: 'low' };
-  return { text: String(d.summary ?? String(d.status ?? '').split(' · ')[0] ?? ''), dot: d.dot };
-}
-function buildWidget(app) {
-  const el = h('div', 'widget'), surface = h('div', 'surface'), head = h('div', 'widget-head'), group = h('span', 'widget-group');
-  const pill = h('button', 'widget-pill'), sum = h('span', 'widget-sum'), full = h('button', 'icon expand widget-full'), toggle = h('button', 'widget-toggle'), body = h('div', 'widget-body');
-  for (const c of ['sh-pill', 'sh-card', 'rim']) el.append(Object.assign(h('span', c), { ariaHidden: 'true' }));
-  for (const b of [pill, full, toggle]) b.type = 'button';
-  pill.append(appIconEl(app), h('span', 'widget-name', app.name), sum);
-  full.setAttribute('aria-label', `Open ${app.name}`);
-  full.hidden = !app.url;
-  toggle.append(h('span', 'threads-chev'));
-  group.append(pill, full, toggle); head.append(group); surface.append(head, body); el.append(surface);
-  body.hidden = true;
-  const view = appCardPanel(app);
-  const w = { app, el, body, view, parts: [pill, full, toggle], hide: 0 };
-  const say = open => { for (const b of [pill, toggle]) b.setAttribute('aria-expanded', String(open)); toggle.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${app.name}`); };
-  w.say = say; say(false);
-  view.onData = d => {
-    const { text, dot } = widgetSays(d);
-    sum.replaceChildren(...(dot ? [h('span', `app-dot ${dot}`)] : []), h('span', null, text));
+function drumCard(key, name, icon, open) {
+  const el = h('article', 'dc'), head = h('header', 'dc-head'), lead = h('span', 'dc-lead'), nameEl = h('span', 'dc-name', name), sum = h('span', 'dc-sum'), acts = h('span', 'dc-acts'), body = h('div', 'dc-in');
+  el.dataset.key = key;
+  el.tabIndex = -1;
+  el.setAttribute('role', 'link');
+  el.setAttribute('aria-label', name);
+  if (icon) lead.append(icon);
+  head.append(lead, nameEl, sum, acts);
+  el.append(head, body);
+  const card = { key, el, lead, nameEl, sum, acts, body, open, draw: () => {} };
+  // A card off the middle rolls to it; the one in the middle opens.
+  el.onclick = () => {
+    const i = drum.cards.indexOf(card);
+    if (i !== drum.at) return rollDrum(i);
+    haptic('open');
+    open();
   };
-  pill.onclick = toggle.onclick = () => setWidget(openWidget === app.name ? null : app.name);
-  full.onclick = () => { setWidget(null); openApp(app.name, app.url, app); };
-  return w;
+  return card;
 }
-function drawWidgets() {
-  const top = $('home-top');
-  if (!top) return;
-  const apps = visibleApps(appsCache).filter(a => a.card && a.widget), sig = JSON.stringify(apps);
-  if (sig === widgetSig) return;
-  widgetSig = sig;
-  for (const w of widgets.values()) { clearTimeout(w.hide); w.view.onData = null; w.el.remove(); }
-  widgets.clear(); openWidget = null;
-  for (const a of apps) appCards.delete(a.name);
-  for (const a of apps) { const w = buildWidget(a); widgets.set(a.name, w); top.append(w.el); }
-  top.classList.toggle('has-widgets', apps.length > 0);
-  $('dash').classList.toggle('drawer-open', Boolean(state.drawerMode));
-  readWidgets(true);
-}
-// What each resting pill says is read when home is come back to, at most twice a minute.
-function readWidgets(now = false) {
-  if (!widgets.size || (!now && Date.now() - widgetsRead < 30_000)) return;
-  widgetsRead = Date.now();
-  for (const [name, w] of widgets) if (name !== openWidget) w.view.rest();
-}
-function setWidget(name) {
-  const next = name && widgets.has(name) ? name : null;
-  if (next === openWidget) return;
-  if (next && dockMode) closeDock();
-  const prev = widgets.get(openWidget), w = widgets.get(next), moved = [prev, w].filter(Boolean);
-  // The head's own items slide to their places inside their stack, whatever the stack itself does.
-  const rel = x => { const o = x.el.getBoundingClientRect(); return x.parts.map(p => { const r = p.getBoundingClientRect(); return { x: r.left - o.left, w: r.width }; }); };
-  const first = moved.map(rel);
-  for (const x of moved) for (const p of x.parts) for (const a of p.getAnimations()) if (a.id === 'flip') a.cancel();
-  moveStacks(() => {
-    if (next && state.drawerMode) setDrawer(false);
-    if (prev) {
-      holdStack(prev.el, true);
-      prev.el.classList.remove('open'); prev.say(false);
-      clearTimeout(prev.hide);
-      prev.hide = setTimeout(() => { prev.body.hidden = true; holdStack(prev.el, false); prev.view.rest(); }, reduced() ? 0 : 520);
+function threadsCard() {
+  const card = drumCard('threads', 'Threads', null, () => state.stateMode ? openThread('one') : openPage('threads'));
+  const add = h('button', 'icon plus dc-add');
+  add.type = 'button';
+  add.setAttribute('aria-label', 'New thread');
+  add.onclick = e => { e.stopPropagation(); haptic('open'); newThread(); };
+  card.draw = () => {
+    const { busy, shelf, waiting } = drumThreads, all = [...busy, ...shelf];
+    if (state.stateMode) {
+      const one = thread('one');
+      card.lead.replaceChildren(mark('pi'));
+      card.nameEl.textContent = one?.title || 'One';
+      drumSay(card, waiting ? 'Waiting on you' : one?.busy ? 'Working' : '', waiting || one?.busy ? 'accent' : null);
+      card.acts.replaceChildren();
+      const say = h('p', 'dc-say', one?.busy ? (one.doing?.text || 'Working…') : (one?.last?.text?.replace(/\s+/g, ' ') || 'One conversation that holds everything. Tap to step in.'));
+      card.body.replaceChildren(say);
+      return;
     }
-    openWidget = next;
-    if (w) {
-      clearTimeout(w.hide); holdStack(w.el, false);
-      if (w.body.firstElementChild !== w.view.el || w.body.childElementCount !== 1) w.body.replaceChildren(w.view.el);
-      w.body.hidden = false; w.body.scrollTop = 0;
-      w.el.classList.add('open'); w.say(true);
-      w.view.opened();
-    }
-    $('dash').classList.toggle('drawer-open', Boolean(next || state.drawerMode));
-    if (!reduced()) moved.forEach((x, i) => rel(x).forEach((b, j) => {
-      const a = first[i][j], dx = a.x - b.x;
-      if (!a.w || !b.w || Math.abs(dx) < 0.5) return;
-      x.parts[j].animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).id = 'flip';
+    card.lead.replaceChildren(...[...new Set(all.map(t => t.harness))].slice(0, 3).map(id => mark(id)));
+    card.nameEl.textContent = all.length ? `${all.length} ${all.length === 1 ? 'thread' : 'threads'}` : 'Threads';
+    const fresh = shelf.filter(t => newestSeq(t) > (seen[t.id] ?? 0)).length;
+    if (waiting) drumSay(card, `${waiting} waiting`, 'accent');
+    else if (busy.length) drumSay(card, `${busy.length} working`, 'accent');
+    else drumSay(card, fresh ? `${fresh} new` : '', fresh ? 'deep' : null);
+    card.acts.replaceChildren(add);
+    if (!all.length) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
+    card.body.replaceChildren(...all.slice(0, 4).map(t => {
+      const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
+      const end = [];
+      if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
+      end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
+      return drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
     }));
-  });
+  };
+  return card;
 }
-drawWidgets();
-addEventListener('visibilitychange', () => { if (!document.hidden && home()) readWidgets(); });
-if ($('threads-group')) new ResizeObserver(([e]) => {
-  if (!state.drawerOpen) $('threads-stack').style.setProperty('--pill-w', `${Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? e.target.offsetWidth)}px`);
-}).observe($('threads-group'));
-$('threads-pill')?.addEventListener('click', () => state.stateMode ? openThread('one') : setDrawer(state.drawerMode === 'list' ? false : 'list'));
-$('threads-toggle')?.addEventListener('click', () => setDrawer(state.drawerMode === 'list' ? false : 'list'));
-$('dash')?.addEventListener('click', e => {
-  if (e.target === $('dash') || e.target === $('home-top')) {
-    if (state.drawerOpen) setDrawer(false);
-    if (openWidget) setWidget(null);
-    if (dockMode) closeDock();
-  }
+// An app's card, in a few lines: its numbers large, then the top of its list.
+function appCard(c) {
+  const card = drumCard(c.key, c.name, drumIcon(c), () => openPage(c.key)), view = appCardPanel(c.app);
+  card.body.replaceChildren(h('p', 'dc-say', 'Loading…'));
+  view.onData = d => {
+    if (!d) return;
+    const down = d.error && !d.status && !d.stats && !d.list && !d.rings;
+    drumSay(card, down ? 'Not reachable' : String(d.summary ?? String(d.status ?? '').split(' · ')[0] ?? ''), down ? 'low' : d.dot);
+    if (down) return card.body.replaceChildren(h('p', 'dc-say', d.error));
+    const nodes = [], figures = (d.stats?.length ? d.stats.map(x => [x.value, x.label]) : (d.rings ?? []).map(r => [r.display ?? (r.value == null ? '—' : Math.round(r.value)), r.label])).slice(0, 3);
+    if (figures.length) {
+      const nums = h('div', 'nums');
+      for (const [value, label] of figures) { const n = h('div'); n.append(h('b', null, String(value ?? '—')), h('span', null, String(label ?? '').toLowerCase())); nums.append(n); }
+      nodes.push(nums);
+    }
+    const items = (d.list?.items ?? []).slice(0, figures.length ? 3 : 4);
+    if (items.length) {
+      const rows = h('div', 'dc-rows');
+      rows.append(...items.map(it => drumLine(null, it.title || '', String(it.meta ?? '').split(' · ')[0], it.right ? h('span', 'ln-when', it.right) : null)));
+      nodes.push(rows);
+    }
+    if (!nodes.length) nodes.push(h('p', 'dc-say', String(d.note ?? d.body ?? d.list?.empty ?? d.footer ?? '')));
+    card.body.replaceChildren(...nodes);
+  };
+  card.read = () => view.rest();
+  return card;
+}
+function usageCard(c) {
+  const card = drumCard(c.key, c.name, drumIcon(c), () => openPage('usage'));
+  card.draw = () => {
+    const rows = [...limitsOf()].filter(([id, l]) => id !== 'pi' && l?.windows.length).slice(0, 3);
+    if (!rows.length) { drumSay(card, ''); return card.body.replaceChildren(h('p', 'dc-say', 'No numbers yet. They arrive with the first turn of each agent.')); }
+    const soonest = rows.flatMap(([, l]) => l.windows).filter(w => w.resets > Date.now()).sort((a, b) => a.resets - b.resets)[0];
+    drumSay(card, soonest ? `resets ${when(soonest.resets)}` : '');
+    card.body.replaceChildren(...rows.map(([id, l]) => {
+      const w = [...l.windows].sort((a, b) => b.used - a.used)[0], left = leftOf(w);
+      const el = h('div', `use${left < 20 ? ' high' : ''}`), name = h('span', 'use-a', harnessName(id)), bar = h('div', 'use-bar'), fill = h('i');
+      name.append(h('span', null, w.name));
+      fill.style.width = `${left}%`;
+      bar.append(fill);
+      el.append(mark(id), name, h('span', 'use-p', `${left}% left`), bar);
+      return el;
+    }));
+  };
+  return card;
+}
+function browserCard(c) {
+  const card = drumCard(c.key, c.name, drumIcon(c), () => openBrowser());
+  card.draw = () => {
+    const tabs = web.tabs.filter(t => t.url);
+    drumSay(card, tabs.length ? `${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}` : '');
+    if (!tabs.length) return card.body.replaceChildren(h('p', 'dc-say', 'The web, beside your threads. Agents can use it too.'));
+    const host = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
+    card.body.replaceChildren(...tabs.slice(0, 4).map(t => drumLine(null, t.title || host(t.url), t.title ? host(t.url) : '', null, () => { activateTab(t); openBrowser(); })));
+  };
+  return card;
+}
+function settingsCard() {
+  const card = drumCard('settings', 'Settings', h('span', 'icon cog'), () => openPage('settings'));
+  card.draw = () => {
+    card.body.replaceChildren(
+      ...drumChoices().slice(0, 3).map(c => drumLine(drumIcon(c), c.name, '', drumSwitch(c))),
+      drumLine(h('span', 'icon cog'), 'All settings', '', h('span', 'icon forward')),
+    );
+  };
+  return card;
+}
+function buildDrum() {
+  const el = $('drum'), choices = drumChoices().filter(c => c.on);
+  const sig = JSON.stringify([choices.map(c => [c.key, c.app]), state.stateMode]);
+  if (sig === drum.sig) return drum.cards.find(c => c.key === 'settings')?.draw();
+  drum.sig = sig;
+  for (const c of drum.cards) if (c.key.startsWith('app:')) { const v = appCards.get(c.key.slice(4)); if (v) v.onData = null; }
+  drum.cards = [threadsCard(), ...choices.map(c => c.app ? appCard(c) : c.key === 'usage' ? usageCard(c) : browserCard(c)), settingsCard()];
+  el.replaceChildren(...drum.cards.map(c => c.el));
+  $('drum-pips').replaceChildren(...drum.cards.map(() => h('i')));
+  for (const c of drum.cards) { c.draw(); c.read?.(); }
+  drum.read = Date.now();
+  drum.at = -1;
+  centreDrum();
+}
+function drawDrum(key) { drum.cards.find(c => c.key === key)?.draw(); }
+// The card nearest the middle is the one that is live; each time that changes there is one tick.
+function syncDrum() {
+  const el = $('drum');
+  if (!el.clientHeight || !drum.cards.length) return;
+  const mid = el.scrollTop + el.clientHeight / 2;
+  let best = 0, gap = Infinity;
+  drum.cards.forEach((c, i) => {
+    const y = c.el.offsetTop + c.el.offsetHeight / 2, d = Math.abs(y - mid);
+    if (d < gap) { gap = d; best = i; }
+    // Where the scroll cannot drive it, the same keyframes are held at the card's place on the wheel.
+    if (!drumTimeline) c.el.style.setProperty('--p', Math.max(0, Math.min(1, (2 - (y - mid) / (c.el.offsetHeight + 12)) / 4)).toFixed(4));
+  });
+  if (best === drum.at) return;
+  const first = drum.at < 0;
+  drum.at = best;
+  drum.key = drum.cards[best].key;
+  store.set('drumAt', drum.key);
+  drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === best); c.el.inert = false; c.el.setAttribute('aria-current', String(i === best)); });
+  [...$('drum-pips').children].forEach((p, i) => p.classList.toggle('on', i === best));
+  if (!first && Date.now() > drum.quiet) haptic('tick');
+}
+// Puts the wheel on the card it was last on, at once (coming home, or after the cards changed).
+function centreDrum() {
+  const el = $('drum'), i = Math.max(0, drum.cards.findIndex(c => c.key === drum.key)), c = drum.cards[i];
+  if (!c || !el.clientHeight) return;
+  drum.quiet = Date.now() + 200;
+  el.style.scrollSnapType = 'none';
+  el.scrollTop = c.el.offsetTop + c.el.offsetHeight / 2 - el.clientHeight / 2;
+  el.style.scrollSnapType = '';
+  syncDrum();
+}
+function rollDrum(i) {
+  const el = $('drum'), c = drum.cards[Math.max(0, Math.min(drum.cards.length - 1, i))];
+  if (!c) return;
+  el.scrollTo({ top: c.el.offsetTop + c.el.offsetHeight / 2 - el.clientHeight / 2, behavior: reduced() ? 'auto' : 'smooth' });
+}
+$('drum').addEventListener('scroll', () => { drum.raf ||= requestAnimationFrame(() => { drum.raf = 0; syncDrum(); }); }, { passive: true });
+new ResizeObserver(() => { if (home() && !state.page) centreDrum(); }).observe($('drum'));
+// A mouse wheel turns the drum one card a notch (a notch alone would fall short of the next card and snap back);
+// a trackpad's fine scrolling is left to the scroller.
+let drumWheel = 0;
+$('drum').addEventListener('wheel', e => {
+  if (e.ctrlKey || !(e.deltaMode === 1 || Math.abs(e.deltaY) >= 60)) return;
+  e.preventDefault();
+  if (Date.now() < drumWheel) return;
+  drumWheel = Date.now() + 240;
+  rollDrum(drum.at + Math.sign(e.deltaY));
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (!home() || state.page || !$('sheet').hidden || !$('panel').hidden || e.target.closest?.('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); rollDrum(drum.at + (e.key === 'ArrowDown' ? 1 : -1)); }
+  else if (e.key === 'Enter' && !e.target.closest?.('button, a')) { haptic('open'); drum.cards[drum.at]?.open(); }
 });
+// Home again: the wheel where it was, and what the cards say read afresh (at most twice a minute).
+function comeHome() {
+  if (state.page) return;
+  centreDrum();
+  drawDrum('browser'); drawDrum('usage'); drawDrum('settings');
+  if (Date.now() - (drum.read ?? 0) < 30_000) return;
+  drum.read = Date.now();
+  for (const c of drum.cards) c.read?.();
+}
+addEventListener('visibilitychange', () => { if (!document.hidden && home()) comeHome(); });
+
+// A page: what a card opens into. One header (back, its name, its own buttons) over one scroller; a history entry
+// each, so back (the button's or the system's) returns to the drum.
+function pageFor(key) {
+  if (key === 'threads') {
+    const add = h('button', 'icon plus');
+    add.type = 'button';
+    add.setAttribute('aria-label', 'New thread');
+    add.onclick = newThread;
+    return { title: 'Threads', threads: true, acts: [add] };
+  }
+  if (key === 'usage') return { title: 'Usage', view: usagePanel() };
+  if (key === 'settings') return { title: 'Settings', view: settingsPanel() };
+  const app = key.startsWith('app:') && visibleApps(appsCache).find(a => a.card && a.name === key.slice(4));
+  if (!app) return null;
+  const acts = [];
+  if (app.url) {
+    const full = h('button', 'icon expand');
+    full.type = 'button';
+    full.setAttribute('aria-label', `Open ${app.name}`);
+    full.onclick = () => openApp(app.name, app.url, app);
+    acts.push(full);
+  }
+  return { title: app.name, view: appCardPanel(app), acts };
+}
+function openPage(key, pop) {
+  const p = pageFor(key);
+  if (!p || !home()) return;
+  closeSheet();
+  if (!pop && history.state?.page !== key) history.state?.page ? history.replaceState({ page: key }, '') : history.pushState({ page: key }, '');
+  state.page = key;
+  $('page-title').textContent = p.title;
+  $('page-acts').replaceChildren(...(p.acts ?? []));
+  $('threads-page').hidden = !p.threads;
+  $('page-view').hidden = Boolean(p.threads);
+  if (p.view && $('page-view').firstElementChild !== p.view.el) $('page-view').replaceChildren(p.view.el);
+  $('page').hidden = false;
+  $('app').classList.add('paged');
+  $('page-body').scrollTop = 0;
+  p.view?.opened?.();
+  if (p.threads) drawDash();
+}
+// Leaves the page without touching history (a thread is being entered, or history has already moved).
+function hidePage() {
+  const key = state.page;
+  if (!key) return;
+  state.page = null;
+  $('page').hidden = true;
+  $('app').classList.remove('paged');
+  if (key.startsWith('app:')) appCards.get(key.slice(4))?.rest();
+  if (home()) comeHome();
+}
+function closePage() {
+  if (!state.page) return;
+  if (history.state?.page) return history.back();
+  hidePage();
+}
+$('page-back').onclick = closePage;
+buildDrum();
 
 drawUsage();
 // A reload in a thread stays in it; otherwise he starts at home.
-if (history.state?.thread) openThread(history.state.thread, null, true); else { history.replaceState(null, ''); goHome(true); }
+if (history.state?.thread) openThread(history.state.thread, null, true);
+else { const page = history.state?.page; history.replaceState(page ? { page } : null, ''); goHome(true); if (page) openPage(page, true); }
 connect();
 
 // After a reload for a new version: the browser he had open, where it was.

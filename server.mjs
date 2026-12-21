@@ -38,7 +38,7 @@ const detected = (await Promise.all(allHarnessIds(root).map(async h => {
 const signins = new Map(); // harness -> { url, code, paste, error, flow }
 // Apps: the person's own, listed in $BLANK_HOME/apps.json, never in this code:
 //   [{"name": "Mail", "url": "https://…", "icon": "mail.png"}, {"name": "Steam", "command": ["/path/to/steam"], "icon": "steam.png"}]
-// A url opens in the floating panel; a card with "widget": true also sits on the home screen under Threads.
+// A card with "widget": true is on the home drum from the start (the others are a switch away in Settings, Cards).
 // A url opens in the floating panel; a command runs on this computer, started by name only (never a command from the
 // page). Icons live beside it, in $BLANK_HOME/apps/.
 const appList = () => { try { return JSON.parse(readFileSync(join(root, 'apps.json'), 'utf8')).filter(a => a?.name); } catch { return []; } };

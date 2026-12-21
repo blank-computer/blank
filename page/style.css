@@ -359,8 +359,10 @@ button.ln:active { opacity: 0.6; }
 .mine .note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 4px; font-size: 13px; opacity: 0.85; }
 .mine.pending { opacity: 0.8; }
 .reply { margin: 12px 0; line-height: 1.6; overflow-wrap: anywhere; }
-/* In a thread each reply is a card of its own on the ground: lighter than a window, so many of them stay easy. */
-#log .reply { width: fit-content; max-width: 100%; padding: 14px 16px; border-radius: var(--c); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.72), 0 4px 18px rgb(30 26 27 / 0.06); }
+/* In a thread each reply is a card of its own on the ground: lighter than a window, with breathing room on the right
+   to mirror the user's bubble on the left. */
+#log .reply { width: fit-content; max-width: min(88%, 680px); padding: 14px 16px; border-radius: var(--c); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.72), 0 4px 18px rgb(30 26 27 / 0.06); }
+#log > #live { margin-left: max(0px, calc((100% - var(--col)) / 2)); }
 #log .reply:empty { display: none; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0.6em 0; }

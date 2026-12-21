@@ -260,7 +260,7 @@ button.ln:active { opacity: 0.6; }
    folds it back onto its card. Any actions it has stand in a slim row at its own top. */
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px 12px calc(28px + env(safe-area-inset-bottom, 0px)); cursor: pointer; }
 #app:not(.home) #main > #dash, .paged #main > #dash { display: none; }
-#page-body { position: relative; isolation: isolate; flex: 0 1 auto; min-height: 0; width: 100%; max-width: 680px; display: flex; flex-direction: column; cursor: auto;
+#page-body { position: relative; isolation: isolate; flex: 0 1 auto; min-height: 0; width: 100%; max-width: 680px; max-height: min(78dvh, 720px); display: flex; flex-direction: column; cursor: auto;
   border-radius: var(--c-surface); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: var(--frost-shadow); }
 #page:is([data-key="usage"], [data-key="widgets"], [data-key="settings"]) #page-body { max-width: 420px; }
 #page[data-key="usage"] #page-body { cursor: pointer; }

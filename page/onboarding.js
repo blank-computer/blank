@@ -1,6 +1,6 @@
 // The living onboarding: one canvas picture under one frosted pane that glides to wherever the
 // picture leaves room. Also a small reusable animation kit: `window.blankStage.setScene(name, data)`,
-// or open `/onboarding.html?kit=1&scene=mode|agents|memory|scan|workbench|organize|custom|identity` (mode takes `&state=1`).
+// or open `/onboarding.html?kit=1&scene=agents|memory|scan|workbench|organize|custom|identity`.
 import { harnessName, mark } from './marks.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -70,7 +70,7 @@ function createStage(canvas, card) {
   let palT = { ...pal };
   let mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   let focus = { x: innerWidth / 2, y: innerHeight * 0.42, a: 0.6 };
-  const fade = { mem: 0, mcp: 0, phone: 0, scan: 0, fil: 0, mode: 0 };   // whole layers dissolve rather than cut
+  const fade = { mem: 0, mcp: 0, phone: 0, scan: 0, fil: 0 };   // whole layers dissolve rather than cut
   addEventListener('pointermove', e => { mouse.x = e.clientX / W - 0.5; mouse.y = e.clientY / H - 0.5; });
 
   const PATHS = Object.fromEntries(HARN.map(h => [
@@ -87,10 +87,10 @@ function createStage(canvas, card) {
   };
 
   // ---------- the pane: where it is going (layout) and where it is now (filaments) ----------
-  const PANE = { mode: 384, agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
+  const PANE = { agents: 392, blank: 392, memory: 372, mcp: 372, phone: 372, scan: 372, workbench: 384, organize: 384, custom: 384, identity: 420, ready: 420, done: 420 };
   // Where the pane sits follows the scene, unless the page says otherwise (setPane), e.g. while
   // a hovered choice previews another scene and the pane stays put.
-  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone') ? 'right' : s === 'scan' ? 'low-left' : ['mode', 'workbench', 'organize', 'custom'].includes(s) ? 'left'
+  const PLACE_OF = s => (s === 'memory' || s === 'mcp' || s === 'phone') ? 'right' : s === 'scan' ? 'low-left' : ['workbench', 'organize', 'custom'].includes(s) ? 'left'
     : ['identity', 'ready', 'done'].includes(s) ? 'bottom' : 'center';
   let paneAt = null;
   function paneRect() {
@@ -300,7 +300,7 @@ function createStage(canvas, card) {
     if (scene === 'blank') tokens.forEach(tk => { tk.b.to(W / 2, H * 0.42); tk.b.ts = 0.55; tk.b.ta = 0; });
     act.forEach((tk, i) => {
       const b = tk.b, h = harnessState(tk.id), u = i - mid;
-      if (scene === 'blank' || (prevScene !== 'mode' && sdt < 0.25 + i * 0.14)) { b.to(W / 2, H * 0.42); b.ts = 0.55; b.ta = 0; return; }
+      if (scene === 'blank' || sdt < 0.25 + i * 0.14) { b.to(W / 2, H * 0.42); b.ts = 0.55; b.ta = 0; return; }
       const arch = mid > 0 ? 22 * (1 - (u / mid) ** 2) : 0;
       b.to(W / 2 + u * gap, y - arch);
       b.ts = 1; b.ta = h.installed === false ? 0.38 : h.connected ? 1 : 0.62;
@@ -1066,245 +1066,6 @@ function createStage(canvas, card) {
     text(data.name || 'blank', x, tile.y + 68 * breathe + 46, `500 30px "Inter Tight", Inter, sans-serif`, INK(0.9), 'center', tile.a);
   }
 
-  // =========================================================================
-  // Scene 0: how you work. Standard: three harnesses, each over its own threads, all written to one
-  // ground truth. State: Codex and Antigravity fold into Pi, Claude steps behind it, the threads
-  // become one, and inside it older context settles into receipts while ground truth keeps everything.
-  // =========================================================================
-  const UI = 'Inter, sans-serif';
-  const CLASSIC = ['claude', 'codex', 'antigravity'];
-  const modeS = { m: body(0, 0, { k: 64, z: 0.84 }) };   // m.x springs 0 (Standard) -> 1 (State)
-  function modeGeometry() {
-    const A = freeArea(), r = tokenR();
-    const w = A.x1 - A.x0, h = A.y1 - A.y0, cx = (A.x0 + A.x1) / 2;
-    const cw = Math.max(240, Math.min(w - 4, 560));
-    const pill = h >= 330;
-    const tight = h < 420, barH = tight ? 44 : 48, pillH = pill ? (tight ? 44 : 52) : 6, headH = pillH + r * 2.6 + (tight ? 24 : 32), tailH = (tight ? 22 : 28) + barH;
-    const cardH = clamp(h - headH - tailH, 92, 208);
-    const top = A.y0 + Math.max(0, (h - (headH + cardH + tailH)) / 2);
-    const gap = clamp(cw * 0.028, 8, 16), tw = (cw - gap * 2) / 3, x0 = cx - cw / 2;
-    return { r, cx, cw, x0, pill, pillY: top + 14, yT: top + pillH + r * 1.3, cardY: top + headH, cardH, barY: top + headH + cardH + tailH - barH, barH,
-             gap, tw, slotX: i => x0 + i * (tw + gap) + tw / 2 };
-  }
-  function layoutMode(sdt) {
-    const G = modeGeometry(), on = data.stateMode ? 1 : 0, r = G.r;
-    modeS.m.to(on, 0);
-    CLASSIC.forEach((id, i) => {
-      const tk = tokenOf(id), b = tk.b;
-      if (sdt < 0.12 + i * 0.1 && prevScene === 'blank') { b.to(G.slotX(i), G.yT + 18); b.ts = 0.6; b.ta = 0; return; }
-      if (!on) { b.to(G.slotX(i), G.yT); b.ts = 1; b.ta = 1; }
-      else if (id === 'claude') { b.to(G.cx - r * 1.96 - 24, G.yT - r * 0.2); b.ts = 0.66; b.ta = 0.9; }
-      else { b.to(G.cx + (i - 1) * 4, G.yT); b.ts = 0.42; b.ta = 0; }
-      tk.glow += (0 - tk.glow) * 0.06; tk.ink += (1 - tk.ink) * 0.08;
-    });
-    const pi = tokenOf('pi');
-    if (on) { pi.b.to(G.cx, G.yT); pi.b.ts = 1.3; pi.b.ta = 1; }
-    else { pi.b.to(G.cx, G.yT); pi.b.ts = 0.5; pi.b.ta = 0; }
-    pi.glow += (on * 0.7 - pi.glow) * 0.06; pi.ink += (1 - pi.ink) * 0.08;
-    focus.tx = G.cx; focus.ty = (G.yT + G.barY) / 2; focus.ta = 1;
-  }
-  function hair(x0, y0, x1, y1, a, { dash = false, u = -1 } = {}) {
-    if (a <= 0.01) return;
-    const dy = y1 - y0, pt = cubic(x0, y0, x0, y0 + dy * 0.5, x1, y1 - dy * 0.5, x1, y1);
-    ctx.save();
-    ctx.globalAlpha *= a;
-    if (dash) ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.bezierCurveTo(x0, y0 + dy * 0.5, x1, y1 - dy * 0.5, x1, y1);
-    ctx.strokeStyle = INK(0.2); ctx.lineWidth = 1.2; ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = INK(0.26);
-    ctx.beginPath(); ctx.arc(x0, y0, 1.7, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x1, y1, 1.7, 0, Math.PI * 2); ctx.fill();
-    if (u >= 0) packet(pt, u);
-    ctx.restore();
-  }
-  function drawMode(t) {
-    const G = modeGeometry(), r = G.r, M = fade.mode;
-    const m = modeS.m.x, mc = clamp(m), sA = clamp(1 - mc * 1.7), tA = clamp((mc - 0.4) / 0.6);
-    const px = mouse.sx * 6, py = mouse.sy * 4;
-    const { cx, cw, x0, tw, cardY, cardH, barY, barH } = G;
-    const pi = tokenOf('pi');
-    ctx.save();
-    ctx.globalAlpha = M;
-
-    // the caption pill
-    if (G.pill) {
-      const F = `500 11.5px ${UI}`, a = 'Three harnesses · separate threads', b = 'One Pi Durable thread · shared history';
-      ctx.font = F;
-      const pw = lerp(ctx.measureText(a).width, ctx.measureText(b).width, mc) + 28;
-      glassRect(cx - pw / 2, G.pillY - 13, pw, 26, 13, { lift: 0, body: 0.5 });
-      text(a, cx, G.pillY + 0.5, F, INK(0.72), 'center', sA);
-      text(b, cx, G.pillY + 0.5, F, INK(0.78), 'center', tA);
-    }
-
-    // harness -> its thread
-    CLASSIC.forEach((id, i) => {
-      const b = tokenOf(id).b;
-      hair(b.x + mouse.sx * 10, b.y + r * b.s + 9, G.slotX(i) + px, cardY + py - 4, b.a * sA, { u: (t / 2.2 + i * 0.31) % 1 });
-    });
-    hair(pi.b.x + mouse.sx * 10, pi.b.y + r * pi.b.s + 9, cx + px, cardY + py - 4, pi.b.a * tA, { u: (t / 1.9) % 1 });
-
-    // State: Claude behind Pi on a dashed arc, the other subscriptions inside it
-    if (tA > 0.01) {
-      const c = tokenOf('claude').b, cxC = c.x + mouse.sx * 10, pxP = pi.b.x + mouse.sx * 10, pr = r * pi.b.s, cr = r * c.s;
-      const ax = cxC + cr * 0.5, ay = c.y - cr - 5, bx = pxP - pr * 0.74, by = pi.b.y - pr * 0.74 - 5;
-      ctx.save();
-      ctx.globalAlpha *= tA;
-      ctx.setLineDash([3, 4]); ctx.lineDashOffset = -t * 5;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo((ax + bx) / 2 - 4, Math.min(ay, by) - r * 0.62, bx, by);
-      ctx.strokeStyle = INK(0.34); ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.restore();
-      text('background', cxC, c.y + cr + 17, `500 10.5px ${UI}`, INK(0.56), 'center', tA);
-      text('specialist', cxC, c.y + cr + 30, `500 10.5px ${UI}`, INK(0.56), 'center', tA);
-      text('GPT · Gemini', pxP + pr + 16, pi.b.y - 7, `500 10.5px ${UI}`, INK(0.62), 'left', tA);
-      text('inside Pi', pxP + pr + 16, pi.b.y + 7, `500 10.5px ${UI}`, INK(0.46), 'left', tA);
-      // the luminous seat under Pi
-      const hx = pxP, hy = pi.b.y + Math.sin(t * 0.8 + 3 * 2.1) * 3 + mouse.sy * 6;
-      const halo = ctx.createRadialGradient(hx, hy, pr * 0.7, hx, hy, pr * 2.1);
-      halo.addColorStop(0, rgba(ACCENT, 0.3 * tA * pi.b.a)); halo.addColorStop(1, rgba(ACCENT, 0));
-      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(hx, hy, pr * 2.1, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(hx, hy, pr + 4.5, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(ACCENT, (0.5 + 0.18 * Math.sin(t * 1.5)) * tA * pi.b.a); ctx.lineWidth = 1.4; ctx.stroke();
-    }
-
-    // thread -> ground truth
-    const gy0 = cardY + cardH + py + 4, gy1 = barY + py * 0.6 - 4;
-    for (let i = 0; i < 3; i++) hair(G.slotX(i) + px, gy0, G.slotX(i) + px, gy1, sA, { u: (t / 1.7 + i * 0.4) % 1 });
-
-    // the side threads slide into the middle one, which widens into the one thread
-    const threadCard = (i, x, w, a, lift) => {
-      if (a <= 0.01) return;
-      const id = CLASSIC[i], y = cardY + py;
-      ctx.save();
-      ctx.globalAlpha *= a;
-      glassRect(x, y, w, cardH, 13, { lift, body: 0.58 });
-      if (sA > 0.01) {
-        ctx.save();
-        ctx.globalAlpha *= sA;
-        rr(x, y, w, cardH, 13); ctx.clip();
-        ctx.fillStyle = id === 'codex' ? INK(0.8) : HARN[i].color;
-        ctx.beginPath(); ctx.arc(x + 14, y + 16, 3, 0, Math.PI * 2); ctx.fill();
-        text(fitText(harnessName(id), `500 11px ${UI}`, w - 32), x + 23, y + 16.5, `500 11px ${UI}`, INK(0.74), 'left');
-        ctx.fillStyle = INK(0.07); ctx.fillRect(x + 12, y + 29, w - 24, 1);
-        const rnd = seeded(1171 + i * 7919), n = Math.max(2, Math.floor((cardH - 48) / 15));
-        const live = ((t / 3.2 + i * 0.37) % 1);
-        for (let j = 0; j < n; j++) {
-          const ry = y + 42 + j * 15, mine = j % 3 === (i % 3), wd = (w - 26) * (mine ? 0.3 + rnd() * 0.2 : 0.5 + rnd() * 0.42);
-          const g = j === n - 1 ? ease(live * 1.6) * clamp((1 - live) * 6) : 1;
-          if (mine) { ctx.fillStyle = INK(0.3 * g); rr(x + w - 13 - wd, ry - 3, wd, 6, 3); ctx.fill(); }
-          else { ctx.fillStyle = INK(0.13 * g); rr(x + 13, ry - 2.5, wd * (j === n - 1 ? ease(live * 1.6) : 1), 5, 2.5); ctx.fill(); }
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    };
-    const sideA = Math.pow(1 - mc, 1.4);
-    threadCard(0, lerp(x0, x0 + tw + G.gap, mc) + px, tw, sideA, 0.12);
-    threadCard(2, lerp(x0 + 2 * (tw + G.gap), x0 + tw + G.gap, mc) + px, tw, sideA, 0.12);
-    const X = lerp(x0 + tw + G.gap, x0, m) + px, CW = Math.max(40, lerp(tw, cw, m)), Y = cardY + py;
-    threadCard(1, X, CW, 1, 0.12 + 0.3 * mc);
-
-    // inside the one thread: the State workbench. New context arrives on the right; the oldest
-    // block shrinks to a receipt on the left. Nothing leaves ground truth.
-    const P = 2.5, phi = t / P, K = Math.floor(phi);
-    if (tA > 0.01) {
-      ctx.save();
-      ctx.globalAlpha *= tA;
-      rr(X, Y, CW, cardH, 13); ctx.clip();
-      drawMark('pi', X + 18, Y + 16, 12, '#121212');
-      text('one', X + 30, Y + 16.5, `600 11.5px ${UI}`, INK(0.82), 'left');
-      text(fitText('one continuous thread', `500 10px ${MONO}`, CW - 80), X + CW - 14, Y + 16.5, `500 10px ${MONO}`, INK(0.44), 'right');
-      ctx.fillStyle = INK(0.07); ctx.fillRect(X + 12, Y + 29, CW - 24, 1);
-      const by = Y + 38, bh = cardH - 38 - 12;
-      const trayW = clamp(CW * 0.26, 78, 148), trayX = X + 12, trayY = by + 16, trayH = bh - 16;
-      const lx0 = trayX + trayW + 14, lx1 = X + CW - 12, sg = 8, bw = (lx1 - lx0 - sg * 2) / 3;
-      text('receipts', trayX + 2, by + 5, `500 9.5px ${MONO}`, INK(0.46), 'left');
-      text('working context', lx0 + 1, by + 5, `500 9.5px ${MONO}`, INK(0.46), 'left');
-      trayWell(trayX, trayY, trayW, trayH, 9, 1);
-      const rh = 13, rg = 5, maxR = Math.max(1, Math.floor((trayH - 9) / (rh + rg)));
-      const liveRect = s => [lx1 - bw - s * (bw + sg), trayY, bw, trayH];
-      const recRect = j => [trayX + 7, trayY + 7 + j * (rh + rg), trayW - 14, rh];
-      for (let n = K - 3 - maxR - 1; n <= K; n++) {
-        const a = phi - n, fl = Math.floor(a), fr = a - fl, e = ease(fr / 0.42);
-        const rnd = seeded((n + 9) * 7919 + 13); rnd(); rnd();
-        let R, k = 0, al = 1;           // k: 0 a full block, 1 a receipt
-        if (a < 1) { R = liveRect(0); al = clamp((fr - 0.14) / 0.3); R[0] += bw * 0.5 * (1 - ease(fr / 0.5)); }
-        else if (a < 3) R = liveRect(fl - 1 + e);
-        else if (a < 4) {
-          k = ease(fr / 0.6);
-          const A0 = liveRect(2), B0 = recRect(0);
-          R = A0.map((v, q) => lerp(v, B0[q], k));
-        } else {
-          const j = fl - 4 + e; k = 1; R = recRect(j); al = clamp(maxR - j);
-        }
-        if (al <= 0.01) continue;
-        const [bx, byy, w, h] = R;
-        ctx.save();
-        ctx.globalAlpha *= al;
-        if (k < 1) glassRect(bx, byy, w, h, lerp(9, 4, k), { lift: 0.08, body: 0.66, a: 1 - k * 0.5 });
-        if (k > 0.3) {
-          const ra = clamp((k - 0.3) / 0.7);
-          ctx.save(); ctx.globalAlpha *= ra;
-          rr(bx, byy, w, h, 4.5); ctx.fillStyle = 'rgba(255,255,255,0.78)'; ctx.fill();
-          ctx.strokeStyle = INK(0.12); ctx.lineWidth = 1; ctx.stroke();
-          ctx.fillStyle = rgba(ACCENT, 0.95); ctx.beginPath(); ctx.arc(bx + 8, byy + h / 2, 2.2, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = INK(0.2); rr(bx + 15, byy + h / 2 - 2, (w - 24) * (0.45 + rnd() * 0.45), 4, 2); ctx.fill();
-          ctx.restore();
-        }
-        if (k < 0.7) {
-          const ca = 1 - k / 0.7, rows = Math.max(2, Math.min(6, Math.floor((trayH - 26) / 11)));
-          ctx.save(); ctx.globalAlpha *= ca;
-          ctx.fillStyle = a < 1 ? rgba(ACCENT, 0.95) : INK(0.34);
-          rr(bx + 9, byy + 9, 5, 5, 1.6); ctx.fill();
-          ctx.fillStyle = INK(0.2); rr(bx + 19, byy + 9.5, Math.min(w - 30, 34), 4, 2); ctx.fill();
-          for (let q = 0; q < rows; q++) {
-            const wr = (w - 18) * (0.45 + rnd() * 0.5), typed = a < 1 ? clamp(fr * (rows + 1.5) - q) : 1;
-            ctx.fillStyle = INK(0.12); rr(bx + 9, byy + 22 + q * 11, wr * typed, 4.5, 2.2); ctx.fill();
-          }
-          ctx.restore();
-        }
-        // the soft cobalt pulse as a block becomes its receipt
-        if (a >= 3 && a < 4) {
-          const pa = Math.sin(clamp(fr / 0.95) * Math.PI) * 0.75;
-          rr(bx - 2.5, byy - 2.5, w + 5, h + 5, lerp(11, 6.5, k)); ctx.strokeStyle = rgba(ACCENT, pa); ctx.lineWidth = 1.5; ctx.stroke();
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-      // written verbatim (down), retrievable through its receipt (up)
-      const fr = phi - K;
-      hair((lx0 + lx1) / 2, gy0, (lx0 + lx1) / 2, gy1, tA, { u: clamp(fr / 0.6) < 1 ? fr / 0.6 : -1 });
-      hair(trayX + trayW / 2, gy0, trayX + trayW / 2, gy1, tA, { dash: true, u: fr > 0.45 ? 1 - (fr - 0.45) / 0.55 : -1 });
-    }
-
-    // ground truth: one steady ledger under everything, in either mode
-    const BX = x0 + px * 0.6, BY = barY + py * 0.6;
-    if (mc > 0.01) {
-      ctx.save();
-      ctx.shadowColor = rgba(ACCENT, 0.6 * mc); ctx.shadowBlur = 20 + 4 * Math.sin(t * 1.3);
-      rr(BX + 2, BY + 2, cw - 4, barH - 4, 13); ctx.fillStyle = rgba(ACCENT, 0.22 * mc); ctx.fill();
-      ctx.restore();
-    }
-    glassRect(BX, BY, cw, barH, 14, { lift: 0.2 + 0.2 * mc, body: 0.66 });
-    rr(BX + 0.5, BY + 0.5, cw - 1, barH - 1, 13.5); ctx.strokeStyle = rgba(ACCENT, (0.45 + 0.12 * Math.sin(t * 1.3)) * mc); ctx.lineWidth = 1.2; ctx.stroke();
-    text('Ground truth', BX + 16, BY + barH / 2 - 8, `600 11.5px ${UI}`, INK(0.84), 'left');
-    const note = (s, a) => text(fitText(s, `500 10px ${MONO}`, cw - 128), BX + cw - 16, BY + barH / 2 - 7.5, `500 10px ${MONO}`, INK(0.48), 'right', a);
-    note('every thread, verbatim', sA);
-    note('verbatim · nothing lost', tA);
-    ctx.save();
-    rr(BX + 14, BY + barH / 2 + 2, cw - 28, 14, 3); ctx.clip();
-    const step = 9, off = (t * 5) % step, base = Math.floor(t * 5 / step), cols = Math.ceil((cw - 28) / step) + 1;
-    for (let q = 0; q <= cols; q++) {
-      const idx = base + q, rnd = seeded((idx + 3) * 7919 + 5), wv = (rnd(), rnd(), rnd()), x = BX + 14 + q * step - off;
-      const edge = clamp((x - BX - 14) / 22) * clamp((BX + cw - 14 - x) / 22);
-      const c = mixc(hex(HARN[idx % 3].color), pal.ink, 0.25 + 0.75 * mc);
-      ctx.fillStyle = rgba(c, lerp(0.62, 0.3, mc) * edge * (0.55 + 0.45 * wv));
-      rr(x, BY + barH / 2 + 6, 5, 5, 1.6); ctx.fill();
-    }
-    ctx.restore();
-    ctx.restore();
-  }
-
   // ---------- the loop ----------
   let last = performance.now();
   function frame(now) {
@@ -1316,9 +1077,8 @@ function createStage(canvas, card) {
     mouse.sx += (mouse.x - mouse.sx) * 0.04; mouse.sy += (mouse.y - mouse.sy) * 0.04;
 
     act = activeTokens();
-    if (scene !== 'mode') tokens.forEach(tk => { if (!act.includes(tk)) { tk.b.ta = 0; tk.b.ts = 0.5; tk.glow *= 0.9; } });
+    tokens.forEach(tk => { if (!act.includes(tk)) { tk.b.ta = 0; tk.b.ts = 0.5; tk.glow *= 0.9; } });
     if (scene === 'blank' || scene === 'agents') layoutAgents(sdt);
-    else if (scene === 'mode') layoutMode(sdt);
     else if (scene === 'memory') layoutMemory();
     else if (scene === 'mcp') layoutMcp(sdt);
     else if (scene === 'phone') layoutPhone(sdt);
@@ -1338,7 +1098,6 @@ function createStage(canvas, card) {
     fade.phone += ((scene === 'phone' ? 1 : 0) - fade.phone) * fk;
     fade.scan += ((scene === 'scan' ? 1 : 0) - fade.scan) * fk;
     fade.fil += ((scene === 'agents' ? 1 : 0) - fade.fil) * fk;
-    fade.mode += ((scene === 'mode' ? 1 : 0) - fade.mode) * fk;
     focus.x += ((focus.tx ?? focus.x) - focus.x) * (1 - Math.exp(-dt * 2.5));
     focus.y += ((focus.ty ?? focus.y) - focus.y) * (1 - Math.exp(-dt * 2.5));
     focus.a += ((focus.ta ?? 1) - focus.a) * (1 - Math.exp(-dt * 2));
@@ -1352,7 +1111,6 @@ function createStage(canvas, card) {
       stepBody(mcpState.hub, h);
       stepBody(phoneState.comp, h);
       stepBody(phoneState.mob, h);
-      stepBody(modeS.m, h);
       [...out.tiles, ...out.repos].forEach(x => stepBody(x.b, h));
       [out.trayA, out.sizeA, tile].forEach(b => stepBody(b, h));
     }
@@ -1364,7 +1122,6 @@ function createStage(canvas, card) {
     if (fade.mem > 0.01) drawMemory(t, dt);
     if (fade.mcp > 0.01 || mcpState.nodes.some(nd => nd.b.a > 0.02)) drawMcp(t, dt);
     if (fade.phone > 0.01 || phoneState.comp.a > 0.02) drawPhone(t, dt);
-    if (fade.mode > 0.01) drawMode(t);
     drawFilaments(t);
     drawTokens(t);
     if (tile.a > 0.01) drawIdentity(t, dt);
@@ -1458,7 +1215,7 @@ async function runOnboarding() {
 
   const st = {
     harnesses: [], chosen: null, memory: { totalNew: 0, totalExisting: 0, byHarness: {} }, scan: { clusters: [], totalRepos: 0 }, mcps: { existing: [], discovered: [] }, pair: { tailscale: false, origin: null, port: 5070 }, platform: { os: 'linux', label: 'Linux', host: 'This computer' },
-    scene: 'agents', step: 'mode', stateMode: false, mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
+    scene: 'agents', step: 'pick', stateMode: false, mode: null, customDir: '', toDir: '', customItems: null, customRepos: null, mcpItems: null, mcpUnified: false, phoneConnected: false, phoneOs: '', shape: 'round', name: '', iconVer: 0, iconImg: null, unified: false, importing: false, done: false,
     ws: null, thread: null, last: 0, kickRef: null, mine: new Set(), busy: false, doing: '', live: '', applied: '', voice: false, hadReply: false, turnMsg: false, pendingAsks: [],
   };
 
@@ -1530,7 +1287,7 @@ async function runOnboarding() {
     setTimeout(() => { card.className = cls; build(); fit(); requestAnimationFrame(() => inner.classList.remove('out')); }, 260);
   }
   function progress() {
-    const at = st.step === 'mode' ? -1 : st.done ? TOPICS.length : Math.max(0, TOPICS.indexOf(['workbench', 'organize', 'custom'].includes(st.scene) ? 'outputs' : st.scene === 'done' ? 'identity' : st.scene));
+    const at = st.done ? TOPICS.length : Math.max(0, TOPICS.indexOf(['workbench', 'organize', 'custom'].includes(st.scene) ? 'outputs' : st.scene === 'done' ? 'identity' : st.scene));
     stepsEl.replaceChildren(...TOPICS.map((_, i) => {
       const d = document.createElement('span');
       d.className = 'ob-dot' + (i === at ? ' active' : i < at ? ' done' : '');
@@ -1543,13 +1300,13 @@ async function runOnboarding() {
   // Clicking a floating agent orb on the canvas picks it (before chat) or switches the live guide (during chat).
   const stageEl = document.getElementById('stage');
   stageEl.addEventListener('pointermove', e => {
-    const id = st.step === 'mode' ? null : stage.hitToken(e.clientX, e.clientY);
+    const id = stage.hitToken(e.clientX, e.clientY);
     const h = id && st.harnesses.find(x => x.id === id);
     const clickable = Boolean(h && (!st.thread ? h.installed : (h.signedIn && id !== st.chosen)));
     stageEl.style.cursor = clickable ? 'pointer' : '';
   });
   stageEl.addEventListener('click', e => {
-    const id = st.step === 'mode' ? null : stage.hitToken(e.clientX, e.clientY);
+    const id = stage.hitToken(e.clientX, e.clientY);
     if (!id) return;
     const h = st.harnesses.find(x => x.id === id);
     if (!h) return;
@@ -1560,65 +1317,6 @@ async function runOnboarding() {
       switchGuide(id);
     }
   });
-
-  // ---------- step 0: how to work. The picture answers as you choose; nothing is saved until Continue. ----------
-  const MODES = [
-    [false, 'Standard', 'Default', 'Claude Code, Codex & Antigravity in separate threads. Immediate value with the agents you already use.'],
-    [true, 'State', 'Experimental', 'One continuous Pi Durable thread that manages its own working memory. Switch back anytime. On your return, Pi can catch up from the threads that changed.'],
-  ];
-  function modeView() {
-    st.step = 'mode';
-    progress();
-    stage.setPane(null);
-    stage.setScene('mode', { stateMode: st.stateMode });
-    inner.className = 'ob-inner';
-    inner.innerHTML = `
-      <h1 class="roomy">How do you want to work?</h1>
-      <div class="rows" role="radiogroup" aria-label="Workspace mode">${MODES.map(([on, title, tag, desc]) => `
-        <button type="button" class="choice-card" role="radio" data-state="${on ? 1 : 0}">
-          <span class="c-title">${title}<span class="c-tag">${tag}</span></span>
-          <span class="c-desc">${esc(desc)}</span>
-        </button>`).join('')}
-      </div>
-      <div id="signin-slot"></div>
-      <div class="ob-actions"><button class="ob-btn primary wide" id="mode-next">Continue</button></div>`;
-    const cards = [...inner.querySelectorAll('.choice-card')];
-    const paint = () => cards.forEach(c => {
-      const on = (c.dataset.state === '1') === st.stateMode;
-      c.classList.toggle('selected', on);
-      c.setAttribute('aria-checked', String(on));
-    });
-    cards.forEach(c => { c.onclick = () => { st.stateMode = c.dataset.state === '1'; stage.updateData({ stateMode: st.stateMode }); paint(); }; });
-    paint();
-    inner.querySelector('#mode-next').onclick = commitMode;
-    fit();
-  }
-  async function commitMode() {
-    const btn = inner.querySelector('#mode-next');
-    btn.disabled = true;
-    const r = await fetch('/state-mode', {
-      method: 'POST',
-      headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ enabled: st.stateMode }),
-    }).then(x => x.ok ? x.json() : null, () => null);
-    if (!r) {
-      btn.disabled = false;
-      inner.querySelector('#signin-slot').innerHTML = '<div class="signin-box" style="margin-top:0">blank did not answer. Try again.</div>';
-      return;
-    }
-    st.stateMode = Boolean(r.enabled);
-    if (Array.isArray(r.harnesses)) st.harnesses = r.harnesses;
-    st.chosen = st.stateMode
-      ? (st.harnesses.find(h => h.id === 'pi' && h.signedIn)?.id ?? null)
-      : (st.harnesses.find(h => h.signedIn && h.role !== 'worker')?.id ?? null);
-    st.model = '';
-    st.step = 'pick';
-    swap(pickView, 'ob-card at-agents');
-  }
-  function changeMode() {
-    clearInterval(signinPoll); signinPoll = null; st.signingIn = null;
-    swap(modeView, 'ob-card at-left');
-  }
 
   // ---------- step 1: sign in to the agent that will set you up ----------
   function pickView() {
@@ -1632,7 +1330,6 @@ async function runOnboarding() {
     const name = st.chosen ? harnessName(st.chosen) : '';
     inner.className = 'ob-inner';
     inner.innerHTML = `
-      <button type="button" class="ob-backlink" id="mode-back">← Change mode</button>
       <h1>${st.stateMode ? 'Sign in to Pi' : 'Choose your guide'}</h1>
       <p class="lead">${st.stateMode
         ? (signed ? 'Pi is ready. Setup will continue in the same single thread you’ll keep using.' : 'Sign in to a subscription inside Pi to begin. Claude Code below is optional for background tasks.')
@@ -1642,7 +1339,6 @@ async function runOnboarding() {
       <div id="model-slot"></div>
       <div id="signin-slot"></div>
       <div class="ob-actions"><button class="ob-btn primary wide" id="next-btn" ${st.chosen ? '' : 'disabled'}>${st.chosen ? `Begin with ${esc(name)}` : 'Begin'}</button></div>`;
-    inner.querySelector('#mode-back').onclick = changeMode;
     const list = inner.querySelector('#agent-list'), slot = inner.querySelector('#signin-slot'), modelSlot = inner.querySelector('#model-slot');
     renderSigninSlot(slot);
     renderModelSlot(modelSlot);
@@ -2393,12 +2089,12 @@ Start now: greet me in one sentence that says what blank is, then begin with wha
     location.href = '/';
   }
 
-  // Open on nothing but the lit ground for a breath, then ask the first question: how to work.
+  // Open on nothing but the lit ground for a breath, then invite the three harnesses in.
   stage.setScene('blank', {});
   const opened = performance.now();
   await fetchState();
   await new Promise(r => setTimeout(r, Math.max(0, 900 - (performance.now() - opened))));
-  card.className = 'ob-card at-left';
-  modeView();
+  card.className = 'ob-card at-agents';
+  pickView();
   requestAnimationFrame(() => inner.classList.remove('out'));
 }

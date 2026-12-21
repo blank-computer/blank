@@ -2042,11 +2042,16 @@ function buildSettingsContent() {
   };
   const stateRow = h('div', 'rowi');
   stateRow.append(h('span', 'icon state-ico'), h('span', 'lab', 'One-thread Pi mode'), stateSeg);
+  const stateAbout = h('div', null,
+    h('p', 'hint', 'Standard (Off): separate threads with Claude Code, Codex and Antigravity — recommended for most workflows.'),
+    h('p', 'hint', 'State (On): replaces the thread list with one continuous Pi Durable conversation that manages its own working context — releasing finished turns and pulling originals back from verbatim history when needed.'),
+    h('p', 'hint', 'Reversible anytime: switching Off restores all your separate threads untouched. When you switch back On, your first message includes a short index of threads that changed while you were away.'),
+  );
   const pages = {
     agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
     state: ['State (Experimental)', [
       subcard(null, stateRow),
-      h('p', 'hint page-note', 'On: one conversation powered by Pi Durable. Off: separate threads with your native agents. When you return, your first message brings a short index of threads that changed. Pi can look up what matters.'),
+      subcard('What is State?', stateAbout),
       statePiCard,
     ]],
     voice: ['Dictation', [subcard('Local voice', localVoice)]],

@@ -2921,10 +2921,13 @@ function usageCard(c) {
   card.draw = () => {
     const rows = [...limitsOf()].filter(([id, l]) => id !== 'pi' && l?.windows.length).slice(0, 3);
     if (!rows.length) { drumSay(card, ''); return card.body.replaceChildren(h('p', 'dc-say', 'No numbers yet. They arrive with the first turn of each agent.')); }
-    const soonest = rows.flatMap(([, l]) => l.windows).filter(w => w.resets > Date.now()).sort((a, b) => a.resets - b.resets)[0];
+    // The week is what the drum shows, one line an agent (the longest window where there is no weekly one); the
+    // shorter windows are on the Usage page.
+    const week = l => [...l.windows].sort((a, b) => (/^week/i.test(b.name) - /^week/i.test(a.name)) || ((spanOf(b.name) ?? 0) - (spanOf(a.name) ?? 0)))[0];
+    const soonest = rows.map(([, l]) => week(l)).filter(w => w.resets > Date.now()).sort((a, b) => a.resets - b.resets)[0];
     drumSay(card, soonest ? `resets ${when(soonest.resets)}` : '');
     card.body.replaceChildren(...rows.map(([id, l]) => {
-      const w = [...l.windows].sort((a, b) => b.used - a.used)[0], left = leftOf(w);
+      const w = week(l), left = leftOf(w);
       const el = h('div', `use${left < 20 ? ' high' : ''}`), name = h('span', 'use-a', harnessName(id)), bar = h('div', 'use-bar'), fill = h('i');
       name.append(h('span', null, w.name));
       fill.style.width = `${left}%`;

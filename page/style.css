@@ -912,3 +912,8 @@ button.app-chip:hover { background: var(--fill-2); color: var(--ink); }
 .sites.agent-live::before { animation: browser-glimmer 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .sites.agent-live::before { animation: none; } }
 @media (min-width: 760px) { #bar-browser { display: none !important; } }
+
+/* Two ordinary rows become one question with its source. */
+.ln-question { height: calc(2 * var(--ln)); }
+.ln-question .ln-a { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.ln-question small { display: block; margin-bottom: 4px; font: 500 12px/1.25 var(--ui); color: var(--accent-mark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

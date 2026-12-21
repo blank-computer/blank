@@ -332,13 +332,13 @@ function drawDash() {
       $('threads').replaceChildren(...shelf.map(quietRow));
     }
   } else lastShelfSig = '';
-  drawWaiting();
+  const waiting = drawWaiting();
   const realCount = state.threads.filter(t => !t.parent && !t.archived && t.last).length;
   const fb = $('feedback');
   if (fb) fb.hidden = state.feedbackDismissed !== false || realCount < 10;
   const empty = !busy.length && !shelf.length;
   $('invite').hidden = !empty;
-  drumThreads = { busy, shelf, waiting: state.threads.filter(t => !t.archived).reduce((n, t) => n + t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0), 0) };
+  drumThreads = { busy, shelf, waiting };
   drawDrum('threads');
 }
 
@@ -385,6 +385,7 @@ function drawWaiting() {
   };
   $('waiting-cards').replaceChildren(...waiting.map(cardOf));
   $('offered-cards').replaceChildren(...offers.map(cardOf));
+  return waiting;
 }
 
 // An answer from a card, in the thread or on the dashboard; null with 'voice' records one.
@@ -2801,7 +2802,7 @@ function drumSwitch(c, then) {
   return b;
 }
 const drum = { cards: [], at: -1, key: 'threads', pos: 0, to: 0, vel: 0, raf: 0, h: 252, slot: 264, sig: '', read: 0, noClick: false };
-let drumThreads = { busy: [], shelf: [], waiting: 0 };
+let drumThreads = { busy: [], shelf: [], waiting: [] };
 // One line of a card: what leads it, its words, quieter words, and what stands at its end.
 function drumLine(lead, a, b, end, go) {
   const el = h(go ? 'button' : 'div', 'ln');
@@ -2829,25 +2830,27 @@ function drumCard(key, name, icon, open) {
   el.onclick = () => {
     const i = drum.cards.indexOf(card);
     if (i !== drum.at) return rollDrum(i);
-    if (key === 'threads' && !state.stateMode) return; // its lines are what open
     haptic('open');
     open();
   };
   return card;
 }
 function threadsCard() {
-  const card = drumCard('threads', 'Threads', null, () => { if (state.stateMode) openThread('one'); });
+  const card = drumCard('threads', 'Threads', null, () => state.stateMode ? openThread('one') : openPage('threads'));
   const add = h('button', 'icon plus dc-add');
   add.type = 'button';
   add.setAttribute('aria-label', 'New thread');
   add.onclick = e => { e.stopPropagation(); haptic('open'); newThread(); };
   card.draw = () => {
     const { busy, shelf, waiting } = drumThreads, all = [...busy, ...shelf];
-    if (state.stateMode) {
+    // Let an actual question take priority over a stopped run, even from a child thread.
+    const first = waiting.find(q => !q.stop) ?? waiting[0];
+    const preview = first && (first.question || ({ signin: 'Sign in to continue', limit: 'Usage limit reached', failed: 'Run failed' })[first.stop] || 'Run interrupted');
+    if (state.stateMode && !first) {
       const one = thread('one');
       card.lead.replaceChildren(mark('pi'));
       card.nameEl.textContent = one?.title || 'One';
-      drumSay(card, waiting ? 'Waiting on you' : one?.busy ? 'Working' : '', waiting || one?.busy ? 'accent' : null);
+      drumSay(card, one?.busy ? 'Working' : '', one?.busy ? 'accent' : null);
       card.acts.replaceChildren();
       const say = h('p', 'dc-say', one?.busy ? (one.doing?.text || 'Working…') : (one?.last?.text?.replace(/\s+/g, ' ') || 'One conversation that holds everything. Tap to step in.'));
       card.body.replaceChildren(say);
@@ -2856,20 +2859,29 @@ function threadsCard() {
     card.lead.replaceChildren(...[...new Set(all.map(t => t.harness))].slice(0, 3).map(id => mark(id)));
     card.nameEl.textContent = all.length ? `${all.length} ${all.length === 1 ? 'thread' : 'threads'}` : 'Threads';
     const fresh = shelf.filter(t => newestSeq(t) > (seen[t.id] ?? 0)).length;
-    if (waiting) drumSay(card, `${waiting} waiting`, 'accent');
+    if (first) drumSay(card, `${waiting.length} waiting`, 'accent');
     else if (busy.length) drumSay(card, `${busy.length} working`, 'accent');
     else drumSay(card, fresh ? `${fresh} new` : '', fresh ? 'deep' : null);
     card.acts.replaceChildren(add);
-    if (!all.length) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
-    // What does not fit, and what waits on him or was offered, is behind one quiet last line: the whole list.
-    const more = all.length > 4 || waiting > 0 || state.threads.some(t => !t.archived && t.asked.some(q => q.offer));
-    card.body.replaceChildren(...all.slice(0, more ? 3 : 4).map(t => {
+    if (!all.length && !first) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
+    const more = first || all.length > 4 || state.threads.some(t => !t.archived && t.asked.some(q => q.offer));
+    const lines = [];
+    if (first) {
+      const row = drumLine(mark(first.harness), preview, '', h('span', 'icon forward'), () => openThread(first.thread, first.seq));
+      row.classList.add('ln-question');
+      row.querySelector('.ln-a').prepend(h('small', null, first.title || 'New thread'));
+      lines.push(row);
+    }
+    const rest = all.filter(t => t.id !== first?.thread);
+    lines.push(...rest.slice(0, first ? 1 : more ? 3 : 4).map(t => {
       const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
       return drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
-    }), ...(more ? [drumLine(null, waiting ? `${waiting} waiting on you` : `All ${all.length} threads`, '', h('span', 'icon forward'), () => openPage('threads'))] : []));
+    }));
+    if (more) lines.push(drumLine(null, first ? 'All threads and questions' : `All ${all.length} threads`, '', h('span', 'icon forward'), () => openPage('threads')));
+    card.body.replaceChildren(...lines);
   };
   return card;
 }

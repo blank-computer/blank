@@ -226,7 +226,7 @@ function row(t, line, end, extra) {
 // An idle row swiped (or dragged on desktop) left or right glides out, collapses its space, and is put away;
 // a quick flick counts too, and anything short springs back.
 const archiving = new Set();
-function swipeAway(el, t) {
+function swipeAway(el, t, free) {
   let x0 = null, y0 = 0, t0 = 0, lastX = 0, lastT = 0, vx = 0, dx = 0, dir = 0, sideways = false;
   const reset = () => {
     x0 = null;
@@ -242,7 +242,7 @@ function swipeAway(el, t) {
     if (x0 == null) return;
     const mx = x - x0, my = y - y0;
     if (!sideways) {
-      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; } // vertical scroll
+      if ((Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) || (free && !free())) { x0 = null; return; } // vertical scroll, or the drum has the finger
       if (Math.abs(mx) > 10) { sideways = true; dir = mx > 0 ? 1 : -1; }
       else return;
     }
@@ -261,6 +261,7 @@ function swipeAway(el, t) {
     const flung = Math.abs(vx) > 0.38 && Math.sign(vx) === sign && Math.abs(dx) > 28;
     if (sideways && (Math.abs(dx) > w * 0.32 || flung)) {
       archiving.add(t.id);
+      haptic('open');
       const h0 = el.offsetHeight;
       el.style.height = `${h0}px`; el.style.minHeight = '0'; el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
       el.style.transition = 'transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.16s ease-out';
@@ -2942,7 +2943,10 @@ function threadsCard() {
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
-      return drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
+      const line = drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
+      // An idle thread is put away with a sideways swipe; the drum keeps to up and down.
+      if (!busy.includes(t)) { line.classList.add('ln-swipe'); swipeAway(line, t, () => !drum.drag?.moved); }
+      return line;
     }));
     card.body.replaceChildren(...lines);
   };
@@ -3172,13 +3176,16 @@ $('drum').addEventListener('pointerdown', e => {
   const moving = Boolean(drum.raf) && Math.abs(drum.pos - drum.to) > 0.02;
   haltDrum();
   drum.vel = 0;
-  drum.drag = { id: e.pointerId, y: e.clientY, pos: drum.pos, t: e.timeStamp, moved: false, caught: moving };
+  drum.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, pos: drum.pos, t: e.timeStamp, moved: false, caught: moving, row: !moving && Boolean(e.target.closest?.('.dc.at .ln-swipe')) };
 });
 $('drum').addEventListener('pointermove', e => {
   const g = drum.drag;
   if (!g || e.pointerId !== g.id) return;
   if (!g.moved) {
-    if (Math.abs(e.clientY - g.y) < 8) return;
+    // One axis a gesture: sideways on a thread's line is that line's swipe, and the drum lets go of it whole.
+    const dx = Math.abs(e.clientX - g.x), dy = Math.abs(e.clientY - g.y);
+    if (g.row && dx > 10 && dx > dy) { drum.drag = null; return; }
+    if (dy < 8) return;
     g.moved = true; g.y = e.clientY; g.t = e.timeStamp;
     try { $('drum').setPointerCapture(g.id); } catch {}
   }

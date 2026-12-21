@@ -240,19 +240,35 @@ button.ln:active { opacity: 0.6; }
 #drum-pips i.on { height: 16px; background: color-mix(in srgb, var(--ink) 78%, transparent); }
 @media (min-width: 760px) { #drum-pips { right: calc(50% - 250px); } }
 
-/* A page: what a card opens into. One header (back, its name, its own buttons) over one scroller, the card's material
-   grown to hold everything it has. */
+/* Calm frosted bottom-left thumb buttons: Settings appears only at the bottom of the drum; Back sits in the
+   exact same bottom-left thumb spot on every opened page (matching #comp-back inside threads). */
+.drum-fab, .page-fab {
+  position: fixed; z-index: 12;
+  left: max(18px, calc(50% - var(--col) / 2));
+  bottom: max(20px, calc(var(--shell-bottom, 0px) + env(safe-area-inset-bottom, 0px) + 18px));
+  width: 48px; height: 48px; border-radius: var(--r-pill);
+  background: rgb(252 251 250 / 0.86); -webkit-backdrop-filter: var(--frost-filter); backdrop-filter: var(--frost-filter);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.82), 0 8px 26px rgb(30 26 27 / 0.14); color: var(--ink);
+  transition: opacity 0.24s var(--ease-fluid), transform 0.28s var(--ease-fluid), background-color 0.16s;
+}
+.drum-fab { opacity: 0; pointer-events: none; transform: translateY(8px) scale(0.92); }
+.drum-fab.shown { opacity: 1; pointer-events: auto; transform: none; }
+.home.paged .drum-fab { opacity: 0; pointer-events: none; }
+@media (hover: hover) { .drum-fab:hover, .page-fab:hover { background: var(--frost-solid); } }
+.drum-fab:active, .page-fab:active { transform: scale(0.94); }
+
+/* A page: what a card opens into. Clean title header over one scroller; Back sits in the bottom-left thumb zone. */
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; animation: pageIn 0.34s var(--ease-fluid); }
 @keyframes pageIn { from { opacity: 0; transform: scale(0.96); } }
 .home:not(.paged) #dash { animation: drumIn 0.34s var(--ease-fluid); }
 @keyframes drumIn { from { opacity: 0; transform: scale(1.03); } }
-#page-head { flex: none; display: flex; align-items: center; gap: 4px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 10px 0 8px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
+#page-head { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 12px 0 20px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
 #page-head .icon { color: var(--muted); }
 @media (hover: hover) { #page-head .icon:hover { background: var(--fill); color: var(--ink); } }
 #page-title { flex: 1; min-width: 0; margin: 0; font: 500 17px/1.25 var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #page-acts { flex: none; display: inline-flex; align-items: center; gap: 2px; }
 #page-acts .expand::before { width: 19px; height: 19px; }
-#page-body { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
+#page-body { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 16px calc(86px + var(--shell-bottom, 0px) + env(safe-area-inset-bottom, 0px)); }
 #page-body > * { max-width: var(--col); margin: 0 auto; padding: 14px 16px 16px; border-radius: var(--c-surface); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: var(--frost-shadow); }
 #threads-page { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; }
 #threads-page > section { margin: 0; }
@@ -264,14 +280,19 @@ button.ln:active { opacity: 0.6; }
 #page-view .settings-rise { min-height: 240px; }
 #page-view .settings-list.away { position: absolute; inset: 0 0 auto 0; }
 #page-view .settings-page.in { position: relative; overflow: visible; }
-/* The page's own header is the one Back and the one title. */
+/* The page's own header is the one title and the bottom pill is the one Back. */
 #page-view .page-head { display: none; }
 .settings-cards { display: flex; flex-direction: column; gap: 12px; }
 .settings-cards .hint { margin: 0 4px; }
-.settings-cards .rowi > :is(.app-ico, img) { flex: none; width: 22px; height: 22px; }
-.settings-cards .rowi > .app-ico { display: block; background: currentColor; opacity: 0.8; -webkit-mask: var(--app-i) center / 20px no-repeat; mask: var(--app-i) center / 20px no-repeat; }
-.settings-cards .rowi > .icon > svg { width: 20px; height: 20px; display: block; }
-.settings-cards .rowi { padding-right: 14px; }
+.settings-cards .rowi { padding: 0 14px 0 0; gap: 8px; }
+.widget-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 4px 10px 14px; text-align: left; color: var(--ink); font: inherit; }
+.widget-go > :is(.app-ico, img) { flex: none; width: 22px; height: 22px; }
+.widget-go > .app-ico { display: block; background: currentColor; opacity: 0.8; -webkit-mask: var(--app-i) center / 20px no-repeat; mask: var(--app-i) center / 20px no-repeat; }
+.widget-go > .icon { flex: none; width: 22px; height: 22px; color: var(--muted); }
+.widget-go > .icon > svg { width: 20px; height: 20px; display: block; }
+.widget-go .lab { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc .ln-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 0; text-align: left; color: var(--ink); font: inherit; }
+.dc .ln-go:hover .ln-a { color: var(--accent-mark); }
 /* New thread: which agent. */
 .pick { display: flex; flex-direction: column; gap: 4px; }
 .pick button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border-radius: var(--c); font: 500 15px var(--ui); color: var(--ink); text-align: left; transition: background-color 0.16s; }

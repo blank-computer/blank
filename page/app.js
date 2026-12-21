@@ -1999,30 +1999,9 @@ function settingsPanel() {
     return page;
   };
   for (const [id, [title, els]] of Object.entries(pages)) mountPage(id, title, els);
-  // Cards: which cards are on the home drum, and the apps that have no card to show (opened from here).
-  const cardsBox = h('div', 'settings-cards');
-  const drawCards = () => {
-    const choices = drumChoices(), other = visibleApps(appsCache).filter(a => !a.card);
-    if (vals.cards) vals.cards.textContent = `${choices.filter(c => c.on).length + 2} on the drum`;
-    const toggles = group(...choices.map(c => {
-      const r = h('div', 'rowi');
-      r.append(drumIcon(c), h('span', 'lab', c.name), drumSwitch(c, drawCards));
-      return r;
-    }));
-    const open = other.length ? group(...other.map(a => {
-      const b = h('button', 'rowi');
-      b.type = 'button';
-      b.append(appIconEl(a), h('span', 'lab', a.name), h('span', 'val', 'Open'), h('span', 'icon forward'));
-      b.onclick = () => launchOrOpenApp(a);
-      return b;
-    })) : null;
-    cardsBox.replaceChildren(h('p', 'hint', 'Threads and Settings are always on the drum. Choose what else sits between them.'), toggles, ...(open ? [h('p', 'hint', 'Apps without a card open from here.'), open] : []));
-  };
-  mountPage('cards', 'Cards', [cardsBox]);
   const lookRow = ([icon, label, control]) => { const r = h('div', 'rowi'); control.classList.add('soft'); r.append(h('span', `icon ${icon}`), h('span', 'lab', label), control); return r; };
   list.append(
     group(row('agents', 'agents-ico', 'Agents'), row('state', 'state-ico', 'State'), row('voice', 'voice-ico', 'Dictation'), row('mcp', 'plug', 'MCP servers')),
-    group(row('cards', 'apps', 'Cards')),
     group(...look.map(lookRow)),
     group(row('instructions', 'doc-ico', 'Instructions'), row('devices', 'phone-ico', 'Devices')),
     pluginGroup,
@@ -2050,9 +2029,9 @@ function settingsPanel() {
     }
     pluginGroup.replaceChildren(...rows);
   });
-  drawValues(); drawCards();
+  drawValues();
   // Each time it opens it starts at its list.
-  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); drawCards(); hydrate(); }, syncStateMode, push, titleOf: id => shown[id]?.querySelector('.page-head h3')?.textContent };
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); hydrate(); }, syncStateMode, push, titleOf: id => shown[id]?.querySelector('.page-head h3')?.textContent };
   return settingsView;
 }
 function openSettings() {
@@ -2958,29 +2937,81 @@ function browserCard(c) {
   };
   return card;
 }
-function settingsCard() {
-  const card = drumCard('settings', 'Settings', h('span', 'icon cog'), () => openPage('settings'));
+function openChoice(c) {
+  haptic('open');
+  if (c.key === 'browser') return openBrowser();
+  openPage(c.key);
+}
+function widgetDrumLine(c) {
+  const row = h('div', 'ln');
+  const go = h('button', 'ln-go');
+  go.type = 'button';
+  const lead = h('span', 'ln-lead'); lead.append(drumIcon(c));
+  go.append(lead, h('span', 'ln-a', c.name));
+  go.onclick = e => { e.stopPropagation(); openChoice(c); };
+  const tail = h('span', 'ln-t'); tail.append(drumSwitch(c));
+  row.append(go, tail);
+  return row;
+}
+function widgetsCard() {
+  const card = drumCard('widgets', 'Widgets', h('span', 'icon apps'), () => openPage('widgets'));
   card.draw = () => {
+    const choices = drumChoices();
+    const active = choices.filter(c => c.on).length;
+    drumSay(card, `${active} on`);
     card.body.replaceChildren(
-      ...drumChoices().slice(0, 3).map(c => drumLine(drumIcon(c), c.name, '', drumSwitch(c))),
-      drumLine(h('span', 'icon cog'), 'All settings', '', h('span', 'icon forward')),
+      ...choices.slice(0, 3).map(widgetDrumLine),
+      drumLine(h('span', 'icon apps'), `All ${choices.length} widgets`, '', h('span', 'icon forward'), () => openPage('widgets')),
     );
   };
   return card;
 }
+let widgetsView = null;
+function widgetsPanel() {
+  if (widgetsView) return widgetsView;
+  const el = h('div', 'settings-cards');
+  const draw = () => {
+    const choices = drumChoices(), other = visibleApps(appsCache).filter(a => !a.card);
+    const toggles = h('div', 'sgroup');
+    for (const c of choices) {
+      const r = h('div', 'rowi'), go = h('button', 'widget-go');
+      go.type = 'button';
+      go.append(drumIcon(c), h('span', 'lab', c.name));
+      go.onclick = () => openChoice(c);
+      r.append(go, drumSwitch(c, draw));
+      toggles.append(r);
+    }
+    const open = other.length ? h('div', 'sgroup') : null;
+    if (open) for (const a of other) {
+      const b = h('button', 'rowi');
+      b.type = 'button';
+      b.append(appIconEl(a), h('span', 'lab', a.name), h('span', 'val', 'Open'), h('span', 'icon forward'));
+      b.onclick = () => launchOrOpenApp(a);
+      open.append(b);
+    }
+    el.replaceChildren(
+      h('p', 'hint', 'Tap a widget to open it directly, or switch it on to keep it on your home drum.'),
+      toggles,
+      ...(open ? [h('p', 'hint', 'Apps without a widget open from here.'), open] : []),
+    );
+  };
+  draw();
+  widgetsView = { title: 'Widgets', el, opened: draw };
+  return widgetsView;
+}
 function buildDrum() {
   const el = $('drum'), choices = drumChoices().filter(c => c.on);
   const sig = JSON.stringify([choices.map(c => [c.key, c.app]), state.stateMode]);
-  if (sig === drum.sig) return drum.cards.find(c => c.key === 'settings')?.draw();
+  if (sig === drum.sig) return drum.cards.find(c => c.key === 'widgets')?.draw();
   drum.sig = sig;
   for (const c of drum.cards) if (c.key.startsWith('app:')) { const v = appCards.get(c.key.slice(4)); if (v) v.onData = null; }
-  // Threads in the middle; the rest go, nearest first, to whichever side holds fewer (Settings is the last one below).
+  // Threads in the middle; the rest go, nearest first, to whichever side holds fewer (Widgets is the last one below).
   const above = [], below = [];
   for (const c of choices) {
     const card = c.app ? appCard(c) : c.key === 'usage' ? usageCard(c) : browserCard(c);
     if (above.length <= below.length) above.unshift(card); else below.push(card);
   }
-  drum.cards = [...above, threadsCard(), ...below, settingsCard()];
+  drum.cards = [...above, threadsCard(), ...below, widgetsCard()];
   el.replaceChildren(...drum.cards.map(c => c.el));
   $('drum-pips').replaceChildren(...drum.cards.map(() => h('i')));
   for (const c of drum.cards) { c.draw(); c.read?.(); }
@@ -3011,6 +3042,7 @@ function drawWheel(quiet) {
   drum.key = drum.cards[at].key;
   drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === at); c.el.setAttribute('aria-current', String(i === at)); });
   [...$('drum-pips').children].forEach((p, i) => p.classList.toggle('on', i === at));
+  $('drum-settings')?.classList.toggle('shown', at === drum.cards.length - 1);
   if (!quiet) haptic('tick');
 }
 const drumEnd = () => Math.max(0, drum.cards.length - 1);
@@ -3110,7 +3142,7 @@ addEventListener('keydown', e => {
 function comeHome() {
   if (state.page) return;
   centreDrum();
-  drawDrum('browser'); drawDrum('usage'); drawDrum('settings');
+  drawDrum('browser'); drawDrum('usage'); drawDrum('widgets');
   if (Date.now() - (drum.read ?? 0) < 30_000) return;
   drum.read = Date.now();
   for (const c of drum.cards) c.read?.();
@@ -3128,6 +3160,7 @@ function pageFor(key) {
     return { title: 'Threads', threads: true, acts: [add] };
   }
   if (key === 'usage') return { title: 'Usage', view: usagePanel() };
+  if (key === 'widgets') return { title: 'Widgets', view: widgetsPanel() };
   if (key === 'settings') {
     // A page of Settings is a step of history too, so the one Back (the header's or the system's) steps up one level.
     const view = settingsPanel();
@@ -3184,6 +3217,7 @@ function closePage() {
   hidePage();
 }
 $('page-back').onclick = closePage;
+$('drum-settings').onclick = () => { haptic('open'); openPage('settings'); };
 buildDrum();
 
 drawUsage();

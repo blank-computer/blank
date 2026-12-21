@@ -456,7 +456,7 @@ addEventListener('popstate', e => {
   if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
   if (s.thread) return openThread(s.thread, null, true);
   if (!s.fresh || !state.view?.fresh) goHome(true);
-  if (s.page && !s.fresh) openPage(s.page, true); else hidePage();
+  if (s.page && !s.fresh) openPage(s.page, true, s.sub); else hidePage();
 });
 $('back').onclick = () => goHome();
 if ($('comp-back')) $('comp-back').onclick = () => goHome();
@@ -1966,9 +1966,10 @@ function settingsPanel() {
     list.classList.remove('away');
     list.inert = false;
   };
-  const push = id => {
+  const push = (id, quiet) => {
     const page = shown[id];
     if (!page) return;
+    if (quiet !== true) settingsView?.onPush?.(id);
     const frame = page.querySelector('iframe.settings-frame');
     if (frame && frame.dataset.src && frame.getAttribute('src') !== frame.dataset.src) frame.src = frame.dataset.src;
     list.classList.add('away');
@@ -2050,7 +2051,7 @@ function settingsPanel() {
   });
   drawValues(); drawCards();
   // Each time it opens it starts at its list.
-  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); drawCards(); hydrate(); }, syncStateMode };
+  settingsView = { title: 'Settings', el, opened: () => { back(); drawValues(); drawCards(); hydrate(); }, syncStateMode, push, titleOf: id => shown[id]?.querySelector('.page-head h3')?.textContent };
   return settingsView;
 }
 function openSettings() {
@@ -2774,10 +2775,10 @@ globalThis.blankOpen = id => {
   return openThread(id);
 };
 // ---- home: the drum, and the page a card opens into ----
-// Home is one wheel of cards of one size (Threads, each app's card, Usage, Browser, Settings). It is a plain scroller
-// that snaps a card to the middle, so the phone's own momentum turns it; how a card recedes (smaller, fainter, drawn
-// in toward the middle, never tilted) follows the scroll on the compositor (style.css). A tap on the card in the
-// middle steps into its page; back returns to the drum at that card.
+// Home is one wheel of cards of one size, Threads in the middle and the rest spread above and below it. The wheel is
+// one number (which card is in the middle, as a fraction while it turns): a finger moves it one to one, a release
+// carries it on and a critically damped spring settles it on a card; each frame only moves, scales and fades the
+// cards (never tilts them). A tap on the card in the middle steps into its page; back returns to the drum at that card.
 function haptic(kind) {
   try {
     if (shell?.haptic) return void shell.haptic(kind);
@@ -2815,9 +2816,8 @@ function drumSwitch(c, then) {
   };
   return b;
 }
-const drum = { cards: [], at: 0, key: store.get('drumAt', 'threads'), sig: '', raf: 0, quiet: 0 };
+const drum = { cards: [], at: -1, key: 'threads', pos: 0, to: 0, vel: 0, raf: 0, h: 252, slot: 264, sig: '', read: 0, noClick: false };
 let drumThreads = { busy: [], shelf: [], waiting: 0 };
-const drumTimeline = CSS.supports?.('animation-timeline: view()') ?? false;
 // One line of a card: what leads it, its words, quieter words, and what stands at its end.
 function drumLine(lead, a, b, end, go) {
   const el = h(go ? 'button' : 'div', 'ln');
@@ -2832,26 +2832,27 @@ function drumSay(card, text, dot) {
   card.sum.replaceChildren(...(dot ? [h('span', `app-dot ${dot}`)] : []), ...(text ? [h('span', null, text)] : []));
 }
 function drumCard(key, name, icon, open) {
-  const el = h('article', 'dc'), head = h('header', 'dc-head'), lead = h('span', 'dc-lead'), nameEl = h('span', 'dc-name', name), sum = h('span', 'dc-sum'), acts = h('span', 'dc-acts'), body = h('div', 'dc-in');
+  const el = h('article', 'dc'), lift = h('span', 'dc-lift'), head = h('header', 'dc-head'), lead = h('span', 'dc-lead'), nameEl = h('span', 'dc-name', name), sum = h('span', 'dc-sum'), acts = h('span', 'dc-acts'), body = h('div', 'dc-in');
   el.dataset.key = key;
   el.tabIndex = -1;
   el.setAttribute('role', 'link');
   el.setAttribute('aria-label', name);
   if (icon) lead.append(icon);
   head.append(lead, nameEl, sum, acts);
-  el.append(head, body);
-  const card = { key, el, lead, nameEl, sum, acts, body, open, draw: () => {} };
+  el.append(lift, head, body);
+  const card = { key, el, lift, lead, nameEl, sum, acts, body, open, draw: () => {} };
   // A card off the middle rolls to it; the one in the middle opens.
   el.onclick = () => {
     const i = drum.cards.indexOf(card);
     if (i !== drum.at) return rollDrum(i);
+    if (key === 'threads' && !state.stateMode) return; // its lines are what open
     haptic('open');
     open();
   };
   return card;
 }
 function threadsCard() {
-  const card = drumCard('threads', 'Threads', null, () => state.stateMode ? openThread('one') : openPage('threads'));
+  const card = drumCard('threads', 'Threads', null, () => { if (state.stateMode) openThread('one'); });
   const add = h('button', 'icon plus dc-add');
   add.type = 'button';
   add.setAttribute('aria-label', 'New thread');
@@ -2876,13 +2877,15 @@ function threadsCard() {
     else drumSay(card, fresh ? `${fresh} new` : '', fresh ? 'deep' : null);
     card.acts.replaceChildren(add);
     if (!all.length) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
-    card.body.replaceChildren(...all.slice(0, 4).map(t => {
+    // What does not fit, and what waits on him or was offered, is behind one quiet last line: the whole list.
+    const more = all.length > 4 || waiting > 0 || state.threads.some(t => !t.archived && t.asked.some(q => q.offer));
+    card.body.replaceChildren(...all.slice(0, more ? 3 : 4).map(t => {
       const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
       return drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
-    }));
+    }), ...(more ? [drumLine(null, waiting ? `${waiting} waiting on you` : `All ${all.length} threads`, '', h('span', 'icon forward'), () => openPage('threads'))] : []));
   };
   return card;
 }
@@ -2959,7 +2962,13 @@ function buildDrum() {
   if (sig === drum.sig) return drum.cards.find(c => c.key === 'settings')?.draw();
   drum.sig = sig;
   for (const c of drum.cards) if (c.key.startsWith('app:')) { const v = appCards.get(c.key.slice(4)); if (v) v.onData = null; }
-  drum.cards = [threadsCard(), ...choices.map(c => c.app ? appCard(c) : c.key === 'usage' ? usageCard(c) : browserCard(c)), settingsCard()];
+  // Threads in the middle; the rest go, nearest first, to whichever side holds fewer (Settings is the last one below).
+  const above = [], below = [];
+  for (const c of choices) {
+    const card = c.app ? appCard(c) : c.key === 'usage' ? usageCard(c) : browserCard(c);
+    if (above.length <= below.length) above.unshift(card); else below.push(card);
+  }
+  drum.cards = [...above, threadsCard(), ...below, settingsCard()];
   el.replaceChildren(...drum.cards.map(c => c.el));
   $('drum-pips').replaceChildren(...drum.cards.map(() => h('i')));
   for (const c of drum.cards) { c.draw(); c.read?.(); }
@@ -2968,58 +2977,122 @@ function buildDrum() {
   centreDrum();
 }
 function drawDrum(key) { drum.cards.find(c => c.key === key)?.draw(); }
-// The card nearest the middle is the one that is live; each time that changes there is one tick.
-function syncDrum() {
-  const el = $('drum');
-  if (!el.clientHeight || !drum.cards.length) return;
-  const mid = el.scrollTop + el.clientHeight / 2;
-  let best = 0, gap = Infinity;
-  drum.cards.forEach((c, i) => {
-    const y = c.el.offsetTop + c.el.offsetHeight / 2, d = Math.abs(y - mid);
-    if (d < gap) { gap = d; best = i; }
-    // Where the scroll cannot drive it, the same keyframes are held at the card's place on the wheel.
-    if (!drumTimeline) c.el.style.setProperty('--p', Math.max(0, Math.min(1, (2 - (y - mid) / (c.el.offsetHeight + 12)) / 4)).toFixed(4));
-  });
-  if (best === drum.at) return;
-  const first = drum.at < 0;
-  drum.at = best;
-  drum.key = drum.cards[best].key;
-  store.set('drumAt', drum.key);
-  drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === best); c.el.inert = false; c.el.setAttribute('aria-current', String(i === best)); });
-  [...$('drum-pips').children].forEach((p, i) => p.classList.toggle('on', i === best));
-  if (!first && Date.now() > drum.quiet) haptic('tick');
+// Where each card stands for the wheel's place: the middle one whole, its neighbours smaller, fainter and drawn in
+// toward it, the ones past them all but gone. Only transform and opacity are written, so the compositor does the rest.
+function drawWheel(quiet) {
+  const { pos, h: hgt, slot } = drum;
+  for (let i = 0; i < drum.cards.length; i++) {
+    const c = drum.cards[i], d = i - pos, a = Math.abs(d);
+    if (a > 2.7) { if (!c.away) { c.away = true; c.el.style.visibility = 'hidden'; } continue; }
+    if (c.away) { c.away = false; c.el.style.visibility = ''; }
+    const near = Math.min(a, 1), far = Math.max(0, Math.min(a - 1, 1));
+    const scale = 1 - 0.12 * near - 0.1 * far;
+    const y = Math.sign(d) * (a * slot - (1 - scale) * hgt / 2 - 46 * far);
+    c.el.style.transform = `translate3d(0,${y.toFixed(2)}px,0) scale(${scale.toFixed(4)})`;
+    c.el.style.opacity = (a <= 1 ? 1 - 0.44 * a : Math.max(0, 0.56 - 0.5 * (a - 1))).toFixed(3);
+    c.lift.style.opacity = Math.max(0, 1 - a * 2.2).toFixed(3);
+  }
+  // The card nearest the middle is the live one; each time that changes there is one tick.
+  const at = Math.max(0, Math.min(drum.cards.length - 1, Math.round(pos)));
+  if (at === drum.at) return;
+  drum.at = at;
+  drum.key = drum.cards[at].key;
+  drum.cards.forEach((c, i) => { c.el.classList.toggle('at', i === at); c.el.setAttribute('aria-current', String(i === at)); });
+  [...$('drum-pips').children].forEach((p, i) => p.classList.toggle('on', i === at));
+  if (!quiet) haptic('tick');
+}
+const drumEnd = () => Math.max(0, drum.cards.length - 1);
+// Past either end the wheel gives, a third as far as it is pulled.
+const drumGive = x => x < 0 ? x * 0.32 : x > drumEnd() ? drumEnd() + (x - drumEnd()) * 0.32 : x;
+function haltDrum() { cancelAnimationFrame(drum.raf); drum.raf = 0; }
+// The spring: critically damped, so it arrives without a bounce (and carries a release's speed into the glide).
+function spinDrum() {
+  if (drum.raf) return;
+  let last = performance.now();
+  const K = 150, C = 2 * Math.sqrt(K);
+  const frame = now => {
+    let dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    for (; dt > 0; dt -= 0.004) {
+      const s = Math.min(dt, 0.004);
+      drum.vel += (-K * (drum.pos - drum.to) - C * drum.vel) * s;
+      drum.pos += drum.vel * s;
+    }
+    if (Math.abs(drum.pos - drum.to) < 0.0006 && Math.abs(drum.vel) < 0.006) { drum.pos = drum.to; drum.vel = 0; drum.raf = 0; return drawWheel(); }
+    drawWheel();
+    drum.raf = requestAnimationFrame(frame);
+  };
+  drum.raf = requestAnimationFrame(frame);
+}
+function rollDrum(i) {
+  drum.to = Math.max(0, Math.min(drumEnd(), Math.round(i)));
+  if (reduced()) { haltDrum(); drum.pos = drum.to; drum.vel = 0; return drawWheel(); }
+  spinDrum();
 }
 // Puts the wheel on the card it was last on, at once (coming home, or after the cards changed).
 function centreDrum() {
-  const el = $('drum'), i = Math.max(0, drum.cards.findIndex(c => c.key === drum.key)), c = drum.cards[i];
-  if (!c || !el.clientHeight) return;
-  drum.quiet = Date.now() + 200;
-  el.style.scrollSnapType = 'none';
-  el.scrollTop = c.el.offsetTop + c.el.offsetHeight / 2 - el.clientHeight / 2;
-  el.style.scrollSnapType = '';
-  syncDrum();
+  const i = Math.max(0, drum.cards.findIndex(c => c.key === drum.key)), c = drum.cards[i]?.el;
+  if (c?.offsetHeight) { drum.h = c.offsetHeight; drum.slot = drum.h + 12; }
+  haltDrum();
+  drum.pos = drum.to = i; drum.vel = 0;
+  drawWheel(true);
 }
-function rollDrum(i) {
-  const el = $('drum'), c = drum.cards[Math.max(0, Math.min(drum.cards.length - 1, i))];
-  if (!c) return;
-  el.scrollTo({ top: c.el.offsetTop + c.el.offsetHeight / 2 - el.clientHeight / 2, behavior: reduced() ? 'auto' : 'smooth' });
-}
-$('drum').addEventListener('scroll', () => { drum.raf ||= requestAnimationFrame(() => { drum.raf = 0; syncDrum(); }); }, { passive: true });
-new ResizeObserver(() => { if (home() && !state.page) centreDrum(); }).observe($('drum'));
-// A mouse wheel turns the drum one card a notch (a notch alone would fall short of the next card and snap back);
-// a trackpad's fine scrolling is left to the scroller.
+new ResizeObserver(() => { if (home() && !state.page && !drum.drag) centreDrum(); }).observe($('drum'));
+// A finger (or the mouse) on the wheel: it follows one to one once it has moved 8px (less is a tap, and goes to what
+// was tapped); let go, it carries on by its speed and settles on a card.
+$('drum').addEventListener('pointerdown', e => {
+  if (e.button || drum.drag) return;
+  const moving = Boolean(drum.raf) && Math.abs(drum.pos - drum.to) > 0.02;
+  haltDrum();
+  drum.vel = 0;
+  drum.drag = { id: e.pointerId, y: e.clientY, pos: drum.pos, t: e.timeStamp, moved: false, caught: moving };
+});
+$('drum').addEventListener('pointermove', e => {
+  const g = drum.drag;
+  if (!g || e.pointerId !== g.id) return;
+  if (!g.moved) {
+    if (Math.abs(e.clientY - g.y) < 8) return;
+    g.moved = true; g.y = e.clientY; g.t = e.timeStamp;
+    try { $('drum').setPointerCapture(g.id); } catch {}
+  }
+  const raw = g.pos - (e.clientY - g.y) / drum.slot, next = drumGive(raw), dt = (e.timeStamp - g.t) / 1000;
+  if (dt > 0.001) { const k = Math.min(1, dt / 0.05); drum.vel += ((next - drum.pos) / dt - drum.vel) * k; g.t = e.timeStamp; }
+  drum.pos = next;
+  drawWheel();
+});
+const dropDrum = e => {
+  const g = drum.drag;
+  if (!g || e.pointerId !== g.id) return;
+  drum.drag = null;
+  if (g.moved || g.caught) { drum.noClick = true; setTimeout(() => { drum.noClick = false; }, 350); }
+  if (!g.moved) { drum.vel = 0; return rollDrum(drum.pos); }
+  if (e.timeStamp - g.t > 90) drum.vel = 0; // held still before letting go
+  let to = Math.round(drum.pos + drum.vel * 0.24);
+  if (to === Math.round(g.pos) && Math.abs(drum.vel) > 0.9) to += Math.sign(drum.vel); // a short quick flick is one card
+  drum.vel = Math.max(-14, Math.min(14, drum.vel));
+  rollDrum(to);
+};
+$('drum').addEventListener('pointerup', dropDrum);
+$('drum').addEventListener('pointercancel', dropDrum);
+// A drag is not a tap.
+$('drum').addEventListener('click', e => { if (drum.noClick) { drum.noClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+// A mouse wheel turns the drum a card a notch; a trackpad moves it as the fingers do, and it settles when they stop.
 let drumWheel = 0;
 $('drum').addEventListener('wheel', e => {
-  if (e.ctrlKey || !(e.deltaMode === 1 || Math.abs(e.deltaY) >= 60)) return;
+  if (e.ctrlKey) return;
   e.preventDefault();
-  if (Date.now() < drumWheel) return;
-  drumWheel = Date.now() + 240;
-  rollDrum(drum.at + Math.sign(e.deltaY));
+  if (e.deltaMode === 1 || (Math.abs(e.deltaY) >= 60 && Number.isInteger(e.deltaY))) return rollDrum(drum.to + Math.sign(e.deltaY));
+  haltDrum();
+  drum.vel = 0;
+  drum.pos = Math.max(-0.3, Math.min(drumEnd() + 0.3, drum.pos + e.deltaY / drum.slot));
+  drawWheel();
+  clearTimeout(drumWheel);
+  drumWheel = setTimeout(() => rollDrum(drum.pos), 140);
 }, { passive: false });
 addEventListener('keydown', e => {
   if (!home() || state.page || !$('sheet').hidden || !$('panel').hidden || e.target.closest?.('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); rollDrum(drum.at + (e.key === 'ArrowDown' ? 1 : -1)); }
-  else if (e.key === 'Enter' && !e.target.closest?.('button, a')) { haptic('open'); drum.cards[drum.at]?.open(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); rollDrum(drum.to + (e.key === 'ArrowDown' ? 1 : -1)); }
+  else if (e.key === 'Enter' && !e.target.closest?.('button, a')) drum.cards[drum.at]?.el.click();
 });
 // Home again: the wheel where it was, and what the cards say read afresh (at most twice a minute).
 function comeHome() {
@@ -3043,7 +3116,16 @@ function pageFor(key) {
     return { title: 'Threads', threads: true, acts: [add] };
   }
   if (key === 'usage') return { title: 'Usage', view: usagePanel() };
-  if (key === 'settings') return { title: 'Settings', view: settingsPanel() };
+  if (key === 'settings') {
+    // A page of Settings is a step of history too, so the one Back (the header's or the system's) steps up one level.
+    const view = settingsPanel();
+    view.onPush = id => {
+      if (state.page !== 'settings' || !home()) return;
+      history.pushState({ page: 'settings', sub: id }, '');
+      $('page-title').textContent = view.titleOf(id) || 'Settings';
+    };
+    return { title: 'Settings', view };
+  }
   const app = key.startsWith('app:') && visibleApps(appsCache).find(a => a.card && a.name === key.slice(4));
   if (!app) return null;
   const acts = [];
@@ -3056,7 +3138,7 @@ function pageFor(key) {
   }
   return { title: app.name, view: appCardPanel(app), acts };
 }
-function openPage(key, pop) {
+function openPage(key, pop, sub) {
   const p = pageFor(key);
   if (!p || !home()) return;
   closeSheet();
@@ -3071,6 +3153,7 @@ function openPage(key, pop) {
   $('app').classList.add('paged');
   $('page-body').scrollTop = 0;
   p.view?.opened?.();
+  if (sub && p.view?.push) { p.view.push(sub, true); $('page-title').textContent = p.view.titleOf(sub) || p.title; }
   if (p.threads) drawDash();
 }
 // Leaves the page without touching history (a thread is being entered, or history has already moved).

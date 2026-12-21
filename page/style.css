@@ -162,34 +162,22 @@ a { color: var(--accent-mark); }
 #app:not(.home) #composer > :not(.plate, .sh-pill, .sh-card) { animation: slotSwap 0.28s var(--ease-fluid) backwards; }
 @keyframes slotSwap { from { opacity: 0; transform: scale(0.84); } }
 
-/* Home: the drum. Cards of one size on a wheel; the one in the middle is whole and live, its neighbours smaller and
-   fainter and drawn in toward it (never tilted), the far ones gone into the ground. It is a plain scroller that snaps a
-   card to the middle, so touch, momentum and the snap are the system's own; how a card recedes is two keyframe
-   animations driven by where the card is in the scroller (a view timeline), on the compositor. */
-#main > #dash { position: relative; padding: 0; margin-top: calc(0px - var(--shell-top, 0px)); overflow: clip; container-type: size; }
-#drum { --dc-w: min(342px, calc(100% - 48px)); --dc-h: 252px; --dc-gap: 12px; --ln: 42px; --slot: calc(var(--dc-h) + var(--dc-gap));
+/* Home: the drum. Cards of one size on a wheel, Threads in the middle; the one in the middle is whole and live, its
+   neighbours smaller and fainter and drawn in toward it (never tilted), the far ones gone into the ground. Every card
+   stands at the middle and is moved, scaled and faded from there each frame by the wheel's place (app.js), so the
+   wheel follows the finger itself: nothing here scrolls, snaps or animates. */
+#main > #dash { position: relative; padding: 0; margin-top: calc(0px - var(--shell-top, 0px)); overflow: clip; }
+#drum { --dc-w: min(342px, calc(100% - 48px)); --dc-h: 252px; --ln: 42px;
   --quiet: color-mix(in srgb, var(--ink) 54%, transparent);
-  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-snap-type: y mandatory; outline: none;
-  display: flex; flex-direction: column; align-items: center; gap: var(--dc-gap); padding-block: calc((100cqh - var(--dc-h)) / 2);
-  -webkit-mask-image: linear-gradient(180deg, transparent 2%, #000 24%, #000 76%, transparent 98%); mask-image: linear-gradient(180deg, transparent 2%, #000 24%, #000 76%, transparent 98%); }
+  position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
 @media (min-width: 760px) and (min-height: 720px) { #drum { --dc-w: 428px; --dc-h: 296px; --ln: 52px; } }
-.dc { position: relative; flex: none; width: var(--dc-w); height: var(--dc-h); display: flex; flex-direction: column; scroll-snap-align: center; cursor: pointer; outline: none;
+.dc { position: absolute; left: calc(50% - var(--dc-w) / 2); top: calc(50% - var(--dc-h) / 2); width: var(--dc-w); height: var(--dc-h); display: flex; flex-direction: column; cursor: pointer; outline: none;
   border-radius: calc(30px * var(--k)); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px var(--rim), 0 10px 30px rgb(30 26 27 / 0.08);
-  animation: drum linear both; animation-timeline: view(block); animation-range: cover calc(50% - 2 * var(--slot)) cover calc(50% + 2 * var(--slot)); }
-/* The lift under the card in the middle: a second shadow that fades in as the card arrives. */
-.dc::before { content: ''; position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; pointer-events: none;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 34px 60px -26px rgb(30 26 27 / 0.2);
-  animation: drumLift linear both; animation-timeline: view(block); animation-range: cover calc(50% - 2 * var(--slot)) cover calc(50% + 2 * var(--slot)); }
-@keyframes drum {
-  0% { transform: translateY(-46px) scale(0.78); transform-origin: 50% 0; opacity: 0.1; }
-  25% { transform: translateY(0) scale(0.88); transform-origin: 50% 0; opacity: 0.56; }
-  50% { transform: translateY(0) scale(1); transform-origin: 50% 50%; opacity: 1; }
-  75% { transform: translateY(0) scale(0.88); transform-origin: 50% 100%; opacity: 0.56; }
-  100% { transform: translateY(46px) scale(0.78); transform-origin: 50% 100%; opacity: 0.1; }
-}
-@keyframes drumLift { 0%, 30% { opacity: 0; } 50% { opacity: 1; } 70%, 100% { opacity: 0; } }
-/* Where the scroll cannot drive an animation, the page holds the same keyframes at each card's place (--p, app.js). */
-@supports not (animation-timeline: view()) { .dc, .dc::before { animation-duration: 1s; animation-play-state: paused; animation-delay: calc(var(--p, 0.5) * -1s); } }
+  will-change: transform, opacity; contain: layout style; }
+.dc.at { z-index: 1; }
+/* The lift under the card in the middle: a second shadow that comes in as the card arrives. */
+.dc-lift { position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(30 26 27 / 0.05), 0 34px 60px -26px rgb(30 26 27 / 0.2); }
 /* Only the card in the middle takes a tap on what is in it; a tap on another rolls it there. */
 .dc:not(.at) > * { pointer-events: none; }
 .dc-head { flex: none; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px 0 20px; }
@@ -223,7 +211,6 @@ a { color: var(--accent-mark); }
 .ln .dot { margin: 0 2px; }
 .ln .dot.off { visibility: hidden; }
 .ln .asked { min-width: 18px; height: 18px; font-size: 11px; }
-@media (hover: hover) { button.ln:hover .ln-a { color: var(--accent-mark); } }
 button.ln:active { opacity: 0.6; }
 .nums { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 2px 0 10px; }
 .nums div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -276,6 +263,8 @@ button.ln:active { opacity: 0.6; }
 #page-view .settings-rise { min-height: 240px; }
 #page-view .settings-list.away { position: absolute; inset: 0 0 auto 0; }
 #page-view .settings-page.in { position: relative; overflow: visible; }
+/* The page's own header is the one Back and the one title. */
+#page-view .page-head { display: none; }
 .settings-cards { display: flex; flex-direction: column; gap: 12px; }
 .settings-cards .hint { margin: 0 4px; }
 .settings-cards .rowi > :is(.app-ico, img) { flex: none; width: 22px; height: 22px; }

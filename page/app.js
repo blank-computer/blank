@@ -297,8 +297,8 @@ function swipeAway(el, t, free) {
 let lastShelfSig = '';
 function drawDash() {
   // Child threads are owned by the parent thread that spawned them: never clutter the dashboard with them.
-  // They remain accessible via the parent's ⋯ → Related sheet (or Waiting on you if one explicitly asks/blocks).
-  const active = t => !t.archived && !archiving.has(t.id) && (t.busy || t.asked.length || t.blocked || t.interrupted
+  // They remain accessible via the parent's ⋯ → Related sheet (or Waiting on you if one explicitly asks).
+  const active = t => !t.archived && !archiving.has(t.id) && (t.busy || t.asked.length || t.blocked || t.interrupted || interruptedKids(t.id).length > 0
     || newestSeq(t) > (seen[t.id] ?? 0) || Date.now() - Math.max(t.last?.t ?? t.created, t.restored ?? 0) < 864e5);
   const top = state.threads.filter(t => !t.parent && active(t));
   const busyKidsOf = parentId => state.online ? state.threads.filter(c => c.parent === parentId && !c.archived && c.busy).length : 0;
@@ -319,10 +319,10 @@ function drawDash() {
     return row(t, doingLine(t.doing, h('span', 'row-line')), stop);
   }));
   const quietRow = t => {
-    const line = h('span', 'row-line');
-    if (t.blocked || t.interrupted) line.append(h('span', 'needs', ({ signin: 'signed out', limit: 'usage limit', failed: 'failed' })[t.blocked?.kind] ?? 'interrupted'));
+    const line = h('span', 'row-line'), cutKids = !t.busy && interruptedKids(t.id).length > 0;
+    if (t.blocked || t.interrupted || cutKids) line.append(h('span', 'needs', ({ signin: 'signed out', limit: 'usage limit', failed: 'failed' })[t.blocked?.kind] ?? 'interrupted'));
     else line.append(h('span', 'what', t.last?.text.replace(/\s+/g, ' ') ?? ''));
-    const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
+    const needs = t.asked.filter(q => !q.offer).length + (t.blocked || ((t.interrupted || cutKids) && !t.busy) ? 1 : 0);
     const unread = newestSeq(t) > (seen[t.id] ?? 0);
     const visuals = (t.shown ?? []).filter(s => s.seq > (seen[t.id] ?? 0));
     const el = row(t, line, needs ? h('span', 'asked', String(needs)) : unread ? h('span', 'dot') : null, previewStrip(t.id, visuals));
@@ -330,7 +330,7 @@ function drawDash() {
     return el;
   };
   if (!archiving.size) {
-    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, t.asked.length, seen[t.id], t.shown?.length];
+    const keyOf = t => [t.id, t.title, t.harness, t.last?.seq, t.last?.t, t.last?.text, t.blocked?.kind, t.interrupted, interruptedKids(t.id).length, t.asked.length, seen[t.id], t.shown?.length];
     const shelfSig = JSON.stringify(shelf.map(keyOf));
     if (shelfSig !== lastShelfSig) {
       lastShelfSig = shelfSig;
@@ -347,11 +347,20 @@ function drawDash() {
   drawDrum('threads');
 }
 
+function interruptedKids(parentId) {
+  return state.threads.filter(c => c.parent === parentId && !c.archived && c.interrupted && !c.busy);
+}
+
 function drawWaiting() {
-  // His open questions, and threads stopped until he acts (blocked, interrupted).
-  const asked = state.threads.filter(t => !t.archived).flatMap(t => [
-    ...(t.blocked || (t.interrupted && !t.busy) ? [{ id: `stop:${t.id}:${t.blocked?.seq ?? 'cut'}`, stop: t.blocked?.kind ?? 'interrupted', seq: t.blocked?.seq, error: t.blocked?.error }] : []),
-    ...t.asked].map(q => ({ ...q, thread: t.id, title: t.title, harness: t.harness, shown: t.shown ?? [] })));
+  // His open questions, and top-level threads stopped until he acts (blocked, interrupted, or carrying interrupted children).
+  // Child threads never flood the Threads panel with their own interrupt cards; carrying on the parent resumes them.
+  const asked = state.threads.filter(t => !t.archived).flatMap(t => {
+    const stop = !t.parent && (t.blocked || (!t.busy && (t.interrupted || interruptedKids(t.id).length > 0)));
+    return [
+      ...(stop ? [{ id: `stop:${t.id}:${t.blocked?.seq ?? 'cut'}`, stop: t.blocked?.kind ?? 'interrupted', seq: t.blocked?.seq, error: t.blocked?.error }] : []),
+      ...t.asked,
+    ].map(q => ({ ...q, thread: t.id, title: t.title, harness: t.harness, shown: t.shown ?? [] }));
+  });
   // What an agent offered to improve waits apart, under Offered; it does not count as waiting on him.
   const offers = asked.filter(q => q.offer), waiting = asked.filter(q => !q.offer);
   $('waiting').hidden = !waiting.length;
@@ -369,7 +378,10 @@ function drawWaiting() {
       // Discarded without an answer (his word, 6 Dec).
       const discard = h('button', 'icon close discard');
       discard.setAttribute('aria-label', 'Discard');
-      discard.onclick = () => { if (send({ op: 'dismiss', thread: q.thread, id: q.stop ? 'stop' : q.id })) card.remove(); };
+      discard.onclick = () => {
+        if (q.stop) for (const c of interruptedKids(q.thread)) send({ op: 'dismiss', thread: c.id, id: 'stop' });
+        if (send({ op: 'dismiss', thread: q.thread, id: q.stop ? 'stop' : q.id })) card.remove();
+      };
       card.prepend(from, discard);
       waitingCards.set(q.id, card);
     }
@@ -405,9 +417,14 @@ function respond(threadId, id, answer, card, how) {
   setTimeout(() => { if (answering.get(id) === card && thread(threadId)?.asked.some(q => q.id === id)) { answering.delete(id); card.update({ open: true, error: 'Not confirmed: answer again.' }); } }, 15_000);
 }
 
-// Carry on: the prompt "continue", sent as anything he sends is.
+// Carry on: the prompt "continue", sent as anything he sends is. On a parent thread, also automatically resumes
+// any interrupted child threads so the person never has to chase child interrupts one by one.
 function carry(threadId) {
-  queue({ ref: rid(), thread: threadId, harness: null, text: 'continue', from: 'carry', files: [], state: 'waiting', at: Date.now() });
+  const kids = interruptedKids(threadId), t = thread(threadId);
+  for (const c of kids) queue({ ref: rid(), thread: c.id, harness: null, text: 'continue', from: 'carry', files: [], state: 'waiting', at: Date.now() });
+  if (!kids.length || t?.blocked || (t?.interrupted && !t?.busy)) {
+    queue({ ref: rid(), thread: threadId, harness: null, text: 'continue', from: 'carry', files: [], state: 'waiting', at: Date.now() });
+  }
 }
 
 // ---- entering and leaving a thread: a history entry each, so back returns to the dashboard ----
@@ -661,8 +678,9 @@ function render({ bottom, held }) {
   const stuck = bottom || state.stuck, fromEnd = log.scrollHeight - log.scrollTop, top = log.scrollTop;
   const answered = new Map(v.events.filter(e => e.type === 'answered').map(e => [e.id, e.cancelled ? null : e.answer]));
   const waiting = new Set((t?.asked ?? []).map(q => q.id));
-  // A blocker, or the cut a restart left, is a card in place with Carry on.
-  const blocked = t?.blocked ?? (t?.interrupted && !t.busy ? { kind: 'interrupted', seq: v.events.findLast(e => e.type === 'turn.ended' && e.reason === 'interrupted')?.seq } : null);
+  // A blocker, or the cut a restart left (including interrupted child threads on a parent), is a card in place with Carry on.
+  const hasCutKids = !t?.parent && !t?.busy && interruptedKids(v.id).length > 0;
+  const blocked = t?.blocked ?? ((t?.interrupted || hasCutKids) && !t?.busy ? { kind: 'interrupted', seq: t?.interrupted ? v.events.findLast(e => e.type === 'turn.ended' && e.reason === 'interrupted')?.seq : undefined } : null);
   const ctx = { thread: v.id, harness: t?.harness, busy: Boolean(t?.busy), blocked, carry: () => carry(v.id), keep, answered, waiting, respond, openPage: openItem, settle,
     lightbox: (src, name) => openItem({ kind: 'image', src, title: name }) };
   const sig = [...waiting].join() + [...answering.keys()].join() + JSON.stringify(blocked);
@@ -3023,7 +3041,7 @@ function threadsCard() {
     }
     const rest = every.filter(t => t.id !== first?.thread);
     lines.push(...rest.slice(0, first ? 2 : 4).map(t => {
-      const needs = t.asked.filter(q => !q.offer).length + (t.blocked || (t.interrupted && !t.busy) ? 1 : 0);
+      const needs = t.asked.filter(q => !q.offer).length + (t.blocked || ((t.interrupted || interruptedKids(t.id).length > 0) && !t.busy) ? 1 : 0);
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));

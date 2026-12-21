@@ -1961,7 +1961,7 @@ function applyStateMode(on, { live = false } = {}) {
   if (home()) drawDash();
   drawUsage();
   if (live && changed) {
-    flash(next ? 'State mode on · one continuous Pi thread.' : 'State mode off · all threads and harnesses restored.');
+    flash(next ? 'State mode on · one Pi Durable conversation.' : 'State mode off · all threads and harnesses restored.');
   }
 }
 function buildSettingsContent() {
@@ -2046,7 +2046,7 @@ function buildSettingsContent() {
     agents: ['Agents', [subcard(null, box), h('p', 'hint page-note', 'Each signs in with your own subscription. blank never sees a password or a token.')]],
     state: ['State (Experimental)', [
       subcard(null, stateRow),
-      h('p', 'hint page-note', 'One continuous thread powered by Pi with a self-managed working context. ChatGPT/Codex and Google AI Ultra move inside Pi; Claude Code runs quietly in the background when Pi needs it. Toggle off anytime to return to all threads — nothing is lost.'),
+      h('p', 'hint page-note', 'On: one conversation powered by Pi Durable. Off: separate threads with your native agents. When you return, your first message brings a short index of threads that changed. Pi can look up what matters.'),
       statePiCard,
     ]],
     voice: ['Dictation', [subcard('Local voice', localVoice)]],

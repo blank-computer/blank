@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { rpcServer } from '../harness/pi.mjs';
+import { rpcServer } from '../tools/pi-rpc.mjs';
 import { materialize, replay, selection, decode, evaluate } from '../tools/state-eval.mjs';
 
 const turns=['Try a different voice.', 'Are notes reliable? '+ 'more '.repeat(40)+'END_A', 'Preview the logo.',

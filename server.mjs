@@ -15,6 +15,7 @@ import { WebSocketServer } from 'ws';
 import { mask } from './mask.mjs';
 import { command, rpc, say } from './outside.mjs';
 import { pageUpdates } from './harness/instructions.mjs';
+import { readStateMode, writeStateMode } from './state-mode.mjs';
 import { allHarnessIds, isKnownHarness, loadHarness } from './harness/registry.mjs';
 import { syncImportedSessions } from './import.mjs';
 import { createMcpHub, safeTarget } from './mcp-hub.mjs';
@@ -74,8 +75,6 @@ function cached(ttlMs, staleMs, load) {
     warm() { if (!value && !inflight) refresh().catch(() => {}); },
   };
 }
-const stateModeFile = join(root, 'state-mode');
-const readStateMode = () => existsSync(stateModeFile);
 function ensureOneThread() {
   const dir = threadDir('one');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -111,8 +110,8 @@ const harnessCache = cached(60_000, 15_000, async () => {
 });
 async function setStateMode(enabled) {
   const on = Boolean(enabled);
-  if (on) { writeFileSync(stateModeFile, '1\n'); ensureOneThread(); }
-  else { try { unlinkSync(stateModeFile); } catch {} }
+  if (on) ensureOneThread();
+  writeStateMode(on);
   harnessCache.clear();
   for (const send of windows) send({ op: 'stateMode', enabled: on });
   changed(on ? 'one' : null);

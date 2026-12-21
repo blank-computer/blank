@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 
-const extension = fileURLToPath(new URL('../harness/pi-blank-ext.mjs', import.meta.url));
+const extension = fileURLToPath(new URL('../harness/state.mjs', import.meta.url));
 const lastTool = data => data.messages.findLast(m => m.role === 'tool')?.content;
 const readId = data => /id=([\da-f-]+) \([^)]*\) read ~\d+ can release/.exec(lastTool(data))?.[1];
 const payload = 'original-only-marker ' + 'unique fixture data '.repeat(1000);

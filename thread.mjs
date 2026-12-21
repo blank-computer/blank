@@ -2,6 +2,8 @@
 // summary in meta.json, and the socket windows and its kernel tools reach it
 // on. Run as `node thread.mjs <id>`, detached from whoever started it
 // (home.mjs ensureThread).
+import { createKernel } from './kernel.mjs';
+import { catchUp, clearCatchUp } from './state-mode.mjs';
 import { mask } from './mask.mjs';
 import { conversation } from './outside.mjs';
 import { randomUUID } from 'node:crypto';
@@ -112,6 +114,7 @@ function emit(event) {
   if (event.type === 'tool.started') { const { input, ...rest } = event; event = { ...rest, title: oneLine(rest.title) }; }
   else if (event.type === 'tool.ended') { const { output, ...rest } = event; event = rest; }
   const line = { seq: ++seq, t: Date.now(), ...event };
+  if (line.type === 'prompt') meta.promptAt = line.t;
   const raw = JSON.stringify(line);
   lines.push(raw);
   writeSync(fd, raw + '\n');
@@ -120,7 +123,7 @@ function emit(event) {
   if (summarize(line) | track(line)) writeMeta(id, meta);
   eventFor(line, self);
   for (const s of subs) s.write(raw + '\n');
-  if (reloadPlugins && line.type === 'turn.ended') { reloadPlugins = false; loadPlugins('thread', 'reload'); }
+  if (reloadPlugins && line.type === 'turn.ended') { reloadPlugins = false; loadPlugins('thread', 'reload').then(() => session.retool?.()); }
   limitWait(line);
   if (recycle && line.type === 'turn.ended') setTimeout(() => { if (!session.busy() && !limit.timer) stop(); }, 0).unref();
   return line;
@@ -264,7 +267,8 @@ let lastBlocks = null, signinRetried = false, staleSession = false;
 const kernelTools = () => ['show', 'ask', 'notify', 'browser', 'title', 'thread_list', 'thread_read', 'thread_message', 'memory_search', 'mcp_call', ...toolsFor(self).map(t => t.name)];
 function openSession() {
   const own = adapter.open({
-    thread: id, freshAt: meta.freshAt, reconstruct: () => buildHandoff('Pi session loss'),
+    thread: id, freshAt: meta.freshAt,
+    kernel: createKernel(self, async (name, args) => ({ text: String(await tool(name, args)) })),
     kernelTools,
     resume: meta.session ?? null, cwd: meta.cwd, model: meta.model ?? null,
     effort: meta.effort ?? null, fast: meta.fast ?? null, mode: meta.mode ?? 'auto',
@@ -342,7 +346,9 @@ function say(blocks, from, files, { ref, voice, sender } = {}) {
   if (meta.handoff) context.push(buildHandoff());
   lastBlocks = context.length ? [{ type: 'text', text: context.join('\n') + '\n' }, ...blocks] : blocks;
   signinRetried = false;
-  const { queued, steering } = session.prompt(lastBlocks) ?? {};
+  const person = [null, 'page', 'answer'].includes(from ?? null);
+  const returning = id === 'one' && meta.harness === 'pi' && person;
+  const { queued, steering } = session.prompt(lastBlocks, returning ? { catchUp } : undefined) ?? {};
   const logged = blocks.map(b => b.type === 'image' ? { type: 'image', mimeType: b.mimeType, path: b.path } : b);
   emit({ type: 'prompt', blocks: logged, from: from ?? null, ...(files?.length ? { files } : {}), ...(queued ? { queued: true } : {}), ...(steering ? { steering: true } : {}),
     ...(from === 'agent' && validId(sender) ? { sender, ...(meta.parent === sender ? { fromParent: true } : {}) } : {}),
@@ -516,7 +522,7 @@ async function handle(socket, msg) {
       const said = emit(fresh
         ? { type: 'notice', level: 'info', fresh: true, text: `Started fresh on ${meta.harness}${meta.model ? ` (${meta.model})` : ''}. The next message begins a new session without earlier conversation.` }
         : { type: 'notice', level: 'info', text: `Switched from ${previous.harness} to ${meta.harness}. The next message includes conversation history.` });
-      if (fresh) { meta.freshAt = said.seq; writeMeta(id, meta); }
+      if (fresh) { meta.freshAt = said.seq; writeMeta(id, meta); if (id === 'one') clearCatchUp(); }
       return reply({ op: 'switched', harness: meta.harness });
     }
     case 'set': {
@@ -541,7 +547,7 @@ async function handle(socket, msg) {
         e => reply({ op: 'tool', call: msg.call, result: { text: e?.message ?? String(e), error: true } }));
       return;
     }
-    case 'plugins': { if (session.busy()) reloadPlugins = true; else await loadPlugins('thread', 'reload'); return; }
+    case 'plugins': { if (session.busy()) reloadPlugins = true; else { await loadPlugins('thread', 'reload'); await session.retool?.(); } return; }
     case 'recycle': {
       const idle = !session.busy() && !limit.timer;
       reply({ op: 'recycle', now: idle });
@@ -552,8 +558,9 @@ async function handle(socket, msg) {
     default: return reply({ op: 'error', message: `unknown op ${msg?.op}` });
   }
 }
+if (cut && !(meta.session?.startsWith('pi-durable:') && await session.carryOn?.())) { emit({ type: 'turn.ended', reason: 'interrupted', error: 'The thread stopped mid-turn (the computer restarted or the process ended).' }); meta.interrupted = true; writeMeta(id, meta); }
+
 ready();
-if (cut) { emit({ type: 'turn.ended', reason: 'interrupted', error: 'The thread stopped mid-turn (the computer restarted or the process ended).' }); meta.interrupted = true; writeMeta(id, meta); }
 
 // Says plainly when the harness and what drives it are not the pair it was made for.
 adapter.detect?.().then(d => { if (d?.notice) emit({ type: 'notice', level: 'warn', text: d.notice }); }).catch(() => {});

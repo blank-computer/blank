@@ -7,14 +7,11 @@ hand the folder to someone else. `examples/plugins/hello` is a whole one in thir
 ```
 plugins/hello/
   plugin.mjs     what it does (below)
-  pi-ext.mjs     optional Pi extension
   page/          optional: files served like blank's own page files
 ```
 
-State is built into Pi sessions; `state` is reserved and its former extension isn't loaded. Pi loads each other enabled folder's `pi-ext.mjs` with `--extension` for sessions and model discovery.
-A `disabled` file excludes it. Sessions set `BLANK_THREAD` to the thread id. When
-`BLANK_FRESH` is set, omit earlier context (its value is the Fresh event sequence).
-Model discovery has no thread. Restart the Pi session to pick up extension changes.
+State is built into Pi Durable. Put tools in the normal plugin `tools()` hook: the same tools are available to Pi directly and to the other harnesses through MCP. CLI-only `pi-ext.mjs` files aren't loaded.
+A `disabled` file excludes it.
 
 `plugin.mjs` exports one function. It is given `blank` and returns any of these:
 

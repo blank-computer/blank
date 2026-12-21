@@ -306,18 +306,18 @@ test('harness/registry.mjs: a personal harness/<id>.mjs replaces that harness, a
   try {
     const builtin = await loadHarness('pi', root);
     assert.equal(builtin.id, 'pi');
-    assert.equal(typeof builtin.rpcServer, 'function');
+    assert.equal(typeof builtin.open, 'function');
     mkdirSync(join(root, 'harness'));
     writeFileSync(join(root, 'harness', 'pi.mjs'), "export const id = 'pi'; export const own = true; export function open() {}\n");
     // Only a harness blank knows is replaced: a stray file never adds one, and never escapes the folder.
     writeFileSync(join(root, 'harness', 'stray.mjs'), 'export const own = true;\n');
     const mine = await loadHarness('pi', root);
     assert.equal(mine.own, true);
-    assert.equal(mine.rpcServer, undefined);
+    assert.equal(mine.providers, undefined);
     assert.equal(await loadHarness('stray', root), null);
     assert.equal(await loadHarness('../harness/stray', root), null);
     assert.equal((await loadHarness('codex', root)).id, 'codex');
     rmSync(join(root, 'harness', 'pi.mjs'));
-    assert.equal(typeof (await loadHarness('pi', root)).rpcServer, 'function');
+    assert.equal(typeof (await loadHarness('pi', root)).open, 'function');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

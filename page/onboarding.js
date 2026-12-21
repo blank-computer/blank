@@ -1129,7 +1129,7 @@ function createStage(canvas, card) {
 
     // the caption pill
     if (G.pill) {
-      const F = `500 11.5px ${UI}`, a = 'Three harnesses · separate threads', b = 'One Pi thread · curates its own memory';
+      const F = `500 11.5px ${UI}`, a = 'Three harnesses · separate threads', b = 'One Pi Durable thread · shared history';
       ctx.font = F;
       const pw = lerp(ctx.measureText(a).width, ctx.measureText(b).width, mc) + 28;
       glassRect(cx - pw / 2, G.pillY - 13, pw, 26, 13, { lift: 0, body: 0.5 });
@@ -1564,7 +1564,7 @@ async function runOnboarding() {
   // ---------- step 0: how to work. The picture answers as you choose; nothing is saved until Continue. ----------
   const MODES = [
     [false, 'Standard', 'Default', 'Claude Code, Codex & Antigravity in separate threads. Immediate value with the agents you already use.'],
-    [true, 'State', 'Experimental', 'One continuous Pi thread that curates its own working memory. GPT & Gemini move inside Pi; Claude runs quietly in the background. Switch back anytime in Settings.'],
+    [true, 'State', 'Experimental', 'One continuous Pi Durable thread that manages its own working memory. Switch back anytime. On your return, Pi can catch up from the threads that changed.'],
   ];
   function modeView() {
     st.step = 'mode';

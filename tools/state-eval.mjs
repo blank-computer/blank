@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { root } from '../home.mjs';
 import state from '../harness/state.mjs';
-import { rpcServer } from '../harness/pi.mjs';
+import { rpcServer } from './pi-rpc.mjs';
 import { buildCase, listTurns, score } from './state-cases.mjs';
 
 const help = `node tools/state-eval.mjs capture NAME --thread ID --moment SEQ --targets SEQ,SEQ [--pool SEQ,...] [--seed 1]

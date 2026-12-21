@@ -424,7 +424,7 @@ const shutBrowser = () => history.state?.panel && !web.bg ? history.back() : mor
 function morph(change) {
   morphCancel?.();
   if (reduced() || document.hidden) return change();
-  const from = heroEl(), r0 = from?.getBoundingClientRect();
+  const from = heroEl(), r0 = from?.getBoundingClientRect(), round0 = from && getComputedStyle(from).borderTopLeftRadius;
   change();
   const to = heroEl(), r1 = to?.getBoundingClientRect();
   if (!to || !r0 || !r1 || !r0.width || !r0.height || !r1.width || !r1.height) return;
@@ -432,7 +432,23 @@ function morph(change) {
   const dx = (r0.left + r0.width / 2) - (r1.left + r1.width / 2);
   const dy = (r0.top + r0.height / 2) - (r1.top + r1.height / 2);
   const sx = r0.width / r1.width, sy = r0.height / r1.height;
-  const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01;
+  // A thread has no box to grow into. Opening one, the card it came from expands into nothing: a plate at the card's
+  // own place grows past the screen's edges as it fades, leaving the bare ground, and the thread comes in over that.
+  // Folding back, the thread is simply gone and the card and its neighbours settle in.
+  const flat = from?.id === 'thread-win' || to.id === 'thread-win', wipes = flat && to.id === 'thread-win' && from !== to;
+  let wipe = null;
+  if (wipes) {
+    wipe = h('div', 'morph-wipe');
+    Object.assign(wipe.style, { left: `${r0.left}px`, top: `${r0.top}px`, width: `${r0.width}px`, height: `${r0.height}px`, borderRadius: round0 });
+    $('main').append(wipe);
+    const k = Math.max(innerWidth / r0.width, innerHeight / r0.height) * 1.12;
+    anims.push(wipe.animate(
+      [{ transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }, { transform: `translate3d(${(innerWidth / 2 - r0.left - r0.width / 2).toFixed(1)}px, ${(innerHeight / 2 - r0.top - r0.height / 2).toFixed(1)}px, 0) scale(${k.toFixed(3)})`, opacity: 0 }],
+      { duration: DUR, easing: EASE, fill: 'both' }
+    ));
+    anims.push($('foot').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, delay: 70, easing: 'ease-out', fill: 'both' }));
+  }
+  const moved = !flat && (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01);
   let plate = null;
   if (moved) {
     plate = h('div', 'morph-plate');
@@ -446,8 +462,8 @@ function morph(change) {
   const kids = [...to.children].filter(el => el !== plate && !el.classList.contains('dc-lift'));
   for (const el of kids) {
     anims.push(el.animate(
-      [{ opacity: 0, transform: `translate3d(0, ${moved && sy < 1 ? 8 : 4}px, 0)` }, { opacity: 1, transform: 'translate3d(0, 0, 0)' }],
-      { duration: moved ? 190 : 160, delay: moved ? 40 : 0, easing: 'ease-out', fill: 'both' }
+      [{ opacity: 0, transform: `translate3d(0, ${wipes || (moved && sy < 1) ? 8 : 4}px, 0)` }, { opacity: 1, transform: 'translate3d(0, 0, 0)' }],
+      { duration: moved || wipes ? 190 : 160, delay: wipes ? 70 : moved ? 40 : 0, easing: 'ease-out', fill: 'both' }
     ));
   }
   if (!state.page && from !== to) {
@@ -462,7 +478,7 @@ function morph(change) {
     if (done) return; done = true;
     if (morphCancel === finish) morphCancel = null;
     for (const a of anims) a.cancel();
-    plate?.remove();
+    plate?.remove(); wipe?.remove();
     to.classList.remove('morph-host');
   };
   morphCancel = finish;
@@ -864,9 +880,14 @@ addEventListener('keydown', e => {
   openField(true);
   $('text').focus();
 });
-// The input bar stands under the thread's window, which gives it room; the thread stays at its end when the bar grows
-// (a longer message, attachments).
-new ResizeObserver(() => settle()).observe($('foot'));
+// The input bar floats over the thread: the thread keeps the bar's height free at its end (written on the thread
+// itself, and only when it changed), and stays at its end when the bar grows (a longer message, attachments).
+let footH = -1;
+new ResizeObserver(() => {
+  const fh = $('foot').offsetHeight;
+  if (fh !== footH) { footH = fh; $('log').style.setProperty('--foot-h', `${fh}px`); }
+  settle();
+}).observe($('foot'));
 new ResizeObserver(settle).observe($('turns'));
 // Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard. A phone keyboard's Enter may
 // arrive only as an input event, so that is caught too.
@@ -3364,7 +3385,13 @@ $('page').addEventListener('click', e => {
   if (e.target !== $('page') && !(state.page === 'usage' && !e.target.closest('button, a, input'))) return;
   history.state?.sub ? history.go(-2) : closePage();
 });
-$('main').addEventListener('click', e => { if (!home() && (e.target === $('main') || e.target === $('foot'))) goHome(); });
+// A thread has no frame: a click on the bare ground beside its column (the wide margins of a desk) folds it home.
+// Never from inside the column, and never at the end of selecting words.
+$('main').addEventListener('click', e => {
+  if (home() || !['main', 'thread-win', 'log', 'foot'].includes(e.target.id) || !getSelection().isCollapsed) return;
+  const r = $('turns').getBoundingClientRect();
+  if (e.clientX < r.left - 12 || e.clientX > r.right + 12) goHome();
+});
 buildDrum();
 
 drawUsage();

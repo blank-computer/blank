@@ -361,7 +361,7 @@ button.ln:active { opacity: 0.6; }
 .reply { margin: 12px 0; line-height: 1.6; overflow-wrap: anywhere; }
 /* In a thread each reply is a card of its own on the ground: lighter than a window, with breathing room on the right
    to mirror the user's bubble on the left. */
-#log .reply { width: fit-content; max-width: min(88%, 680px); padding: 14px 16px; border-radius: var(--c); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.72), 0 4px 18px rgb(30 26 27 / 0.06); }
+#log .reply { width: fit-content; max-width: min(88%, 680px); padding: 14px 16px; border-radius: var(--c) var(--c) var(--c) var(--c-xs); corner-shape: var(--corner); background: var(--frost-solid); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.72), 0 4px 18px rgb(30 26 27 / 0.06); }
 #log > #live { margin-left: max(0px, calc((100% - var(--col)) / 2)); }
 #log .reply:empty { display: none; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }

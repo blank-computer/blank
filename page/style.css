@@ -259,18 +259,22 @@ button.ln:active { opacity: 0.6; }
 /* A page: what a card opens into. The page is the one scroller, so a surface's soft shadow is never cut by an inner box. */
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 #app:not(.home) #main > #dash, .paged #main > #dash { display: none; }
-/* Usage and Settings float: one surface in the middle of the ground, nothing else. A tap off it folds it away. */
-#page:is([data-key="usage"], [data-key="settings"]) { cursor: pointer; }
-#page:is([data-key="usage"], [data-key="settings"]) :is(#page-head, #page-back) { display: none; }
-#page:is([data-key="usage"], [data-key="settings"]) #page-body { margin-block: auto; padding: 64px 16px; }
-#page:is([data-key="usage"], [data-key="settings"]) #page-view { max-width: 420px; }
-#page[data-key="settings"] #page-view { cursor: auto; }
-/* The card in the middle becomes what it opens and back: one named surface, carried by the browser. */
+/* Usage, Apps and Settings float: one surface in the middle of the ground, nothing else. A tap off it folds it away. */
+#page.float { cursor: pointer; }
+#page.float :is(#page-head, #page-back) { display: none; }
+#page.float #page-body { margin-block: auto; padding: 64px 16px; }
+#page.float #page-view { max-width: 420px; }
+#page.float:not([data-key="usage"]) #page-view { cursor: auto; }
+/* The card in the middle becomes what it opens and back: one named surface, carried by the browser. The travelling frame
+   wears the skin itself (ground, corners, shadow, each going from the one's to the other's), so the shadow is on it at
+   every frame; what was inside is gone at once, and only the new comes in, pinned to the top and uncovered as it grows. */
 ::view-transition-group(*) { animation-duration: 0.4s; animation-timing-function: var(--ease-fluid); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.22s; animation-timing-function: ease-out; }
-::view-transition-group(hero) { overflow: clip; border-radius: 30px; }
-/* Both faces keep their own proportions, pinned to the top, and the growing frame uncovers the rest. */
-::view-transition-old(hero), ::view-transition-new(hero) { animation-duration: 0.26s; animation-timing-function: ease-out; }
+::view-transition-image-pair(hero) { overflow: clip; isolation: auto; background: var(--hero-bg); border-radius: var(--hero-r1); corner-shape: var(--corner); box-shadow: var(--hero-s1); animation: heroSkin 0.4s var(--ease-fluid) both; }
+@keyframes heroSkin { from { border-radius: var(--hero-r0); box-shadow: var(--hero-s0); } }
+::view-transition-old(hero) { display: none; }
+::view-transition-new(hero) { mix-blend-mode: normal; animation: heroIn 0.26s 0.04s ease-out both; }
+@keyframes heroIn { from { opacity: 0; } }
 #page-head { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 32px); height: var(--bar); padding: 0 12px 0 20px; margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--shell-top, 0px))); }
 #page-head .icon { color: var(--muted); }
 @media (hover: hover) { #page-head .icon:hover { background: var(--fill); color: var(--ink); } }

@@ -418,9 +418,17 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // What is on show now and what is on show after `change` share one name, so the browser carries one into the other.
 let morphing = false;
 const heroEl = () => state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
+// The frame that travels wears the surface's own skin (ground, corners, shadow) from the first frame to the last, so the
+// shadow moves with it and nothing arrives late; what was inside goes at once and only the new comes in.
+function heroSkin(el) {
+  if (!el) return null;
+  const c = getComputedStyle(el), lift = el.querySelector(':scope > .dc-lift');
+  const shadows = [c.boxShadow, lift && Number(lift.style.opacity) > 0.5 ? getComputedStyle(lift).boxShadow : ''].flatMap(x => x && x !== 'none' ? x.split(/,(?![^(]*\))/) : []).map(x => x.trim()).filter(x => !x.includes('inset'));
+  return { r: c.borderTopLeftRadius, s: shadows.join(', ') || 'none', bg: c.backgroundColor };
+}
 function morph(change) {
   if (morphing || reduced() || !document.startViewTransition || document.hidden) return change();
-  const from = heroEl();
+  const from = heroEl(), skin = heroSkin(from), root = document.documentElement.style;
   let to = null;
   from?.style.setProperty('view-transition-name', 'hero');
   const vt = document.startViewTransition(() => {
@@ -429,6 +437,8 @@ function morph(change) {
     try { change(); } finally { morphing = false; }
     to = heroEl();
     to?.style.setProperty('view-transition-name', 'hero');
+    const next = heroSkin(to) ?? skin;
+    for (const [k, v] of Object.entries({ r0: (skin ?? next)?.r, s0: (skin ?? next)?.s, r1: next?.r, s1: next?.s, bg: next?.bg })) root.setProperty(`--hero-${k}`, v ?? 'none');
   });
   vt.finished.finally(() => to?.style.removeProperty('view-transition-name'));
 }
@@ -3036,7 +3046,7 @@ function widgetDrumLine(c) {
   return row;
 }
 function widgetsCard() {
-  const card = drumCard('widgets', 'Widgets', h('span', 'icon apps'), () => openPage('widgets'));
+  const card = drumCard('widgets', 'Apps', h('span', 'icon apps'), () => openPage('widgets'));
   const settings = h('button', 'icon cog');
   settings.type = 'button';
   settings.setAttribute('aria-label', 'Settings');
@@ -3048,7 +3058,7 @@ function widgetsCard() {
     drumSay(card, `${active} on`);
     card.body.replaceChildren(
       ...choices.slice(0, 3).map(widgetDrumLine),
-      drumLine(h('span', 'icon apps'), `All ${choices.length} widgets`, '', h('span', 'icon forward'), () => morph(() => openPage('widgets'))),
+      drumLine(h('span', 'icon apps'), `All ${choices.length} apps`, '', h('span', 'icon forward'), () => morph(() => openPage('widgets'))),
     );
   };
   return card;
@@ -3064,7 +3074,7 @@ function widgetsPanel() {
       const r = h('div', 'rowi'), go = h('button', 'widget-go');
       go.type = 'button';
       go.append(drumIcon(c), h('span', 'lab', c.name));
-      go.onclick = () => openChoice(c);
+      go.onclick = () => morph(() => openChoice(c));
       r.append(go, drumSwitch(c, draw));
       toggles.append(r);
     }
@@ -3077,13 +3087,13 @@ function widgetsPanel() {
       open.append(b);
     }
     el.replaceChildren(
-      h('p', 'hint', 'Tap a widget to open it directly, or switch it on to keep it on your home drum.'),
+      h('p', 'hint', 'Tap an app to open it, or switch it on to keep its card on your home drum.'),
       toggles,
-      ...(open ? [h('p', 'hint', 'Apps without a widget open from here.'), open] : []),
+      ...(open ? [h('p', 'hint', 'Apps without a card open from here.'), open] : []),
     );
   };
   draw();
-  widgetsView = { title: 'Widgets', el, opened: draw };
+  widgetsView = { title: 'Apps', el, opened: draw };
   return widgetsView;
 }
 function buildDrum() {
@@ -3092,7 +3102,7 @@ function buildDrum() {
   if (sig === drum.sig) return drum.cards.find(c => c.key === 'widgets')?.draw();
   drum.sig = sig;
   for (const c of drum.cards) if (c.key.startsWith('app:')) { const v = appCards.get(c.key.slice(4)); if (v) v.onData = null; }
-  // Threads in the middle; the rest go, nearest first, to whichever side holds fewer (Widgets is the last one below).
+  // Threads in the middle; the rest go, nearest first, to whichever side holds fewer (Apps is the last one below).
   const above = [], below = [];
   for (const c of choices) {
     const card = c.app ? appCard(c) : c.key === 'usage' ? usageCard(c) : browserCard(c);
@@ -3234,10 +3244,7 @@ function chooseThread(on, quiet) {
   if (Boolean(drum.choosing) === on) return;
   drum.choosing = on;
   const card = drum.cards.find(c => c.key === 'threads');
-  if (!quiet && !reduced() && card && document.startViewTransition && !morphing) {
-    card.el.style.setProperty('view-transition-name', 'hero');
-    document.startViewTransition(() => card.choose?.(on)).finished.finally(() => card.el.style.removeProperty('view-transition-name'));
-  } else card?.choose?.(on);
+  quiet ? card?.choose?.(on) : morph(() => card?.choose?.(on));
 }
 function comeHome() {
   if (state.page) return;
@@ -3260,7 +3267,7 @@ function pageFor(key) {
     return { title: 'Threads', threads: true, acts: [add] };
   }
   if (key === 'usage') return { title: 'Usage', view: usagePanel() };
-  if (key === 'widgets') return { title: 'Widgets', view: widgetsPanel() };
+  if (key === 'widgets') return { title: 'Apps', view: widgetsPanel() };
   if (key === 'settings') {
     // A page of Settings is a step of history too, so Back (its own or the system's) steps up one level.
     const view = settingsPanel();
@@ -3282,6 +3289,7 @@ function pageFor(key) {
   }
   return { title: app.name, view: appCardPanel(app), acts };
 }
+const FLOATS = new Set(['usage', 'widgets', 'settings']);
 function openPage(key, pop, sub) {
   const p = pageFor(key);
   if (!p || !home()) return;
@@ -3289,6 +3297,7 @@ function openPage(key, pop, sub) {
   if (!pop && history.state?.page !== key) history.state?.page ? history.replaceState({ page: key }, '') : history.pushState({ page: key }, '');
   state.page = key;
   $('page').dataset.key = key;
+  $('page').classList.toggle('float', FLOATS.has(key));
   $('page-title').textContent = p.title;
   $('page-acts').replaceChildren(...(p.acts ?? []));
   $('threads-page').hidden = !p.threads;
@@ -3317,9 +3326,9 @@ function closePage() {
   hidePage();
 }
 $('page-back').onclick = closePage;
-// A surface that floats (Usage, Settings) folds away on a tap anywhere off it; Usage, having nothing to press, on any tap.
+// A surface that floats (Usage, Apps, Settings) folds away on a tap anywhere off it; Usage, having nothing to press, on any tap.
 $('page').addEventListener('click', e => {
-  if (state.page === 'usage' ? e.target.closest('button, a, input') : state.page !== 'settings' || e.target.closest('#page-view')) return;
+  if (!FLOATS.has(state.page) || e.target.closest(state.page === 'usage' ? 'button, a, input' : '#page-view')) return;
   history.state?.sub ? history.go(-2) : closePage();
 });
 buildDrum();

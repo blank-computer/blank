@@ -219,8 +219,8 @@ function row(t, line, end, extra) {
   if (!t.busy) top.append(h('span', 'row-time', ago(t.last?.t ?? t.created)));
   main.append(top, line, ...(extra ? [extra] : []));
   el.append(mark(t.harness), main, end ?? '');
-  el.onclick = () => openThread(t.id);
-  el.onkeydown = e => { if (e.key === 'Enter') openThread(t.id); };
+  el.onclick = () => morph(() => openThread(t.id));
+  el.onkeydown = e => { if (e.key === 'Enter') morph(() => openThread(t.id)); };
   return el;
 }
 // An idle row swiped (or dragged on desktop) left or right glides out, collapses its space, and is put away;
@@ -357,15 +357,15 @@ function drawWaiting() {
   $('waiting').hidden = !waiting.length;
   $('offered').hidden = !offers.length;
   // The count of what waits on him rides on a thread's back button (top on desk, bottom-left in input bar on phone).
-  for (const b of ['waiting-count', 'badge', 'comp-badge']) if ($(b)) $(b).textContent = waiting.length;
-  for (const b of ['badge', 'comp-badge']) if ($(b)) $(b).hidden = !waiting.length;
+  for (const b of ['waiting-count', 'comp-badge']) if ($(b)) $(b).textContent = waiting.length;
+  for (const b of ['comp-badge']) if ($(b)) $(b).hidden = !waiting.length;
   for (const id of waitingCards.keys()) if (!asked.some(q => q.id === id)) waitingCards.delete(id);
   const cardOf = q => {
     if (!waitingCards.has(q.id)) {
       const card = q.stop ? blockerCard(q.stop, q.harness, () => carry(q.thread), q.error) : askCard(q, respond), from = h('button', 'from');
       card.update ??= () => {};
       from.append(mark(q.harness), h('span', null, q.title || 'New thread'));
-      from.onclick = () => openThread(q.thread, q.seq);
+      from.onclick = () => morph(() => openThread(q.thread, q.seq));
       // Discarded without an answer (his word, 6 Dec).
       const discard = h('button', 'icon close discard');
       discard.setAttribute('aria-label', 'Discard');
@@ -417,7 +417,10 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // (Threads are the exception: they open and close at once.)
 // Pure GPU FLIP (transform + opacity only): zero View Transition snapshot stall, zero per-frame shadow repaints.
 let morphCancel = null;
-const heroEl = () => state.page ? ($('threads-page').hidden ? $('page-view') : $('threads-page')) : drum.cards[drum.at]?.el;
+// The browser opened from the drum is a window like the rest (beside a thread it stays the panel it was).
+const browserWin = () => home() && !$('panel').hidden && $('panel').classList.contains('is-browser') && !web.mini && !web.bg;
+const heroEl = () => !home() ? $('thread-win') : browserWin() ? $('panel-body') : state.page ? $('page-body') : drum.cards[drum.at]?.el;
+const shutBrowser = () => history.state?.panel && !web.bg ? history.back() : morph(() => closePanel());
 function morph(change) {
   morphCancel?.();
   if (reduced() || document.hidden) return change();
@@ -513,18 +516,18 @@ function goHome(pop) {
 addEventListener('popstate', e => {
   const s = e.state ?? {};
   if (web.mini?.pop) { web.mini.pop = false; return; }
-  if (!s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg) closePanel(true);
+  const shut = !s.panel && !wide() && !$('panel').hidden && !web.mini && !web.bg;
   const go = () => {
+    if (shut) closePanel(true);
     if (s.thread) return openThread(s.thread, null, true);
     if (!s.fresh || !state.view?.fresh) goHome(true);
     if (s.page && !s.fresh) openPage(s.page, true, s.sub); else hidePage();
     chooseThread(Boolean(s.choose) && home() && !state.page, true);
   };
-  // A thread opens and closes at once, with nothing in the way; and choosing a harness happens inside the card.
-  if (!home() || s.thread || s.fresh || (!state.page && !s.page)) return go();
+  // Choosing a harness happens inside the card, so there is nothing to carry anywhere.
+  if (!shut && home() && !state.page && !s.thread && !s.page && !s.fresh) return go();
   morph(go);
 });
-$('back').onclick = () => goHome();
 if ($('comp-back')) $('comp-back').onclick = () => goHome();
 // The plus: straight into a new thread if there is one harness, else a sheet to pick which (the Threads card picks inside itself).
 const harnessChoices = () => { const last = store.get('harness', 'claude'); return [...(state.harnesses?.length ? state.harnesses : ['claude', 'codex'])].sort((a, b) => (b === last) - (a === last)); };
@@ -861,15 +864,9 @@ addEventListener('keydown', e => {
   openField(true);
   $('text').focus();
 });
-// The input bar floats over the thread: the thread keeps the island's height free at its end (written on the thread
-// itself, and only when it changed), and stays at its end when the island grows (a longer message, the working line,
-// attachments).
-let footH = -1;
-new ResizeObserver(() => {
-  const fh = $('foot').offsetHeight;
-  if (fh !== footH) { footH = fh; $('log').style.setProperty('--foot-h', `${fh}px`); }
-  settle();
-}).observe($('foot'));
+// The input bar stands under the thread's window, which gives it room; the thread stays at its end when the bar grows
+// (a longer message, attachments).
+new ResizeObserver(() => settle()).observe($('foot'));
 new ResizeObserver(settle).observe($('turns'));
 // Enter sends, on every device (his word, 5 Dec); Shift+Enter is a new line on a keyboard. A phone keyboard's Enter may
 // arrive only as an input event, so that is caught too.
@@ -1194,7 +1191,7 @@ function place() {
   // he started from the moment the keyboard opened and the rectangle changed (3 Dec).
   const url = open && p.load ? p.url : undefined;
   const tab = p?.tabId || p?.key || 'default';
-  const radius = web.bg || document.documentElement.dataset.corners === 'square' || $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14;
+  const radius = web.bg || document.documentElement.dataset.corners === 'square' ? 0 : browserWin() ? Math.round(parseFloat(getComputedStyle($('panel-body')).borderTopLeftRadius) || 0) : $('app').classList.contains('app-full') || ($('panel').classList.contains('chromeless') && !wide()) ? 0 : 14;
   const said = JSON.stringify({ tab, url, rect, there, radius, mini: Boolean(web.mini), bg: Boolean(web.bg) });
   if (said === placed) return;
   placed = said;
@@ -1525,7 +1522,8 @@ function openBrowser(src, { newTab = false } = {}) {
 const spawnBlankTab = () => { closeTabSwitcher(); createTab('', { activate: true, focusUrl: true }); };
 $('web-new-tab').onclick = spawnBlankTab;
 $('web-switcher-new').onclick = spawnBlankTab;
-$('web-home').onclick = () => closePanel();
+$('web-home').onclick = () => browserWin() ? shutBrowser() : closePanel();
+$('panel').addEventListener('click', e => { if (e.target === $('panel') && browserWin()) shutBrowser(); });
 $('web-switcher-btn').onclick = () => setTabSwitcher($('web-switcher').hidden);
 $('web-switcher-close').onclick = () => closeTabSwitcher();
 $('web-more').onclick = () => {
@@ -1616,6 +1614,8 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (stopRecording(true) || !$('sheet').hidden) closeSheet();
   else if (state.page && home()) closePage();
+  else if (browserWin() && $('web-switcher').hidden) shutBrowser();
+  else if (!home() && !$('text').value && $('panel').hidden) goHome();
   else if (drum.choosing && history.state?.choose) history.back();
   else if ($('app').classList.contains('app-full')) { setPanelFull(false); place(); }
   else if (!$('panel').hidden && !web.mini && !web.bg && (!wide() || $('panel').classList.contains('chromeless'))) closePanel();
@@ -2046,7 +2046,7 @@ function settingsPanel() {
     list.inert = true;
     page.classList.add('in');
     page.scrollTop = 0;
-    el.closest('#page, .sheet-body')?.scrollTo({ top: 0 });
+    el.closest('#page-view, .sheet-body')?.scrollTo({ top: 0 });
     page.querySelector('.page-head .back')?.focus({ preventScroll: true });
   };
   const row = (id, icon, label) => {
@@ -2919,7 +2919,7 @@ function threadsCard() {
   const add = btn('plus dc-add', 'New thread', () => {
     if (Array.isArray(state.harnesses) && !state.harnesses.length) return welcome(true);
     const list = harnessChoices();
-    if (list.length === 1) return openFresh(list[0]);
+    if (list.length === 1) return morph(() => openFresh(list[0]));
     history.pushState({ choose: true }, '');
     chooseThread(true);
   });
@@ -2934,7 +2934,7 @@ function threadsCard() {
     card.el.classList.toggle('choosing', on);
     list.inert = on; pick.inert = !on;
     if (on) {
-      pick.replaceChildren(...harnessChoices().map(id => drumLine(mark(id), harnessName(id), '', h('span', 'icon forward'), () => { history.replaceState(null, ''); chooseThread(false, true); openFresh(id); })));
+      pick.replaceChildren(...harnessChoices().map(id => drumLine(mark(id), harnessName(id), '', h('span', 'icon forward'), () => { history.replaceState(null, ''); chooseThread(false, true); morph(() => openFresh(id)); })));
       pick.scrollTop = 0;
     }
     card.draw();
@@ -2972,7 +2972,7 @@ function threadsCard() {
     if (!every.length && !first) return card.body.replaceChildren(h('p', 'dc-say', 'Nothing here yet. Press plus to start a thread.'));
     const lines = [];
     if (first) {
-      const row = drumLine(mark(first.harness), preview, '', h('span', 'icon forward'), () => openThread(first.thread, first.seq));
+      const row = drumLine(mark(first.harness), preview, '', h('span', 'icon forward'), () => morph(() => openThread(first.thread, first.seq)));
       row.classList.add('ln-question');
       row.querySelector('.ln-a').prepend(h('small', null, first.title || 'New thread'));
       lines.push(row);
@@ -2983,7 +2983,7 @@ function threadsCard() {
       const end = [];
       if (!busy.includes(t)) end.push(h('span', 'ln-when', ago(t.last?.t ?? t.created)));
       end.push(needs ? h('span', 'asked', String(needs)) : busy.includes(t) ? h('span', 'pulse') : h('span', `dot${newestSeq(t) > (seen[t.id] ?? 0) ? '' : ' off'}`));
-      const line = drumLine(mark(t.harness), t.title || 'New thread', '', end, () => openThread(t.id));
+      const line = drumLine(mark(t.harness), t.title || 'New thread', '', end, () => morph(() => openThread(t.id)));
       // An idle thread is put away with a sideways swipe; the drum keeps to up and down.
       if (!busy.includes(t)) { line.classList.add('ln-swipe'); swipeAway(line, t, () => !drum.drag?.moved); }
       return line;
@@ -3046,15 +3046,15 @@ function browserCard(c) {
   const add = h('button', 'icon plus dc-add');
   add.type = 'button';
   add.setAttribute('aria-label', 'New tab');
-  add.onclick = e => { e.stopPropagation(); haptic('open'); openBrowser(undefined, { newTab: true }); };
+  add.onclick = e => { e.stopPropagation(); haptic('open'); morph(() => openBrowser(undefined, { newTab: true })); };
   card.acts.replaceChildren(add);
   card.draw = () => {
     const tabs = web.tabs.filter(t => t.url && t.url !== 'about:blank').sort((a, b) => (b === web.activeTab) - (a === web.activeTab));
     drumSay(card, tabs.length ? `${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}` : '');
-    if (!tabs.length) return card.body.replaceChildren(drumLine(null, 'No open tabs', '', [h('span', 'ln-when', 'Open browser'), h('span', 'icon forward')], () => openBrowser()));
+    if (!tabs.length) return card.body.replaceChildren(drumLine(null, 'No open tabs', '', [h('span', 'ln-when', 'Open browser'), h('span', 'icon forward')], () => morph(() => openBrowser())));
     card.body.replaceChildren(...tabs.slice(0, 4).map(t => {
       const named = t.title && t.title !== 'about:blank';
-      return drumLine(null, named ? t.title : formatHost(t.url), '', named ? h('span', 'ln-when', formatHost(t.url)) : null, () => { openBrowser(); activateTab(t.id); });
+      return drumLine(null, named ? t.title : formatHost(t.url), '', named ? h('span', 'ln-when', formatHost(t.url)) : null, () => morph(() => { openBrowser(); activateTab(t.id); }));
     }));
   };
   return card;
@@ -3324,7 +3324,6 @@ function pageFor(key) {
   }
   return { title: app.name, view: appCardPanel(app), acts };
 }
-const FLOATS = new Set(['usage', 'widgets', 'settings']);
 function openPage(key, pop, sub) {
   const p = pageFor(key);
   if (!p || !home()) return;
@@ -3332,15 +3331,15 @@ function openPage(key, pop, sub) {
   if (!pop && history.state?.page !== key) history.state?.page ? history.replaceState({ page: key }, '') : history.pushState({ page: key }, '');
   state.page = key;
   $('page').dataset.key = key;
-  $('page').classList.toggle('float', FLOATS.has(key));
   $('page-title').textContent = p.title;
   $('page-acts').replaceChildren(...(p.acts ?? []));
+  $('page-head').hidden = !p.acts?.length;
   $('threads-page').hidden = !p.threads;
   $('page-view').hidden = Boolean(p.threads);
   if (p.view && $('page-view').firstElementChild !== p.view.el) $('page-view').replaceChildren(p.view.el);
   $('page').hidden = false;
   $('app').classList.add('paged');
-  $('page').scrollTop = 0;
+  (p.threads ? $('threads-page') : $('page-view')).scrollTop = 0;
   p.view?.opened?.();
   if (sub && p.view?.push) p.view.push(sub, true);
   if (p.threads) drawDash();
@@ -3360,12 +3359,12 @@ function closePage() {
   if (history.state?.page) return history.back();
   hidePage();
 }
-$('page-back').onclick = closePage;
-// A surface that floats (Usage, Apps, Settings) folds away on a tap anywhere off it; Usage, having nothing to press, on any tap.
+// Every window folds back onto the drum on a tap on the ground around it (Usage, having nothing to press, on any tap).
 $('page').addEventListener('click', e => {
-  if (!FLOATS.has(state.page) || e.target.closest(state.page === 'usage' ? 'button, a, input' : '#page-view')) return;
+  if (e.target !== $('page') && !(state.page === 'usage' && !e.target.closest('button, a, input'))) return;
   history.state?.sub ? history.go(-2) : closePage();
 });
+$('main').addEventListener('click', e => { if (!home() && (e.target === $('main') || e.target === $('foot'))) goHome(); });
 buildDrum();
 
 drawUsage();

@@ -23,25 +23,18 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
     <button class="icon usage" id="usage" aria-label="Usage"></button>
   </nav>
   <main id="main">
-    <header class="bar" id="bar">
-      <button class="icon back" id="back" aria-label="Back to the dashboard"><span class="badge" id="badge" hidden></span></button>
-      <span id="bar-mark"></span>
-      <div class="titles"><h1 id="title">New thread</h1><p id="model" hidden></p></div>
-      <button class="icon sites" id="bar-browser" aria-label="Browser" hidden></button>
-      <button class="icon more" id="more" aria-label="This thread's settings"></button>
-    </header>
     <p id="offline" hidden></p>
-    <!-- Home is the drum: cards of one size on a wheel, the centred one live. A tap steps into its page. -->
+    <!-- Home is the drum: cards of one size on a wheel, the centred one live. A tap opens its window. -->
     <div id="dash">
       <div id="drum" aria-label="Home"></div>
       <div id="drum-pips" aria-hidden="true"></div>
     </div>
     <section id="page" hidden>
-      <header id="page-head">
-        <h1 id="page-title"></h1>
-        <span id="page-acts"></span>
-      </header>
       <div id="page-body">
+        <header id="page-head">
+          <h1 id="page-title"></h1>
+          <span id="page-acts"></span>
+        </header>
         <div id="threads-page" hidden>
           <section id="feedback" class="feedback" hidden>
             <p>One-time note after your first few threads: Noah (who built blank) would love to hear what's clicking and what feels rough.</p>
@@ -64,16 +57,24 @@ try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); } catch {}</
         </div>
         <div id="page-view" hidden></div>
       </div>
-      <button type="button" class="icon back page-fab" id="page-back" aria-label="Back"></button>
     </section>
-    <div id="log">
-      <p id="older" hidden>Loading earlier turns…</p>
-      <div id="turns"></div>
-      <div id="cut"></div>
-      <div id="pending"></div>
-      <div id="live" class="md reply" hidden></div>
-      <div id="working" hidden><button id="working-what"></button><button class="ghost" id="stop">Stop</button></div>
-    </div>
+    <!-- A thread is a window over the ground: its slim head and its turns. The input bar stands apart, below it. -->
+    <section id="thread-win">
+      <header class="bar" id="bar">
+        <span id="bar-mark"></span>
+        <div class="titles"><h1 id="title">New thread</h1><p id="model" hidden></p></div>
+        <button class="icon sites" id="bar-browser" aria-label="Browser" hidden></button>
+        <button class="icon more" id="more" aria-label="This thread's settings"></button>
+      </header>
+      <div id="log">
+        <p id="older" hidden>Loading earlier turns…</p>
+        <div id="turns"></div>
+        <div id="cut"></div>
+        <div id="pending"></div>
+        <div id="live" class="md reply" hidden></div>
+        <div id="working" hidden><button id="working-what"></button><button class="ghost" id="stop">Stop</button></div>
+      </div>
+    </section>
     <footer id="foot">
       <div id="tray" hidden></div>
       <div id="recorder" hidden>

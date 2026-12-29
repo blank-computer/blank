@@ -11,7 +11,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HEARING_LICENCE, HEARING_RELEASE, hearingDownloader, installLocalHearing, installLocalVoice, LICENCE, localDownloader, RELEASE } from './download.mjs'
+import { HEARING_LICENCE, HEARING_RELEASE, hearingDownloader, installLocalHearing, installLocalVoice, LICENCE, localDownloader, RELEASE, fetchVerified } from './download.mjs'
 import { modelDir, modelReady, SUPERTONIC_FILES } from './local.mjs'
 import { resolveSherpa } from './runtime.mjs'
 import { hearingDir, hearingReady, PARAKEET_FILES } from './transcribe.mjs'
@@ -424,4 +424,18 @@ test('hearing downloads, cancels, retries cleanly, and fetches Mac runtime on de
   assert.equal(dl.status().runtimeReady, true)
   assert.equal(resolveSherpa({ models, platform: 'darwin', arch: 'arm64', bundled: false })?.source, 'downloaded')
   assert.match(readFileSync(join(hearingDir(models), 'ATTRIBUTION.txt'), 'utf8'), /NVIDIA/)
+})
+
+test('cancelled while bytes are still going to the disk, it ends as cancelled and leaves no error behind', async t => {
+  const work = mkdtempSync(join(tmpdir(), 'dl-loose-')), loose = [], hear = error => loose.push(error.code)
+  process.on('unhandledRejection', hear)
+  t.after(() => { process.off('unhandledRejection', hear); rmSync(work, { recursive: true, force: true }) })
+  for (let i = 0; i < 20; i++) {
+    const stop = new AbortController()
+    const body = (async function* () { yield Buffer.alloc(64); await new Promise(r => setTimeout(r, 4)); yield Buffer.alloc(15000); stop.abort(); yield Buffer.alloc(64) })()
+    const fetchImpl = async () => ({ ok: true, status: 200, headers: new Headers(), body })
+    await assert.rejects(fetchVerified('https://pretend.test/x', join(work, 'f' + i), 'sha256-' + Buffer.alloc(32).toString('base64'), { fetchImpl, signal: stop.signal }), { code: 'cancelled' })
+  }
+  await new Promise(r => setTimeout(r, 100))
+  assert.deepEqual(loose, [])
 })

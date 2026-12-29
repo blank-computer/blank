@@ -117,7 +117,7 @@ async function httpsFetch(address, { fetchImpl = globalThis.fetch, signal, maxRe
   throw no('download')
 }
 
-async function fetchVerified(url, destFile, integrity, { fetchImpl, signal, onStart, onBytes } = {}) {
+export async function fetchVerified(url, destFile, integrity, { fetchImpl, signal, onStart, onBytes } = {}) {
   const { algo, expected } = parseIntegrity(integrity)
   const res = await httpsFetch(url, { fetchImpl, signal })
   const contentLength = Number(res.headers.get('content-length')) || 0
@@ -126,7 +126,8 @@ async function fetchVerified(url, destFile, integrity, { fetchImpl, signal, onSt
 
   const hash = createHash(algo)
   const out = createWriteStream(destFile, { mode: 0o600 })
-  const finished = new Promise((resolve, reject) => { out.once('finish', resolve); out.once('error', reject) })
+  const finished = new Promise((resolve, reject) => { out.once('finish', resolve); out.on('error', reject) })
+  finished.catch(() => {}) // cancelled with bytes still on their way to the disk, nobody waits for this any more
   try {
     for await (const chunk of res.body) {
       if (signal?.aborted) throw no('cancelled')

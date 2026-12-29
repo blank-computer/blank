@@ -107,11 +107,36 @@ function thinkers(pi) {
     h('div.does', null, h('button.quiet', { onclick: () => signIn({ id: 'other', name: 'something else', needs: 'Type /login there, and pick yours.', run: 'pi' }) }, 'Something else')));
 }
 function signIn({ id, name, needs, run }) {
+  if (state.quiet && id === 'claude-code') return inBrowser(name, needs);
   if (state.opens) return opened(id, name, needs);
   const text = thinkers.pi === false ? `${INSTALL} && ${run}` : run;
   const copy = navigator.clipboard && !matchMedia('(pointer: coarse)').matches && h('button.do', { onclick: async e => { try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(back.querySelector('.command')); } } }, 'Copy');
   over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, `On the computer running ${called()}, open a second terminal and run:`), h('div.command', null, text), h('p.small', null, needs, thinkers.pi === false && ' This also installs Pi, which keeps your sign-ins.'),
     h('p.waits', { role: 'status' }, h('i'), 'This page goes on by itself.')), h('div.foot', null, copy || h('span'), h('button.quiet', { onclick: forth }, 'Back')));
+}
+
+// Claude's sign-in needs no Terminal: blank fetches what it needs and the browser asks. This page says how far it is.
+function inBrowser(name, needs) {
+  const SAYS = { fetching: 'Getting Claude Code ready. The first time this takes a few minutes.', browser: 'Sign in on the page your browser opened. This goes on by itself.', done: 'Signed in. One moment.',
+    offline: 'Claude Code did not arrive. Is this computer online?', ended: 'The sign-in did not finish.', lost: `${called()} doesn’t answer.` };
+  const words = h('span'), waits = h('p.waits', { role: 'status', hidden: true }, h('i'), words);
+  const say = at => { waits.hidden = at === 'none'; waits.classList.toggle('still', ['offline', 'ended', 'lost'].includes(at)); if (words.textContent !== (SAYS[at] ?? '')) words.textContent = SAYS[at] ?? '';
+    go.disabled = at === 'fetching' || at === 'done'; go.textContent = at === 'browser' ? 'Open it again' : ['offline', 'ended', 'lost'].includes(at) ? 'Try again' : 'Sign in'; };
+  const go = h('button.do', { async onclick() { say('fetching'); const said = await post('/onboarding/sign-in', { id: 'claude-code' }).catch(() => ({})); if (!said.ok) say('lost'); else follow(); } }, 'Sign in');
+  let round = 0;
+  async function follow() {
+    const mine = ++round;
+    while (mine === round) {
+      const said = await get('/onboarding/sign-in').catch(() => ({}));
+      if (mine !== round || (follow.seen ||= go.isConnected) && !go.isConnected) return;
+      say(said.at ?? 'lost');
+      if (!['fetching', 'browser'].includes(said.at)) return;
+      await new Promise(done => setTimeout(done, 1200));
+    }
+  }
+  over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, 'Your browser opens a page from Claude. Sign in there with your own account.'),
+    h('p.small', null, needs, ' The first time it also fetches Claude Code, about 340 MB on the disk.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
+  follow();
 }
 
 // Where blank is an app, it opens the sign-in itself. What is typed and shown there stays between the person and the provider.

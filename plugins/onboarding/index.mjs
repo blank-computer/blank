@@ -7,6 +7,7 @@ import { openModels, available } from '../../server/pi/engine/models.mjs'
 import { available as hears } from '../../server/voice/transcribe.mjs'
 import { hello } from './hello.mjs'
 import { beginStart } from './talk.mjs'
+import { claudeSignIn } from './claude.mjs'
 
 // The largest of each family that is signed in, newest first. It is picked for the person, who can take another.
 const LEAD = [/claude-opus-(\d+)(?:-(\d+))?$/, /gpt-(\d+)(?:\.(\d+))?-astra$/, /gemini-(\d+)(?:\.(\d+))?.*hydrogen/]
@@ -19,11 +20,12 @@ export function rankModels(models) {
 const STEPS = ['voice'], AGAIN = ['/voice','/connect','/connect/chats','/connect/work']
 const hasPi = () => new Promise(done => execFile('pi',['--version'],{timeout:10000},error => done(error?.code !== 'ENOENT')))
 
-// Installed as an app, blank opens the sign-in itself, in a Terminal window: each is one file in the program's own folder.
+// Installed as an app, blank opens the sign-in itself. Claude's needs no Terminal (claude.mjs). Pi's own sign-ins refuse to run
+// without one, so the others open a Terminal window: each is one file in the program's own folder.
 const SIGN_IN = ['claude-code','openai-codex','google','other']
 const opener = id => new Promise((done,fail) => execFile('/usr/bin/open',['-a','Terminal',join(process.env.BLANK_APP,'sign-in',id + '.command')],{timeout:15000},error => error ? fail(error) : done()))
 
-export function onboarding(dir, ui = 'cards', discover = async () => available(await openModels()), piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null) {
+export function onboarding(dir, ui = 'cards', discover = async () => available(await openModels()), piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, claude = process.env.BLANK_APP ? claudeSignIn() : null) {
   const file = join(dir,'meta.json'), meta = JSON.parse(readFileSync(file,'utf8'))
   let options = new Set(), looking = null, failed = null
   // Looked for as blank starts, so that they are there when the page asks. Two windows that ask share one look.
@@ -65,7 +67,7 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       }
       // An older start saved at yours or connect goes straight to voice without getting stuck.
       const savedWay = () => meta.way ? {...meta.way,step:STEPS.includes(meta.way.step) ? meta.way.step : 'voice'} : null
-      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),way:this.ready ? null : savedWay()})
+      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),quiet:Boolean(claude),way:this.ready ? null : savedWay()})
       if (get && route === '/onboarding/models') {
         if (this.ready) return status(409)
         let models
@@ -74,6 +76,7 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
         options = new Set(models.map(([key]) => key))
         return status(200,{models,pi:models.length > 0 || await piThere()})
       }
+      if (get && route === '/onboarding/sign-in') return claude ? status(200,{at:claude.state()}) : status(404)
       const {knows} = this, on = /^127\.0\.0\.1:\d+$/.test(req.headers.host ?? '') && 'http://' + req.headers.host
       // `here`: whether this browser may be on the computer blank runs on, where Google sends it back to.
       if (get && route === '/onboarding/connect') return status(200,{...await knows.state(),here:Boolean(on),failed,reader:knows.reader()})
@@ -88,6 +91,7 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       }
       if (route === '/onboarding/sign-in' && signIn) {
         if (!SIGN_IN.includes(given.id)) return status(400)
+        if (given.id === 'claude-code' && claude) { claude.start(); return status(200) }
         try { await signIn(given.id) } catch { return status(503) }
         return status(200)
       }

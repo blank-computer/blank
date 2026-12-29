@@ -1,10 +1,4 @@
-node_modules/
-test/fixtures/raw/
-shots/
-page/frame.html
-shell/android/.gradle/
-shell/android/.kotlin/
-shell/android/**/build/
-shell/android/local.properties
-handover/
-public-cut/
+node_modules
+.env
+.DS_Store
+coverage/

@@ -1,0 +1,18 @@
+{
+  "about": "Light green, with a greener tray.",
+  "colours": {
+    "ground": "#E9F8E7",
+    "sheet": "#F9FEF8",
+    "tray": "#C6E9C4",
+    "ink": "#0D2A14",
+    "soft": "#365A3E",
+    "accent": "#CC0038"
+  },
+  "type": {
+    "weight": 600
+  },
+  "parts": "lines",
+  "signs": "plain",
+  "corners": 1,
+  "depth": "none"
+}

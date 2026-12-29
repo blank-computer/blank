@@ -1,0 +1,18 @@
+{
+  "about": "Dark grey, with a lighter grey tray.",
+  "colours": {
+    "ground": "#1C1C1D",
+    "sheet": "#414143",
+    "tray": "#353537",
+    "ink": "#F5F4F4",
+    "soft": "#C6C3C2",
+    "accent": "#FF7A98"
+  },
+  "type": {
+    "weight": 600
+  },
+  "parts": "lines",
+  "signs": "plain",
+  "corners": 1,
+  "depth": "none"
+}

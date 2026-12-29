@@ -1,0 +1,56 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>blank · plain</title>
+<style>body{font:17px system-ui;max-width:40rem;margin:auto;padding:1rem;background:#f6f6f6}textarea{width:95%;font:inherit}button{padding:.6em 1em}details{padding:.7em 0;border-bottom:1px solid #ddd}article,pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h2>blank · plain</h2>
+<form><textarea aria-label="Message" required></textarea><button disabled>Send</button></form><p role=status></p><section aria-label="Waiting for your choice"></section><main></main>
+<script>
+const device = 'plain-' + (sessionStorage.id ||= crypto.randomUUID())
+const ws = new WebSocket('ws://' + location.host + '/ws')
+const statusLine = document.querySelector('[role=status]'), button = document.querySelector('button')
+const input = document.querySelector('textarea')
+let pending, known = new Map(), targets = {}
+const send = event => ws.send(JSON.stringify(event))
+ws.onopen = () => send({type:'hello',device,build:'plain'})
+ws.onclose = () => { button.disabled=true;statusLine.textContent='Disconnected. Reload to reconnect.' }
+document.querySelector('form').onsubmit = e => {
+  e.preventDefault()
+  button.disabled=true
+  pending=crypto.randomUUID()
+  send({type:'say',text:input.value,ref:pending,top:null})
+}
+ws.onmessage = ({data}) => {
+  const msg=JSON.parse(data)
+  if (pending && msg.ack===pending) {input.value='';pending=null;button.disabled=false}
+  if(msg.error){statusLine.textContent=msg.error;button.disabled=false;return}
+  if(!msg.snapshot)return
+  button.disabled=!!pending
+  if(msg.work)statusLine.textContent=msg.work.map(w=>w.what).join(' ')
+  if(msg.waiting)document.querySelector('section').replaceChildren(...msg.waiting.map(w=>{
+    const el=document.createElement('div'), text=document.createElement('p')
+    text.textContent=w.text
+    el.append(text)
+    if(w.detail){const as=document.createElement('pre');as.textContent=w.detail;el.append(as)}
+    for(const c of w.choices){
+      const b=document.createElement('button')
+      b.type='button';b.textContent=c.name
+      b.onclick=()=>{statusLine.textContent='';send({type:'choose',ref:crypto.randomUUID(),id:w.id,choice:c.id})}
+      el.append(b,' ')
+    }
+    return el
+  }))
+  Object.assign(targets,msg.targets)
+  // An unchanged card is sent as its key alone.
+  const cards=msg.snapshot.cards.map(c=>c.key?c:known.get(c))
+  known=new Map(cards.map(c=>[c.key,c]))
+  const main=document.querySelector('main')
+  main.replaceChildren(...cards.map(c=>{
+    const el=document.createElement('details'), label=document.createElement('summary'), body=document.createElement('article')
+    const v=c.versions.at(-1), t=targets[c.target]
+    label.textContent=v.words?.title||t?.name||c.key
+    body.textContent=v.words?.body||''
+    el.append(label,body)
+    if(t?.url){const a=document.createElement('a');a.href=t.url;a.textContent=t.act;el.append(a)}
+    return el
+  }))
+}
+</script>

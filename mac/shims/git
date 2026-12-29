@@ -1,0 +1,6 @@
+#!/bin/bash
+# Until Apple's developer tools are installed, these names in /usr/bin only open a window that offers them.
+name=$(basename "$0")
+/usr/bin/xcode-select -p >/dev/null 2>&1 && exec "/usr/bin/$name" "$@"
+echo "$name is not installed on this Mac. It comes with Apple's developer tools, which the owner can install with: xcode-select --install" >&2
+exit 127

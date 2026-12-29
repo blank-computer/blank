@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#F5F4F4">
+<title>blank</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/browser.css">
+<link rel="stylesheet" href="/onboarding/setup.css">
+<script>
+// As in the page this becomes: the phone app says how much the status bar and the corners take.
+window.blankEdges = e => { for (const k of ['top', 'right', 'bottom', 'left']) document.documentElement.style.setProperty(`--shell-${k}`, `${+e[k] || 0}px`); };
+window.blankTurn = degrees => { const root = document.documentElement; root.style.setProperty('--turn', `${degrees}deg`); root.classList.toggle('turned', degrees !== 0); dispatchEvent(new Event('turn')); };
+try { if (window.blankShell?.edges) blankEdges(blankShell.edges()); if (window.blankShell?.turn) blankTurn(blankShell.turn()); } catch {}
+</script>
+</head>
+<body>
+<main id="page">
+  <section id="home" data-place="home" aria-label="Home"></section>
+  <section id="deck" class="on" aria-label="Card"></section>
+  <footer id="dock"></footer>
+</main>
+<noscript><p style="padding:20vh 24px">{name} needs JavaScript. Turn it on, then load this page again.</p></noscript>
+<script type="module" src="/onboarding/setup.js"></script>
+</body>
+</html>

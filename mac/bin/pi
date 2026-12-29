@@ -1,0 +1,3 @@
+#!/bin/bash
+here=$(cd "$(dirname "$0")" && pwd -P)
+exec "$here/../../../node/bin/node" "$here/../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" "$@"

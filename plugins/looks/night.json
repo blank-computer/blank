@@ -1,0 +1,8 @@
+{
+  "about": "Dark and quiet, one warm light. For late hours and tired eyes.",
+  "colours": { "ground": "#10141C", "sheet": "#1F2530", "ink": "#F1EEE7", "soft": "#A9ACB4", "accent": "#F2B35B" },
+  "wallpaper": "tide",
+  "corners": 0.9,
+  "depth": "soft",
+  "motion": 1.25
+}

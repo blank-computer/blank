@@ -1,25 +1,36 @@
 {
   "name": "blank",
-  "version": "2.0.0-stage0",
-  "description": "Every harness. One malleable interface.",
+  "version": "0.1.0",
+  "description": "One conversation on your computer, with a replaceable interface.",
   "homepage": "https://blank.computer",
   "repository": "github:blank-computer/blank",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "start": "node server/start.mjs",
+    "test": "node --test --test-concurrency=1 core/*.test.mjs mac/*.test.mjs server/*.test.mjs server/pi/test/*.test.mjs server/voice/*.test.mjs plugins/cards/page/*.test.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.354",
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-codemode": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
     "jiti": "2.7.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "@earendil-works/pi-schema": "1.10.0"
   },
   "optionalDependencies": {
     "sherpa-onnx-node": "^1.13.8"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "blank": {
+    "publicKey": "MCowBQYDK2VwAyEAVJF1j2fTf/ysUm/bIr/z2k2aye4PdSqxgd8luG9ls6E=",
+    "record": 3,
+    "contract": 1,
+    "hook": "look",
+    "changes": {}
   }
 }

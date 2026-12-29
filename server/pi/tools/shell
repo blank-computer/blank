@@ -1,0 +1,9 @@
+#!/bin/bash
+# bash for every command of the mind and its helpers: beside blank.service and not inside it, all of them under one limit.
+# What runs out of memory is then a command, never the conversation. Same process, session and exit code as plain bash.
+# The limit has to stay above what /tmp can hold: files there count until deleted, and over it no command starts, not even rm.
+# start.mjs names the slice, and ends what is left in it when blank stops and starts.
+systemctl --user set-property --runtime "$BLANK_COMMANDS" MemoryMax=8G MemorySwapMax=2G 2>/dev/null &&
+  exec systemd-run --user --quiet --collect --scope --expand-environment=no --description='A command of blank' --slice="$BLANK_COMMANDS" -p OOMPolicy=continue -- /bin/bash "$@"
+echo 'blank: systemd does not answer, so this command has no memory limit.' >&2
+exec /bin/bash "$@"

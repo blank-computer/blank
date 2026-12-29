@@ -1,0 +1,18 @@
+{
+  "about": "Light pink, with a rosier tray.",
+  "colours": {
+    "ground": "#FFEDF3",
+    "sheet": "#FFFAFC",
+    "tray": "#FFCFDF",
+    "ink": "#3A0A1E",
+    "soft": "#74364E",
+    "accent": "#C80038"
+  },
+  "type": {
+    "weight": 600
+  },
+  "parts": "lines",
+  "signs": "plain",
+  "corners": 1,
+  "depth": "none"
+}

@@ -1,0 +1,4 @@
+#!/bin/bash
+# blank open | link | start | stop | status | phone | setup | remove. The rest is in blank.mjs.
+here=$(cd "$(dirname "$0")" && pwd -P)
+exec "$here/../../node/bin/node" "$here/blank.mjs" "$@"

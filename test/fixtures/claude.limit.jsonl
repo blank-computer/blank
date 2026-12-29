@@ -1,3 +1,0 @@
-{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":"RESET","rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"out_of_credits","isUsingOverage":false},"session_id":"fake-session"}
-{"type":"assistant","error":"rate_limit","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your session limit · resets 11:30pm"}]},"parent_tool_use_id":null,"session_id":"fake-session"}
-{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit · resets 11:30pm","usage":{},"session_id":"fake-session"}

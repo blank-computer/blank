@@ -1,0 +1,18 @@
+{
+  "about": "Dark plum, the wine red of an iPhone 18 Pro. For the evening.",
+  "colours": {
+    "ground": "#2B171A",
+    "sheet": "#61343D",
+    "tray": "#492A30",
+    "ink": "#FFECEF",
+    "soft": "#E9C9CF",
+    "accent": "#FF8A78"
+  },
+  "type": {
+    "weight": 600
+  },
+  "parts": "lines",
+  "signs": "plain",
+  "corners": 1,
+  "depth": "none"
+}

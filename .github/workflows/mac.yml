@@ -1,0 +1,36 @@
+# The one line from install.sh on a clean Mac with Apple silicon: fetch, install, answer, and take off again.
+name: Install on a Mac
+on:
+  push:
+    branches: [alpha, try]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      BLANK_REF: ${{ github.sha }}
+      BLANK_NO_OPEN: 1
+    steps:
+      - name: The line
+        run: curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$BLANK_REF/install.sh" | bash
+      - name: It answers
+        run: |
+          cli="$HOME/Library/Application Support/blank/program/blank/mac/blank"
+          "$cli" status | tee said; grep -q '^running on port' said
+          ls -d "$HOME/Applications/blank.app"
+      - name: Claude is in it, and its program arrives
+        run: |
+          b="$HOME/Library/Application Support/blank"; cd "$b/program/blank"
+          BLANK_PI_AGENT_DIR="$b/sign-ins" ../node/bin/node --input-type=module -e "import { claudeCodeProvider } from './server/pi/engine/models.mjs'; const p = await claudeCodeProvider(); if (!p?.getModels().length) throw Error('no Claude'); console.log(p.getModels().map(m => m.id).join(' '))"
+          PATH="$b/program/node/bin:$PATH" BLANK_APP="$b/program/blank/mac" PI_CLAUDE_CODE_COMMAND="$b/claude/claude" bash mac/claude/fetch.sh
+          "$b/claude/claude" --version
+      - name: What went wrong
+        if: failure()
+        run: tail -60 "$HOME/Library/Application Support/blank/logs/"* || true
+      - name: Off again
+        run: |
+          bash "$HOME/Library/Application Support/blank/program/blank/mac/uninstall.sh" --conversation-too < /dev/null
+          test ! -e "$HOME/Library/Application Support/blank/program"

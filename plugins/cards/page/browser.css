@@ -1,0 +1,40 @@
+/* The Browser, opened in Home's tray (browser.js). */
+/* What lies in the tray never slides in it: the phone app lays its view where this stands. */
+.floor { overflow: clip; }
+.view.web { display: flex; flex-direction: column; }
+.web .bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px 7px; }
+.web .step { flex: none; width: 38px; height: 38px; display: grid; place-content: center; border-radius: 50%; transition: opacity var(--t-fast); }
+.web .step:disabled { opacity: .28; cursor: default; }
+.web .step:not(:disabled):active { opacity: .5; }
+.web .line { position: relative; flex: 1; min-width: 0; height: 38px; margin-inline: 4px; border-radius: 19px; overflow: hidden; background: var(--white); box-shadow: 0 0 0 1px var(--c-line, #DAD6D4); }
+.web .line:focus-within { box-shadow: 0 0 0 1px var(--soft); }
+.web .line input { width: 100%; height: 100%; padding: 0 16px; border: 0; outline: 0; background: none; font: 400 16px/1 var(--f-words, Inter), sans-serif; color: var(--ink); text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+.web .line input::placeholder { color: var(--soft); opacity: 1; }
+/* While a page is on its way a thin red line runs under its address. */
+.web .line::after { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity var(--t-fast); }
+.web.loading .line::after { opacity: 1; animation: web-comes 1.1s ease-in-out infinite; }
+@keyframes web-comes { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.web .no { flex: none; padding: 0 22px 8px; font-size: 14px; line-height: 1.3; color: var(--soft); }
+.web .tabs { position: relative; flex: none; display: flex; gap: 0; padding: 0 8px 7px; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.web .tab { flex: 0 1 200px; min-width: 112px; height: 32px; display: flex; align-items: center; border-radius: 11px; color: var(--soft); }
+.web .tab.on { color: var(--ink); background: var(--white); box-shadow: 0 0 0 1px var(--c-line, #DAD6D4) inset; }
+.web .tab:not(.on) + .tab:not(.on) { box-shadow: -1px 0 0 var(--c-line, #DAD6D4); border-radius: 0; }
+.web .name-of { flex: 1; min-width: 0; height: 100%; padding-left: 12px; font: 400 13px/1.3 var(--f-words, Inter), sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web .tab.on .name-of { font-weight: 500; }
+.web .shut { flex: none; width: 32px; height: 100%; display: grid; place-content: center; color: var(--soft); }
+.web :is(.name-of, .shut):active { opacity: .5; }
+.web :is(.step, .name-of, .shut):focus-visible { outline-offset: -2px; }
+/* The page stands on a sheet of its own, inside the tray's own corners. */
+.web .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: calc(22px * var(--round, 1) * var(--k)); corner-shape: superellipse(1.7); background: var(--c-sheet, #FCFBFB); box-shadow: 0 0 0 1px var(--c-line, #DAD6D4); }
+.web webview { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+.web webview.front { display: flex; }
+.web-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-size: 15px; line-height: 1.45; color: var(--soft); }
+.web-note p { max-width: 300px; text-wrap: balance; }
+.web-note .again { height: 40px; padding: 0 20px; border-radius: var(--pill, 99px); background: var(--white); box-shadow: var(--near); font: 500 14px/1 var(--f-words, Inter), sans-serif; color: var(--ink); }
+.web.outside :is(.step, .tabs) { display: none; }
+/* A finger is wider than an arrow. */
+@media (pointer: coarse) {
+  .web .step { height: 44px; } .web .line { height: 42px; border-radius: 21px; }
+  .web .bar:has(input:focus) .step { display: none; }
+  .web .tab { height: 40px; min-width: 128px; } .web .shut { width: 40px; }
+}

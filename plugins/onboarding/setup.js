@@ -1,10 +1,9 @@
-// The way in, on blank's own page: something to think with, which is found and picked by itself where it can be, its name,
-// what it may read, and a voice. Then this same document becomes blank, so what the person touched here lets the hello be heard.
+// The way in, on blank's own page: something to think with, which is found and picked by itself where it can be, and a voice.
+// Then this same document becomes blank, so what the person touched here lets the hello be heard.
 import { calm, h, icon } from '/bits.js';
 import { marks } from '/marks.js';
 import { letters } from '/mark.mjs';
 import { called } from '/look.js';
-import { yours } from './yours.js';
 import { connect, PROVIDERS } from './connect.js';
 import { voice } from './voice.js';
 
@@ -19,7 +18,7 @@ const flat = () => h('div.row-of', { 'aria-hidden': true }, Array.from({ length:
 
 const INSTALL = 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent';
 const THINKERS = [
-  { id: 'claude-code', name: 'Claude', needs: 'With your Claude Pro or Max plan, through Claude Code.', run: 'claude auth login && pi install https://github.com/earendil-works/pi-claude-code' },
+  { id: 'claude-code', name: 'Claude', needs: 'With your Claude Pro or Max plan, through Claude Code.', run: 'claude auth login' },
   { id: 'openai-codex', name: 'ChatGPT', needs: 'With your ChatGPT plan.', run: 'pi auth login openai-codex' },
   { id: 'google', name: 'Gemini', needs: 'With your Google AI Ultra plan.', run: 'pi auth login google-ai-ultra' },
 ];
@@ -87,7 +86,7 @@ async function look(first = true) {
     model = models.some(([key]) => key === state.way?.model) ? state.way.model : models[0][0];
     thinks();
     if (card.classList.contains('over')) { history.back(); }
-    return go(state.way?.step ?? 'yours');
+    return go(WAY[state.way?.step] ? state.way.step : 'voice');
   }
   if (first || step === 'lost') said.ok ? thinkers(said.pi) : lost(said.status);
   if (step === 'thinkers') { thinkers.pi = said.pi ?? thinkers.pi; later(); }
@@ -132,15 +131,13 @@ function opened(id, name, needs) {
 /* One step after the other. Each is a page of its own that is given the card and says when it is done. */
 const ctx = () => ({ card, face, over, forth, named, name, dock, page, state, get, post, reader: () => state.reader ?? { key: model, name: plain(models.find(([key]) => key === model)[1]) } });
 const WAY = {
-  yours: () => yours({ ...ctx(), done: () => go('connect') }),
-  connect: () => connect({ ...ctx(), settled: () => { caption?.remove(); caption = null; }, done: () => state.voice ? finish() : go('voice') }),
   voice: () => voice({ ...ctx(), done: (after = 0) => setTimeout(finish, calm.matches ? 0 : after) }),
 };
 function go(to) {
-  step = to;
+  step = WAY[to] ? to : 'voice';
   dock.replaceChildren();
   post('/onboarding/way', { step, model }).catch(() => {});
-  WAY[to]();
+  WAY[step]();
 }
 
 /* And then this page is blank. */

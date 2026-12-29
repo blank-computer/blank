@@ -1,4 +1,4 @@
-// The way in: a model, its name, what it may read, and a voice. Everything after that is blank itself, beginning with its hello card.
+// The way in: a model, then a voice. Everything after that is blank itself, beginning with its hello card while the agent talks the person through the rest.
 // Sign-ins belong to Pi, and the ElevenLabs key to server/voice/elevenlabs.mjs: the page sees names and codes, never either.
 import { execFile } from 'node:child_process'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { openModels, available } from '../../server/pi/engine/models.mjs'
 import { available as hears } from '../../server/voice/transcribe.mjs'
 import { hello } from './hello.mjs'
+import { beginStart } from './talk.mjs'
 
 // The largest of each family that is signed in, newest first. It is picked for the person, who can take another.
 const LEAD = [/claude-opus-(\d+)(?:-(\d+))?$/, /gpt-(\d+)(?:\.(\d+))?-astra$/, /gemini-(\d+)(?:\.(\d+))?.*hydrogen/]
@@ -15,7 +16,7 @@ export function rankModels(models) {
   const best = LEAD.map(family => models.filter(([key]) => family.test(key)).toSorted((a,b) => age(b) - age(a))[0]).filter(Boolean)
   return [...best,...models.filter(m => !best.includes(m)).toSorted((a,b) => age(b) - age(a))]
 }
-const STEPS = ['yours','connect','voice'], AGAIN = ['/voice','/connect','/connect/chats','/connect/work']
+const STEPS = ['voice'], AGAIN = ['/voice','/connect','/connect/chats','/connect/work']
 const hasPi = () => new Promise(done => execFile('pi',['--version'],{timeout:10000},error => done(error?.code !== 'ENOENT')))
 
 // Installed as an app, blank opens the sign-in itself, in a Terminal window: each is one file in the program's own folder.
@@ -58,11 +59,13 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
         return true
       }
       if (!route.startsWith('/onboarding/')) return !this.ready && !get && status(403)
-      if (get && ['setup.js','yours.js','connect.js','voice.js','setup.css'].includes(route.slice(12))) {
+      if (get && ['setup.js','connect.js','voice.js','setup.css'].includes(route.slice(12))) {
         res.writeHead(200,{'Content-Type':route.endsWith('.js') ? 'text/javascript' : 'text/css'}).end(readFileSync(new URL('.' + route.slice(11),import.meta.url)))
         return true
       }
-      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),way:this.ready ? null : meta.way ?? null})
+      // An older start saved at yours or connect goes straight to voice without getting stuck.
+      const savedWay = () => meta.way ? {...meta.way,step:STEPS.includes(meta.way.step) ? meta.way.step : 'voice'} : null
+      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),way:this.ready ? null : savedWay()})
       if (get && route === '/onboarding/models') {
         if (this.ready) return status(409)
         let models
@@ -122,6 +125,7 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       if (!options.has(given.model)) return status(400)
       writeFileSync(file + '.new',JSON.stringify({...meta,way:undefined,model:given.model}),{mode:0o600})
       renameSync(file + '.new',file)
+      beginStart(dir,{named:Boolean(this.look?.name() && this.look.name() !== 'blank')})
       this.ready = true
       this.onReady(given.model,hello({...words(),name:this.look?.name(),reads:this.knows?.any()}))
       return status(200)

@@ -136,3 +136,155 @@ test('hello card matches local voice without falsely naming ElevenLabs',() => {
   const cloud = hello({voice:true,hears:false,kind:'elevenlabs',name:'Olive'})
   assert.match(cloud.text,/ElevenLabs/)
 })
+test('the way in has model then voice only, and older saved steps go on to voice without getting stuck',async t => {
+  for (const oldStep of ['yours','connect']) {
+    const home = mkdtempSync(join(tmpdir(),'way-in-old-')), dir = join(home,'threads/one')
+    mkdirSync(dir,{recursive:true})
+    writeFileSync(join(dir,'log.jsonl'),'')
+    writeFileSync(join(dir,'meta.json'),JSON.stringify({format:3,cwd:join(home,'work'),mode:'ask',way:{step:oldStep,model:MODELS[1][0]}}))
+    const app = await start({home,port:0,discover:async () => MODELS})
+    t.after(async () => { await app.close(); rmSync(home,{recursive:true,force:true}) })
+    const paired = await fetch(app.url + '/pair',{method:'POST',headers:{origin:app.url},body:JSON.stringify({secret:app.link.split('#')[1]}),redirect:'manual'})
+    const cookie = paired.headers.get('set-cookie')?.split(';')[0]
+    const ask = (path, body) => fetch(app.url + path,{headers:{cookie,origin:app.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
+    const st = await (await ask('/onboarding/state')).json()
+    assert.deepEqual(st.way,{step:'voice',model:MODELS[1][0]},`old step ${oldStep} advances to voice keeping chosen model`)
+    await ask('/onboarding/models')
+    assert.equal((await ask('/onboarding/way',{step:oldStep,model:MODELS[1][0]})).status,400,`old step ${oldStep} is no longer a way step`)
+    assert.equal((await ask('/onboarding/way',{step:'voice',model:MODELS[1][0]})).status,200)
+    assert.equal((await ask('/onboarding/yours.js')).status,404,'yours.js is not served in the way in')
+    assert.equal((await ask('/onboarding/finish',{model:MODELS[1][0]})).status,200)
+    assert.equal((await ask('/connect')).status,200,'/connect stays reachable after start')
+  }
+})
+test('after finish the agent leads the four steps across restarts, with say when voice is on, then the text is gone',async t => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { setTimeout: wait } = await import('node:timers/promises')
+  const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
+  const contexts = home => {
+    const db = new DatabaseSync(join(home,'pi-durable/one.sqlite'),{readOnly:true})
+    try {
+      return db.prepare('SELECT record FROM entries ORDER BY id').all()
+        .map(r => JSON.parse(r.record).model?.[0]?.content)
+        .map(c => typeof c === 'string' ? c : c?.[0]?.text)
+        .filter(text => text?.startsWith('{"atInput"'))
+        .map(text => JSON.parse(text.split('\n\n')[0]))
+    } finally { db.close() }
+  }
+  const home = mkdtempSync(join(tmpdir(),'way-in-talks-'))
+  t.after(() => rmSync(home,{recursive:true,force:true}))
+  let app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  t.after(async () => { await app?.close() })
+  const pairAndAsk = async a => {
+    const paired = await fetch(a.url + '/pair',{method:'POST',headers:{origin:a.url},body:JSON.stringify({secret:a.link.split('#')[1]}),redirect:'manual'})
+    const cookie = paired.headers.get('set-cookie')?.split(';')[0]
+    return (path, body) => fetch(a.url + path,{headers:{cookie,origin:a.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
+  }
+  const ask = await pairAndAsk(app)
+  await ask('/onboarding/models')
+  assert.equal((await ask('/onboarding/voice',{key:KEY})).status,200)
+  assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+
+  const say = async (a, text) => {
+    const { brain, store } = a.app
+    const n = store.events.filter(e => e?.type === 'turn.ended').length
+    brain.submit(store.commit({type:'prompt',from:'page',device:'d',blocks:[{type:'text',text}]}))
+    await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
+  }
+
+  // Hello card is there at once, asks for the name, and has `say`.
+  const helloRow = app.app.store.events.find(e => e?.type === 'message')
+  assert.equal(helloRow.cards[0].key,'hello')
+  assert.match(helloRow.text,/What would you like to call me\?$/)
+  assert.match(helloRow.cards[0].say,/what would you like to call me\?$/)
+
+  // Turn 1: name set with look tool.
+  await say(app,'/look {"name":"Olive"}')
+  const msg1 = app.app.store.events.filter(e => e?.type === 'message' && e.cards?.[0]?.key !== 'hello').at(-1)
+  assert.ok(msg1.cards[0].say,'every card during start has say when voice is on')
+  await app.close(); app = null
+
+  // Restart: Turn 2 resumes at look (name already done).
+  app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  await say(app,'/look {"theme":"plum"}')
+  assert.equal(JSON.parse(readFileSync(join(home,'plugins/look/look.json'),'utf8')).theme,'plum')
+  await app.close(); app = null
+
+  // Restart: Turn 3 skips connect via setup({done}).
+  app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  await say(app,'/setup {"done":["connect"]}')
+  // Turn 4: person names their first task; only `first` remained so start finishes.
+  await say(app,'Help me plan a trip')
+  // Turn 5: onboarding text is completely gone.
+  await say(app,'What next?')
+  await app.close(); app = null
+
+  const seen = contexts(home)
+  assert.equal(seen.length,5)
+  assert.match(seen[0].onboarding,/1\. Name[\s\S]*2\. Look[\s\S]*3\. What it may read[\s\S]*4\. First task/)
+  assert.match(seen[0].onboarding,/Voice is on/)
+  assert.doesNotMatch(seen[1].onboarding,/1\. Name/)
+  assert.match(seen[1].onboarding,/Already done or skipped: name\./)
+  assert.match(seen[1].onboarding,/2\. Look/)
+  assert.doesNotMatch(seen[2].onboarding,/2\. Look/)
+  assert.match(seen[2].onboarding,/3\. What it may read/)
+  assert.doesNotMatch(seen[3].onboarding,/3\. What it may read/)
+  assert.match(seen[3].onboarding,/4\. First task/)
+  assert.equal(seen[4].onboarding,undefined,'once all four are done or skipped, the text is gone')
+})
+test('without a voice, onboarding works in writing only and no card claims to speak',async t => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { setTimeout: wait } = await import('node:timers/promises')
+  const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
+  const b = await open(t,async () => [['faux/faux-1','Preview one']])
+  await b.ask('/onboarding/models')
+  assert.equal((await b.ask('/voice/choice',{kind:'none'})).status,200)
+  assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+
+  const { brain, store } = b.app.app
+  const say = async text => {
+    const n = store.events.filter(e => e?.type === 'turn.ended').length
+    brain.submit(store.commit({type:'prompt',from:'page',device:'d',blocks:[{type:'text',text}]}))
+    await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
+  }
+  await say('/card')
+  await say('/setup {"done":["all"]}')
+  await say('Plain question after skip')
+
+  const cards = store.events.filter(e => e?.type === 'message' && e.cards?.[0]).map(e => e.cards[0])
+  for (const c of cards) assert.equal(c.say,undefined,`card ${c.key} must not have say without a voice`)
+
+  const db = new DatabaseSync(join(b.home,'pi-durable/one.sqlite'),{readOnly:true})
+  const seen = db.prepare('SELECT record FROM entries ORDER BY id').all()
+    .map(r => JSON.parse(r.record).model?.[0]?.content)
+    .map(c => typeof c === 'string' ? c : c?.[0]?.text)
+    .filter(text => text?.startsWith('{"atInput"'))
+    .map(text => JSON.parse(text.split('\n\n')[0]))
+  db.close()
+  assert.match(seen[0].onboarding,/There is no voice: everything here is in writing/)
+  assert.equal(seen[2].onboarding,undefined,'skipping all removes the text immediately')
+})
+test('opening connect through setup during onboarding records connect on disk and navigates the open window',async t => {
+  const { default: WebSocket } = await import('ws')
+  const { once } = await import('node:events')
+  const { setTimeout: wait } = await import('node:timers/promises')
+  const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
+  const b = await open(t,async () => [['faux/faux-1','Preview one']])
+  await b.ask('/onboarding/models')
+  assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+  const ws = new WebSocket(b.app.url.replace('http','ws') + '/ws',{headers:{origin:b.app.url,cookie:b.cookie}})
+  const heard = []
+  ws.on('message',raw => heard.push(JSON.parse(raw)))
+  await once(ws,'open')
+  ws.send(JSON.stringify({type:'hello',device:'phone'}))
+  await until(() => heard.length)
+  const { store } = b.app.app
+  const visit = store.state.devices.find(d => d.device === 'phone').visit
+  ws.send(JSON.stringify({type:'say',ref:'r1',visit,text:'/setup {"step":"connect"}',top:null}))
+  const nav = await until(() => heard.find(m => m.type === 'go'))
+  assert.equal(nav.to,'/connect')
+  await until(() => store.events.some(e => e?.type === 'turn.ended'))
+  const saved = JSON.parse(readFileSync(join(b.home,'threads/one/onboarding.json'),'utf8'))
+  assert.equal(saved.done.connect,'done')
+  ws.close()
+})

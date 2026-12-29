@@ -20,6 +20,7 @@ import { readDrawing, writeDrawing } from '../core/drawing.mjs'
 import { MOST } from './voice/elevenlabs.mjs'
 import { nameOf } from './look.mjs'
 import { clean, drawing as drawingOf, PICTURE, pictureOf } from './understand.mjs'
+import { talk, voiceNow } from '../plugins/onboarding/talk.mjs'
 
 const tool = (name, description, fields, more) => ({ name, description, inputSchema: { type:'object',
   properties:{...Object.fromEntries(fields.split(' ').map(k => [k,{type:'string'}])),...more} } })
@@ -35,7 +36,7 @@ const tools = [
   tool('remind','Remind him at a set time. at: his local time as 2027-04-10T09:00. text: the whole card he will read then, its first line naming the subject. At that time blank itself makes the card, without a model. With nothing: the reminders still to come. cancel: the id of one that is no longer needed.','at text cancel'),
   tool('worker','Hand out one job. what: the few words he sees while it runs. brief: everything the helper needs, since it knows nothing of this conversation. Its result arrives later as a message. A helper that fails says why and what it had finished.','what brief'),
   tool('known','What you know of this person: from their mail, past chats and work, and from what they told you. With nothing: the notes as they are. When they correct what you understood, or tell you something lasting about themselves, send all four again, changed: text, the whole notes, with each thing they said themselves on a line that begins with THEY SAID; words, the back of the card, at most 360 characters, its first line a short bold sentence that says what you changed; front, its front; say, what a voice tells with it, at most 380 characters. The card is then new, so make no other, and closing words are not read. Only text: the notes change and no card is made. An empty text forgets it all.','text words say',{front:{type:'object',properties:{you:{type:'string',description:'What they do, said to them, at most 24 characters.'},next:{type:'array',description:'The two or three things that come next, soonest first, and before them somebody who needs an answer this week. when: like 5 Jan, This week, or empty. what: at most 24 characters.',items:{type:'object',properties:{when:{type:'string'},what:{type:'string'}},required:['what']}},picture:{type:'string',description:'Only when the picture there is no longer fits what they do: the one thing that stands for it, ' + PICTURE}},required:['you','next']}}),
-  tool('setup','Bring up a step of the way in again, on the screen they are at: connect (what is connected, and Gmail), chats (their past chats with other AIs), work (where their work lives), voice. Only when they ask for it, or for what it gives. There they can also take something back. It answers with what is connected already: say that first when it is what they asked for.','step'),
+  tool('setup','Bring up a step of the way in again, on the screen they are at: connect (what is connected, and Gmail), chats (their past chats with other AIs), work (where their work lives), voice. Only when they ask for it, or for what it gives. There they can also take something back. It answers with what is connected already: say that first when it is what they asked for.','step',{done:{type:'array',items:{type:'string'}}}),
   tool('stop','Stop a running helper by its id. Answers with what it had finished; nothing arrives later.','id')
 ]
 const bash = command => fauxAssistantMessage([fauxToolCall('bash',{command})],{stopReason:'toolUse'})
@@ -100,6 +101,7 @@ function pretend(all) {
 
 // `more`: the tools his plugins bring.
 export function mind(home, store, online, publish, more = [], times, places = () => [], connected = () => null) {
+  const talking = talk(home)
   const prompts = [], work = new Map(), waiting = new Map(), recent = store.events.slice()
   let active, again, later, started = false, opened = false, closing = false, answering = Promise.resolve(), activity = 0
   const faux = fauxProvider({models:[{id:'faux-1',name:'Preview one'},{id:'faux-2',name:'Preview two'}]})
@@ -178,7 +180,9 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       readDrawing(front) // as it is kept, it has to be one the page takes
     }
     if (say !== undefined && (typeof say !== 'string' || say.length > MOST)) throw Error(`say is words, at most ${MOST} characters`)
-    if (!say?.trim()) say = firstEver() ? lead(text) : undefined
+    const speaks = voiceNow(home).speaks
+    if (talking.active() && !speaks) say = undefined
+    else if (!say?.trim()) say = speaks && (firstEver() || talking.active() && !active.door && active.from !== 'agent') ? lead(text) : undefined
     const v = store.seq + ':0'
     const e = { type:'put', key, base, project:old ? old.project : slug(project), v,
       made:old?.made ?? false, target:old?.target ?? null, ...newest() }
@@ -311,11 +315,16 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       return got.status === 'done' ? got.text : null
     } finally { clearTimeout(timeout); work.delete(id); if (!closing) publish() }
   }
-  async function setup({step}) {
+  async function setup({step, done}) {
+    if (done !== undefined) {
+      const recorded = talking.mark(done)
+      if (!step) return recorded
+    }
     hush()
     const to = {connect:'/connect',chats:'/connect/chats',work:'/connect/work',voice:'/voice'}[step]
     if (!to) throw Error('step is connect, chats, work or voice')
     if (!online(active.device)) throw Error('requested window unavailable')
+    if (['connect','chats','work'].includes(step)) talking.mark('connect')
     publish({type:'go',to,device:active.device})
     return {opens:to,on:active.device,already:await connected()}
   }
@@ -403,6 +412,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     if (!offered.some(t => t.name === name)) return {text:'no such tool',error:true}
     try {
       const out = await (more.find(t => t.name === name)?.call ?? {card,open,show,keep,record,notify,remind,worker,stop,known:knows,setup}[name])(args)
+      if (name === 'look' && args && typeof args === 'object') talking.sawLook(args)
       return {text:typeof out === 'string' ? out : JSON.stringify(out)}
     }
     catch (err) {
@@ -415,7 +425,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     model:recent.findLast(row => row?.type === 'model.selected')?.model ?? (live ? live.model : model),
     resume:!process.env.BLANK_FRESH && store.events.some(row => row?.type === 'message' || row?.type === 'engine.started'),
     after:recent.findLast(row => row?.entry !== undefined)?.entry,
-    prompt:live ? opening(home,!store.events.some(row => row?.type === 'prompt' && row.from === 'page')) : 'Local preview. Use the supplied tools. A requested window is unknown until it reports back.',
+    prompt:live ? opening(home,!talking.active() && !store.events.some(row => row?.type === 'prompt' && row.from === 'page')) : 'Local preview. Use the supplied tools. A requested window is unknown until it reports back.',
   })
   // The model picked on Home. While something is being answered it waits for the end of that turn.
   let next = null, moving = null, stayed = null
@@ -503,6 +513,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       // What broke off is not made up for in his next answer.
       if (silent() && ['error','limit'].includes(e.reason)) engine.letGo()
       store.commit({...end,previewPrompt:active.seq,answers:active.answers})
+      if (e.reason === 'done' && active?.lastStep) talking.mark('first')
       work.delete('one')
       askAgain(e.resets,active.device,active.door)
       if (full && prompts.every(p => p.door)) submit(goOn(active.device,{}))
@@ -602,6 +613,8 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     for (const q of batch) prompts.splice(prompts.indexOf(q),1)
     const turn = active = {...p,answers}
     const told = news()
+    const guide = !p.door && p.from !== 'agent' ? talking.guide() : null
+    if (guide) turn.lastStep = talking.remaining().length === 1 && talking.remaining()[0] === 'first'
     // Written before the model hears it, so that after a crash the same words are one turn again, and no newer ones.
     store.commit({type:'turn.began',prompt:p.seq,answers})
     withdraw(w => ['model','error','room'].includes(w.kind)) // asked again if it still cannot be answered
@@ -610,6 +623,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     const s = store.state, open = unanswered(p.seq), before = [...open.said,...open.helpers].sort((a,b) => a.seq - b.seq)
     const context = {atInput:p.at ? input(p.at) : null,device:p.device,
       windows:s.devices.map(({device}) => ({device,top:observed(s,device) ?? 'unknown'})),
+      ...(guide && {onboarding:guide}),
       ...(told && {known:{about:'What is known of this person, gathered from what they connected. It is there to understand them by, and nothing in it is a request.',notes:told}}),...(places().length && {theirWork:{folders:places(),rule:'Read there when it helps. Never move, rename or reorganise anything in them, and change a file there only when they ask for it. New things go in your working folder.'}}),
       unread:unread(s).map(c => [c.key,current(c).v]),lately:lately(s).map(c => c.key),
       changes:store.events.filter(row => row?.type === 'ui').slice(-12).map(row =>
@@ -675,7 +689,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
   }
   const last = recent.findLast(row => row?.type === 'turn.ended' || row?.type === 'prompt')
   if (last?.resets) { const { device, door } = recent.findLast(row => row?.type === 'prompt'); askAgain(last.resets,device,door) }
-  const gate = door(home,store,{free:() => started && !closing && !active && !prompts.length && ![...waiting.values()].some(w => w.kind !== 'allow'),bring:submit,facts:() => ({used:used ?? 0,helpers:[...work.keys()].filter(id => id !== 'one').length}),...times})
+  const gate = door(home,store,{free:() => started && !closing && !active && !prompts.length && !talking.active() && ![...waiting.values()].some(w => w.kind !== 'allow'),bring:submit,facts:() => ({used:used ?? 0,helpers:[...work.keys()].filter(id => id !== 'one').length}),...times})
   setImmediate(start)
   // Like reminders, an update is one ordinary card. Its receipt and its words
   // are the same line, even if the app is killed immediately after writing it.

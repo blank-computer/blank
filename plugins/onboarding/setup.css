@@ -39,8 +39,8 @@
 .setup .do:active { transform: scale(.97); }
 .setup .quiet { min-height: 44px; font-size: 15px; color: var(--soft); text-decoration: underline; text-decoration-color: rgb(var(--c-under, 94 90 89) / .35); text-underline-offset: 4px; }
 
-/* Three that can think for it. */
-.thinkers { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); }
+/* Two that can think for it. */
+.thinkers { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(2, 1fr); }
 .thinkers button { display: grid; place-content: center; justify-items: center; gap: 14px; font-weight: 500; font-size: 16px; animation: come .4s calc(.15s + var(--i) * .08s) var(--ease) backwards; }
 .thinkers button + button { box-shadow: -1px 0 0 var(--c-line, #DAD6D4); }
 .thinkers button:active > * { opacity: .5; }

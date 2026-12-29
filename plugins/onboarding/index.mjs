@@ -10,7 +10,7 @@ import { beginStart } from './talk.mjs'
 import { quietSignIn } from './quiet.mjs'
 
 // The largest of each family that is signed in, newest first. It is picked for the person, who can take another.
-const LEAD = [/claude-opus-(\d+)(?:-(\d+))?$/, /gpt-(\d+)(?:\.(\d+))?-astra$/, /gemini-(\d+)(?:\.(\d+))?.*hydrogen/]
+const LEAD = [/claude-opus-(\d+)(?:-(\d+))?$/, /gpt-(\d+)(?:\.(\d+))?-astra$/]
 export function rankModels(models) {
   const age = ([key]) => { for (const [i,family] of LEAD.entries()) { const m = family.exec(key); if (m) return m[1] * 100 + +(m[2] ?? 0) + (LEAD.length - i) / 10 } return 0 }
   // A family's newest leads, in the order above; the rest stay as they came.
@@ -22,8 +22,13 @@ const hasPi = () => new Promise(done => execFile('pi',['--version'],{timeout:100
 
 // Installed as an app, blank opens the sign-in itself, without a Terminal window (quiet.mjs). For any other provider, or where
 // that does not work, a Terminal window opens: each is one file in the program's own folder.
-const SIGN_IN = ['claude-code','openai-codex','google','other']
-const opener = id => new Promise((done,fail) => execFile('/usr/bin/open',['-a','Terminal',join(process.env.BLANK_APP,'sign-in',id + '.command')],{timeout:15000},error => error ? fail(error) : done()))
+const SIGN_IN = ['claude-code','openai-codex','other']
+const opener = id => new Promise((done,fail) => {
+  const [cmd, args] = process.platform === 'darwin'
+    ? ['/usr/bin/open',['-a','Terminal',join(process.env.BLANK_APP,'sign-in',id + '.command')]]
+    : ['/bin/bash',[join(process.env.BLANK_APP,'sign-in/open.sh'),id]]
+  execFile(cmd,args,{timeout:15000},error => error ? fail(error) : done())
+})
 
 export function onboarding(dir, ui = 'cards', discover = async () => available(await openModels()), piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, quiet = process.env.BLANK_APP ? quietSignIn({terminal:opener}) : null) {
   const file = join(dir,'meta.json'), meta = JSON.parse(readFileSync(file,'utf8'))

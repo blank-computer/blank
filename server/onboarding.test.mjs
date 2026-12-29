@@ -35,6 +35,7 @@ async function open(t, discover = async () => MODELS) {
 
 test('the newest of the largest is offered first',() => {
   assert.deepEqual(rankModels(MODELS).map(([key]) => key),['claude-code/claude-opus-5-6','openai-codex/gpt-6.3-astra','claude-code/claude-opus-5-5'])
+  assert.deepEqual(rankModels([['google-ai-ultra/gemini-3-hydrogen','Gemini'],...MODELS]).map(([key]) => key),['claude-code/claude-opus-5-6','openai-codex/gpt-6.3-astra','claude-code/claude-opus-5-5','google-ai-ultra/gemini-3-hydrogen'])
 })
 test('a model and a voice, and the record begins with a hello that can be heard',async t => {
   const b = await open(t)
@@ -75,7 +76,7 @@ test('two blanks on one computer do not sign each other out',async t => {
   assert.equal((await one.ask('/onboarding/state',null,{cookie:`${two.cookie}; ${one.cookie}`})).status,200)
 })
 test('a key said in the conversation is not shown',() => assert.ok(!mask('my key is ' + KEY).includes(KEY)))
-test('as an app it opens the sign-in itself, one of the four and nothing else',async t => {
+test('as an app it opens the sign-in itself, one of the three and nothing else',async t => {
   const home = mkdtempSync(join(tmpdir(),'way-in-')), dir = join(home,'threads/one'), opened = []
   t.after(() => rmSync(home,{recursive:true,force:true}))
   mkdirSync(dir,{recursive:true}); writeFileSync(join(dir,'meta.json'),'{"format":3}')
@@ -87,15 +88,16 @@ test('as an app it opens the sign-in itself, one of the four and nothing else',a
     return said
   }
   assert.equal((await ask('/onboarding/state'))[1].opens,true)
-  assert.equal((await ask('/onboarding/sign-in',{id:'google'}))[0],200)
+  assert.equal((await ask('/onboarding/sign-in',{id:'openai-codex'}))[0],200)
+  assert.equal((await ask('/onboarding/sign-in',{id:'google'}))[0],400)
   assert.equal((await ask('/onboarding/sign-in',{id:'../../evil'}))[0],400)
   assert.equal((await ask('/onboarding/sign-in',{id:'claude-code'}))[0],200)
   assert.deepEqual(await ask('/onboarding/sign-in'),[200,{id:'claude-code',at:'browser'}])
   assert.equal((await ask('/onboarding/sign-in',{id:'other'}))[0],200)
-  assert.deepEqual(opened,['quietly google','quietly claude-code','other'],'only another provider opens a Terminal window')
+  assert.deepEqual(opened,['quietly openai-codex','quietly claude-code','other'],'only another provider opens a Terminal window')
   const plain = await open(t)
   assert.equal((await (await plain.ask('/onboarding/state')).json()).opens,false,'started by hand it shows the command')
-  assert.equal((await plain.ask('/onboarding/sign-in',{id:'google'})).status,403)
+  assert.equal((await plain.ask('/onboarding/sign-in',{id:'openai-codex'})).status,403)
 })
 test('blank proves that it is this home’s, and a second link opens it',async t => {
   const b = await open(t), secret = readFileSync(join(b.home,'secret'),'utf8').trim()

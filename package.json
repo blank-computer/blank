@@ -9,7 +9,7 @@
   "type": "module",
   "scripts": {
     "start": "node server/start.mjs",
-    "test": "node --test --test-concurrency=1 core/*.test.mjs mac/*.test.mjs server/*.test.mjs server/pi/test/*.test.mjs server/voice/*.test.mjs plugins/cards/page/*.test.mjs"
+    "test": "node --test --test-concurrency=1 core/*.test.mjs mac/*.test.mjs linux/*.test.mjs server/*.test.mjs server/pi/test/*.test.mjs server/voice/*.test.mjs plugins/cards/page/*.test.mjs"
   },
   "dependencies": {
     "@earendil-works/chord": "1.10.0",

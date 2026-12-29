@@ -134,7 +134,7 @@ test('it reads what was said yes to and nothing else, and older chats bring no n
 test('a yes is for the maker that was named',async t => {
   const from = temp(t), home = temp(t); person(from)
   const it = understanding(home,{mail:NONE,past:chats(home,{from,env:{}}),work:places(home,{from}),pause:0}), brain = pretend([GOOD]); t.after(() => it.close())
-  await it.yes([],'google/y')
+  await it.yes([],'openai-codex/y')
   it.begin(brain)
   await wait(150)
   assert.equal(brain.briefs.length,0)

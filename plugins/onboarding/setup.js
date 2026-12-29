@@ -20,7 +20,6 @@ const INSTALL = 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 const THINKERS = [
   { id: 'claude-code', name: 'Claude', needs: 'With your Claude Pro or Max plan, through Claude Code.', run: 'claude auth login' },
   { id: 'openai-codex', name: 'ChatGPT', needs: 'With your ChatGPT plan.', run: 'pi auth login openai-codex' },
-  { id: 'google', name: 'Gemini', needs: 'With your Google AI Ultra plan.', run: 'pi auth login google-ai-ultra' },
 ];
 
 const front = h('div.obverse'), back = h('div.reverse', { inert: true }), card = h('article.setup.card', { 'aria-live': 'polite' }, h('div.leaf', null, front, back));
@@ -61,7 +60,7 @@ page.addEventListener('click', e => { if (e.target === page || e.target === deck
 
 /* Something to think with. */
 const provider = key => key.slice(0, key.indexOf('/')), plain = label => label.replace(/ \([\w-]+\)$/, '').replace(/^[\w-]+\//, '');
-const markOf = key => marks[{ 'google-ai-ultra': 'google', openai: 'openai-codex', anthropic: 'claude-code' }[provider(key)] ?? provider(key)] ?? '';
+const markOf = key => marks[{ openai: 'openai-codex', anthropic: 'claude-code' }[provider(key)] ?? provider(key)] ?? '';
 function thinks() {
   caption?.remove();
   const [key, label] = models.find(([key]) => key === model);
@@ -104,7 +103,7 @@ function thinkers(pi) {
   const scene = h('div.scene', null, h('div.thinkers', null, THINKERS.map((it, i) => h('button', { style: `--i:${i}`, onclick: () => signIn(it) }, svg(h('span'), marks[it.id]), h('span', null, it.name)))));
   scene.dataset.of = 'thinkers';
   face(scene, h('h1', { tabindex: -1 }, `What should think for ${called()}?`), h('p', null, 'It uses a plan you already pay for. Tap yours.'),
-    h('div.does', null, h('button.quiet', { onclick: () => signIn({ id: 'other', name: 'something else', needs: 'Type /login there, and pick yours.', run: 'pi' }) }, 'Something else')));
+    h('div.does', null, h('button.quiet', { onclick: () => signIn({ id: 'other', name: 'something else', needs: 'Type /login there, and pick yours — Grok (X), for example.', run: 'pi' }) }, 'Something else')));
 }
 function signIn({ id, name, needs, run }) {
   if (state.quiet && id !== 'other') return inBrowser(id, name, needs);
@@ -117,7 +116,7 @@ function signIn({ id, name, needs, run }) {
 
 // These sign-ins need no Terminal window: blank fetches what it needs and the browser asks. This page says how far it is.
 function inBrowser(id, name, needs) {
-  const from = { 'claude-code': 'Claude', 'openai-codex': 'OpenAI', google: 'Google' }[id];
+  const from = { 'claude-code': 'Claude', 'openai-codex': 'OpenAI' }[id];
   const SAYS = { fetching: 'Getting Claude Code ready. The first time this takes a few minutes.', browser: 'Sign in on the page your browser opened. This goes on by itself.', done: 'Signed in. One moment.', window: 'Sign in through the Terminal window that opened. This goes on by itself.',
     offline: 'Claude Code did not arrive. Is this computer online?', ended: 'The sign-in did not finish.', lost: `${called()} doesn’t answer.` };
   const words = h('span'), waits = h('p.waits', { role: 'status', hidden: true }, h('i'), words);
@@ -137,7 +136,7 @@ function inBrowser(id, name, needs) {
     }
   }
   over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, `Your browser opens a page from ${from}. Sign in there with your own account.`),
-    h('p.small', null, needs, id === 'claude-code' && ' The first time it also fetches Claude Code, about 340 MB on the disk.', id === 'google' && ' On this plan Google may log and review what is sent and answered.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
+    h('p.small', null, needs, id === 'claude-code' && ' The first time it also fetches Claude Code, about 340 MB on the disk.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
   follow();
 }
 
@@ -151,7 +150,7 @@ function opened(id, name, needs) {
     go.textContent = said.ok ? 'Open it again' : 'Terminal didn’t open. Try again';
     waits.hidden = !said.ok;
   } }, 'Open the sign-in');
-  over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, id === 'other' ? 'A Terminal window opens on this Mac.' : 'A Terminal window opens on this Mac, and then your browser asks you to sign in.'),
+  over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, id === 'other' ? 'A Terminal window opens on this computer.' : 'A Terminal window opens on this computer, and then your browser asks you to sign in.'),
     h('p.small', null, needs, id === 'claude-code' && ' The first time it also fetches Claude Code, about 340 MB on the disk.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
 }
 

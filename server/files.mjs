@@ -18,7 +18,10 @@ const SHUT = 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-
 // Installed as an app there is no `npm start`: the app makes the link.
 const door = () => {
   const page = readFileSync(join(import.meta.dirname,'pair.html'),'utf8')
-  return process.env.BLANK_APP ? page.replace(/Start {name} again on its computer, with <code>npm start<\/code>, and open the new one here\./,'For a new one, open the {name} app in the Applications folder of your home.') : page
+  const appHint = process.platform === 'darwin'
+    ? 'For a new one, open the {name} app in the Applications folder of your home.'
+    : 'For a new one, run <code>blank open</code> on this computer.'
+  return process.env.BLANK_APP ? page.replace(/Start {name} again on its computer, with <code>npm start<\/code>, and open the new one here\./,appHint) : page
 }
 const html = (res, text) => res.writeHead(200, { 'Content-Type': mime.html }).end(text)
 const json = (res, value, status = 200) => res.writeHead(status, { 'Content-Type':'application/json' }).end(JSON.stringify(value))

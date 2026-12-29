@@ -2,15 +2,15 @@
 
 A personal AI assistant on your own computer. One conversation, whichever model is answering.
 
-## On a Mac
+## On a Mac or Linux
 
-With Apple silicon (M or A chip), paste this into Terminal:
+On a Mac with Apple silicon (M or A chip), or 64-bit Linux (x86_64 or arm64, glibc), paste this into a terminal:
 
 ```sh
 curl -fsSL blank.computer/install | bash
 ```
 
-A minute or so later blank opens in your browser. It needs no admin rights and no Homebrew. Choose Claude, ChatGPT or Gemini there and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
+A minute or so later blank opens in your browser (or prints a private link if there is no screen). It needs no admin rights, no Homebrew, and no sudo. Choose Claude or ChatGPT there (or something else, such as Grok) and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
 
 This is 0.1, an alpha.
 
@@ -29,9 +29,11 @@ Open the private link it prints, paste your ElevenLabs key, and say what is on y
 
 The assistant can run commands on your computer as you. Your messages go to the model provider you choose. What a card says aloud goes to ElevenLabs and is paid from your account; so are your recordings, when there is no speech model on this computer. The key is kept in `~/.blank/credentials/elevenlabs`, which only you can read.
 
-## On a Mac, as an app
+## On a Mac or Linux, as an app
 
 `mac/` holds an installer for a Mac with Apple silicon. It needs no admin rights, Homebrew or compilers: it brings its own Node and Pi, starts blank at login, picks a free port and puts `blank.app` in the Applications folder of your home. Everything is in `~/Library/Application Support/blank`, and the conversation in `~/.blank`.
+
+`linux/` holds the matching installer for 64-bit Linux (x86_64 and arm64, glibc). It needs no sudo or compilers: it brings its own Node and Pi, puts everything in `~/.local/share/blank`, installs `~/.local/bin/blank`, and runs under `systemd --user` where available (or directly in the background without systemd). Run `blank uninstall` (or `linux/uninstall.sh`) to remove it.
 
 Started by hand on a Mac without `ffmpeg`, blank makes its small pictures with what macOS has. Speech without an ElevenLabs key needs `ffmpeg` and a speech model.
 

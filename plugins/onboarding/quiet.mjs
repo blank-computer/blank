@@ -16,7 +16,6 @@ export const hidden = (...args) => hiddenOn(process.platform,...args)
 const ways = env => ({
   'claude-code':{first:['/bin/bash',join(env.BLANK_APP ?? '','claude/fetch.sh')],login:[env.PI_CLAUDE_CODE_COMMAND,'auth','login'],env:{CLAUDE_CONFIG_DIR:env.PI_CLAUDE_CODE_CONFIG_DIR}},
   'openai-codex':{login:hidden('pi','auth','login','openai-codex'),window:true},
-  google:{login:hidden('pi','auth','login','google-ai-ultra'),window:true},
 })
 export function quietSignIn({ env = process.env, terminal = async () => { throw Error('No window') }, on = ways(env), longest = LONGEST, atOnce = AT_ONCE } = {}) {
   let id = null, at = 'none', child = null, turn = 0

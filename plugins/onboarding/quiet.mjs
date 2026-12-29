@@ -7,10 +7,12 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const LONGEST = 15 * 60_000, AT_ONCE = 4000
-// Node hands a child a socket, which the Mac's script is known to refuse as its input. A named pipe held open at both ends is
-// taken, never ends, and needs no second process: script waits for every child it has, and would not end with one beside it.
+// Node hands a child a socket, and the Mac's script refuses that and a named pipe alike (both are sockets to it). An ordinary
+// pipe that says nothing and stays open is taken there; the sleep that holds it ends by itself. On Linux a named pipe held open
+// at both ends needs no second process: script there waits for every child it has, and would not end with one beside it.
 const PIPE = 'd=$(mktemp -d) && mkfifo "$d/in" && exec 0<>"$d/in" && rm -rf "$d" && '
-export const hidden = (...args) => ['/bin/bash','-c',PIPE + (process.platform === 'darwin' ? 'exec /usr/bin/script -q /dev/null "$@"' : 'exec script -qec "$*" /dev/null'),'script',...args]
+export const hiddenOn = (platform, ...args) => ['/bin/bash','-c',platform === 'darwin' ? `exec /usr/bin/script -q /dev/null "$@" < <(exec sleep ${LONGEST / 1000})` : PIPE + 'exec script -qec "$*" /dev/null','script',...args]
+export const hidden = (...args) => hiddenOn(process.platform,...args)
 const ways = env => ({
   'claude-code':{first:['/bin/bash',join(env.BLANK_APP ?? '','claude/fetch.sh')],login:[env.PI_CLAUDE_CODE_COMMAND,'auth','login'],env:{CLAUDE_CONFIG_DIR:env.PI_CLAUDE_CODE_CONFIG_DIR}},
   'openai-codex':{login:hidden('pi','auth','login','openai-codex'),window:true},

@@ -16,7 +16,7 @@ import { available, defaultAgent, modelKey, openModels } from './models.mjs';
 import { missing } from './found.mjs';
 import { helperModels, helperOf, helperResult, helperTask, oneConversation, only, startHelper, stopHelper, textOf, toolTitle } from './helper.mjs';
 import { fills, INPUT_KIND, loadCoreState, meter, piView, stateExtension } from './state.mjs';
-import { compaction, fullAt } from './window.mjs';
+import { compaction } from './window.mjs';
 import { clock, LIMIT, messageUsage, openRooms, SPENT, SUBSCRIPTIONS } from './usage.mjs';
 
 const OWED_KIND = 'blank.owed'; // blank 2 counted here; now only { owed: 0 }, where he stopped a turn. Never shown to a model
@@ -486,16 +486,16 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
 
   return {
     busy, models,
-    window: () => active && { name: nameOf(active), size: active.contextWindow },
-    // What fills the window, and every signed-in model; `no` is why one cannot take this conversation now.
+    model: () => active && modelKey(active),
+    // Every signed-in model; `no` is why one cannot take this conversation now.
     async look() {
-      const list = await models(), now = here(), size = active?.contextWindow ?? null, usual = [...rooms.drivers().map(modelKey), defaultModel(agentDir)];
-      const filled = conversation && active ? await fills(conversation, ctx, active) : { used: null, parts: null, images: false };
-      return { model: now && modelKey(now), size, full: size && fullAt(size), used: filled.used, parts: filled.parts,
+      const list = await models(), now = here(), usual = [...rooms.drivers().map(modelKey), defaultModel(agentDir)];
+      const filled = conversation && active ? await fills(conversation, ctx, active) : { used: null, images: false };
+      return { model: now && modelKey(now),
         models: list.map(([id]) => {
           const { provider, modelId } = splitModel(id), m = { provider, id: modelId }, known = catalog.getModel(provider, modelId), r = rooms.room(m);
           return { id, name: nameOf({ provider, id: modelId }), provider, service: rooms.service(provider) || String(catalog.getProvider(provider)?.name ?? provider).replace(/ \(.*\)$/, ''),
-            size: known?.contextWindow ?? null, usual: usual.includes(id),
+            usual: usual.includes(id),
             no: filled.used > budgetOf(m) ? 'Too small for this conversation' : filled.images && !known?.input?.includes('image') ? 'Cannot see the pictures in it' : r.state === 'empty' ? shutOf(r) : null };
         }) };
     },

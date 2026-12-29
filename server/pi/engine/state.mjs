@@ -76,29 +76,10 @@ function contextTokens(view, branch) {
   // The model view includes the summary and system messages, unlike State's editable rows.
   return estimate(view.messages);
 }
-// What fills the window, for the person to see. The whole is the count above; how it divides is judged by the same weights,
-// and made to add up to it. `images`: something in it is a picture.
+// How full the window is and whether it holds a picture, to tell which models can take this conversation over.
 export async function fills(conversation, context, model) {
-  const { usage, ctx } = await piView(conversation, context, { model, meterOnly: true }), view = await conversation.context(context);
-  const branch = ctx.sessionManager.getBranch(), rows = new Map(branch.map(r => [r.id, r])), weights = weigh(branch);
-  const parts = { instructions: 0, summary: 0, his: 0, answers: 0, tools: 0 };
-  view.entries.forEach((e, i) => {
-    const messages = view.contributions[i] ?? [], row = rows.get(stateId(e));
-    if (!messages.length || messages.every(m => m.role === 'system')) return;
-    const whole = row?.message && messages[0] === e.model?.[0] ? weights.of(row) : weights.guess(messages);
-    if (e.kind === 'pi.compaction') parts.summary += whole;
-    else if (messages[0].role === 'assistant') parts.answers += whole;
-    else if (messages[0].role === 'toolResult' || /^AGENT/.test(row?.author)) parts.tools += whole;
-    else if (row?.author === 'USER') {
-      const text = messages[0].content, all = typeof text === 'string' ? text.length : text.reduce((n, b) => n + (b.text?.length ?? 0), 0);
-      const own = all ? 1 - Math.max(0, all - (row.said?.length ?? 0) - (row.uploads?.length ?? 0)) / all : 1;
-      parts.his += whole * own; parts.instructions += whole * (1 - own);
-    } else parts.instructions += whole;
-  });
-  parts.instructions += weights.guess(view.messages.filter(m => m.role === 'system'));
-  const sum = Object.values(parts).reduce((a, b) => a + b, 0), scale = sum ? usage.tokens / sum : 0;
-  return { used: usage.tokens, parts: Object.fromEntries(Object.entries(parts).map(([k, n]) => [k, Math.round(n * scale)])),
-    images: view.messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === 'image')) };
+  const { usage } = await piView(conversation, context, { model, meterOnly: true }), view = await conversation.context(context);
+  return { used: usage.tokens, images: view.messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === 'image')) };
 }
 const estimate = messages => messages.reduce((sum, m) => sum + estimateMessageTokens(m), 0);
 

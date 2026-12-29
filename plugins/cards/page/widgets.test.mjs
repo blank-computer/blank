@@ -44,7 +44,7 @@ globalThis.matchMedia = () => ({ matches: false });
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 
 const { details, glance, weatherView } = await import('./weather.js');
-const { short } = await import('./mind.js');
+const { mind, modelLabel, plansOf } = await import('./mind.js');
 const { shelves } = await import('./shelf.js');
 
 test('weather glance shows Choose a place when unset, pending place, and forecast when read', () => {
@@ -121,14 +121,101 @@ test('shelves shows empty hint without private names, deduplicates by name, and 
   assert.deepEqual(opened, [['k2', null, true]]);
 });
 
-test('short formats token counts cleanly', () => {
-  assert.deepEqual([short(500), short(12400), short(1_000_000)], ['500', '12k', '1M']);
+test('mind opened view shows services with plans and models, On now, error retry, refusal, and no context window', async () => {
+  const el = new El('div');
+  const now = Date.UTC(2026, 5, 10, 4, 0);
+  const sampleModels = [
+    { id: 'claude-code/opus-5', name: 'Opus 5', provider: 'claude-code', service: 'Claude', usual: true, no: null },
+    { id: 'claude-code/haiku-4', name: 'Haiku 4', provider: 'claude-code', service: 'Claude', usual: false, no: 'Too small for this conversation' },
+    { id: 'openai-codex/gpt-6', name: 'GPT-6', provider: 'openai-codex', service: 'ChatGPT Pro', usual: true, no: null },
+  ];
+  const usage = [
+    { id: 'claude-code', name: 'Claude', windows: [{ name: '5 hours', used: 0.25, resets: now + 3600_000 }, { name: 'Week', used: 0.12, resets: now + 86400_000 }] },
+    { id: 'openai-codex', name: 'ChatGPT', windows: [{ name: 'Week', used: 0.58, resets: now + 86400_000 }] },
+  ];
+  let mode = 'ok', current = 'claude-code/opus-5';
+  const remembered = [];
+  const view = mind({
+    el,
+    about: { now: () => now },
+    leave: () => new El('button'),
+    onModels: list => remembered.push(list.length),
+    async fetch(path, opts) {
+      if (mode === 'error') return { ok: false, status: 500, json: async () => ({ error: 'down' }) };
+      if (path === '/model') {
+        const picked = JSON.parse(opts.body).model;
+        if (mode === 'refuse') return { ok: false, status: 409, json: async () => ({ error: 'That model is not signed in.' }) };
+        current = picked;
+      }
+      return { ok: true, status: 200, json: async () => ({ model: current, models: sampleModels, next: null, stayed: mode === 'stayed' ? 'Too busy' : null, busy: false }) };
+    },
+  });
+
+  view.show({ model: current, work: [], usage }, true);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(remembered.at(-1), 3);
+  assert.match(el.textContent, /Claude/);
+  assert.match(el.textContent, /5 hours/);
+  assert.match(el.textContent, /75%/);
+  assert.match(el.textContent, /88%/);
+  assert.match(el.textContent, /Opus 5On now/);
+  assert.match(el.textContent, /ChatGPT Pro/);
+  assert.match(el.textContent, /42%/);
+  assert.match(el.textContent, /GPT-6/);
+  assert.match(el.textContent, /1 more/);
+  assert.doesNotMatch(el.textContent, /tokens|tidied|It could hold|window is empty|272k|1M/i);
+  assert.equal(el.querySelector('.fills'), null);
+  assert.equal(el.querySelector('.facts-of'), null);
+
+  // Expand "1 more" to see disabled model reason, without any size number.
+  el.querySelector('.more').listeners.click[0]();
+  assert.match(el.textContent, /Haiku 4/);
+  assert.match(el.textContent, /Too small for this conversation/);
+  assert.match(el.textContent, /Fewer/);
+
+  // 409 refusal shows on the tapped model and does NOT replace the view with "could not be read".
+  mode = 'refuse';
+  const buttons = [];
+  const walk = node => { for (const k of node.children) { if (k.classList.contains('model')) buttons.push(k); walk(k); } };
+  walk(el);
+  const gptBtn = buttons.find(b => b.at['data-model'] === 'openai-codex/gpt-6');
+  await gptBtn.listeners.click[0]();
+  assert.match(el.textContent, /That model is not signed in\./);
+  assert.doesNotMatch(el.textContent, /could not be read/);
+
+  // Initial error shows "The models could not be read." + Retry, while still showing known plan usage.
+  mode = 'error';
+  view.show({ model: current, work: [], usage }, true);
+  await new Promise(r => setTimeout(r, 10));
+  assert.match(el.textContent, /The models could not be read\./);
+  assert.match(el.textContent, /5 hours/);
+  mode = 'ok';
+  await el.querySelector('.retry').listeners.click[0]();
+  assert.doesNotMatch(el.textContent, /could not be read/);
+  assert.match(el.textContent, /Opus 5On now/);
 });
 
-test('plain text sizes are at least 12px and no home folder or key appears in widget files', () => {
+test('modelLabel and plansOf format active model fallback and non-expired plans cleanly', () => {
+  const now = Date.UTC(2026, 5, 10, 4, 0);
+  assert.equal(modelLabel(null), 'Model');
+  assert.equal(modelLabel('claude-code/claude-opus-4-6'), 'Opus 4.6');
+  assert.equal(modelLabel('openai-codex/gpt-6.3-astra'), 'GPT 6.3 Astra');
+  const plans = plansOf([
+    { id: 'claude-code', name: 'Claude', windows: [{ name: 'Week', used: 0.12, resets: now + 3600_000 }, { name: '5 hours', used: 0.5, resets: now - 1000 }] },
+    { id: 'google', name: 'Gemini', windows: [] },
+  ], now);
+  assert.deepEqual(plans, [{ id: 'claude-code', name: 'Claude', spans: [{ name: 'Week', left: 88, resets: now + 3600_000 }] }]);
+});
+
+test('plain text sizes are at least 12px, no context window UI CSS/text remains, and no home folder or key appears in widget files', () => {
   const root = join(import.meta.dirname, '../../..');
   const css = readFileSync(join(root, 'plugins/cards/page/style.css'), 'utf8');
   for (const m of css.matchAll(/font-size:\s*([0-9.]+)px/g)) assert.ok(Number(m[1]) >= 12, `small font-size: ${m[0]}`);
+  assert.doesNotMatch(css, /\.fills\b|\.facts-of\b|\.track\b/);
+  for (const f of ['plugins/cards/page/home.js', 'plugins/cards/page/mind.js']) {
+    const text = readFileSync(join(root, f), 'utf8');
+    assert.doesNotMatch(text, /context window|until it is tidied|Last tidied|Tidied today|window is empty|of what it can hold|Context:/i, f);
+  }
   const files = [
     'server/weather.mjs', 'server/inbox.mjs', 'server/weather.test.mjs', 'server/inbox.test.mjs', 'server/model.test.mjs', 'server/keep.test.mjs',
     'plugins/cards/page/home.js', 'plugins/cards/page/weather.js', 'plugins/cards/page/mind.js', 'plugins/cards/page/shelf.js',

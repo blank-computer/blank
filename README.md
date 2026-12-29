@@ -7,7 +7,7 @@ A personal AI assistant on your own computer. One conversation, whichever model 
 With Apple silicon (M or A chip), paste this into Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/blank-computer/blank/alpha/install.sh | bash
+curl -fsSL blank.computer/install | bash
 ```
 
 A minute or so later blank opens in your browser. It needs no admin rights and no Homebrew. Choose Claude, ChatGPT or Gemini there and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.

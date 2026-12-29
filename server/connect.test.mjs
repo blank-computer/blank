@@ -107,7 +107,7 @@ test('an answer that is no answer is none, and its front is a drawing the page t
 })
 // The rounds, with a brain that only writes down what it is given.
 function pretend(answers) {
-  const it = {notes:'',cards:[],briefs:[],ids:[],key:'claude-code/x',known:() => it.notes,model:() => it.key,context:() => ({name:'X'}),
+  const it = {notes:'',cards:[],briefs:[],ids:[],key:'claude-code/x',known:() => it.notes,model:() => it.key,
     understood(c) { if (c.known) it.notes = c.known; if (c.text) it.cards.push(c) },async read(id, text) { it.ids.push(id); it.briefs.push(text); return answers.length > 1 ? answers.shift() : answers[0] }}
   return it
 }

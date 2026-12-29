@@ -458,28 +458,12 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     next = null
     move(id).catch(err => { stayed = err.message; publish() })
   }
-  // What stands behind the Model widget on Home.
+  // The models to move to, and what is on now.
   async function look() {
-    const it = await engine.look(), rows = store.events, sum = r => r.tokens.in + r.tokens.cache + r.tokens.out, counted = r => r?.type === 'usage' && r.tokens
-    if (it.used && it.used !== used) { used = it.used; publish() }
-    const cutAt = rows.findLastIndex(r => r?.type === 'compaction'), midnight = new Date().setHours(0,0,0,0)
-    let tidied = null
-    if (cutAt >= 0) {
-      const before = rows.slice(0,cutAt).findLast(counted), after = rows.slice(cutAt).find(counted)
-      tidied = {at:rows[cutAt].t,...(before && after && {before:sum(before),after:sum(after)}),today:rows.filter(r => r?.type === 'compaction' && r.t >= midnight).length}
-    }
-    const endAt = rows.findLastIndex(r => r?.type === 'turn.ended' && r.reason === 'done'), prior = rows.findLastIndex((r,i) => i < endAt && r?.type === 'turn.ended')
-    const from = rows.findIndex((r,i) => i > prior && i < endAt && r?.type === 'turn.began')
-    const steps = from < 0 ? [] : rows.slice(from,endAt).filter(counted)
-    return {...it,next,stayed,busy:Boolean(active),tidied,
-      last:steps.length ? {steps:steps.length,read:steps.reduce((n,r) => n + r.tokens.in + r.tokens.cache,0),wrote:steps.reduce((n,r) => n + r.tokens.out,0),ms:rows[endAt].t - rows[from].t} : null}
+    return {...await engine.look(),next,stayed,busy:Boolean(active)}
   }
-  // Only the main conversation. Its last reading survives a restart; the engine supplies the current model and capacity.
+  // Only the main conversation. Its last reading survives a restart, for the quiet source.
   let used = recent.findLast(row => row?.context?.used != null && row.type === 'usage')?.context.used ?? null
-  function context() {
-    const model = engine.window()
-    return model && {...model,used}
-  }
   function emit(e) {
     if (e.type === 'message' && !e.interim) {
       // Told again after a crash that came between the card and the engine's own row.
@@ -528,11 +512,8 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       store.commit(e)
       // Each completed model call gives a fresh estimate. The settled turn corrects it for edits to the window.
       if (e.type === 'usage' && e.context) used = e.context.used
-      if (e.type === 'usage' && e.tokens) {
-        used = e.tokens.in + e.tokens.cache + e.tokens.out
-        publish()
-      }
-      if (e.type === 'model.selected') publish()
+      if (e.type === 'usage' && e.tokens) used = e.tokens.in + e.tokens.cache + e.tokens.out
+      if (e.type === 'usage' && e.limits?.length || e.type === 'model.selected') publish()
     }
   }
   // The record since the prompt whose turn last ended well.
@@ -713,7 +694,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       if (answer.status === 'done') return answer.text
     } finally { clearTimeout(timeout); adapting = false; activity++ }
   }
-  return { submit, known, understood, read, look, pick, model:() => store.events.findLast(row => row?.type === 'model.selected')?.model ?? store.meta.model, work, waiting, left, context, choose, silent, tell, adapt, get undo(){ return undo }, get activity(){ return activity },
+  return { submit, known, understood, read, look, pick, model:() => engine.model() ?? store.events.findLast(row => row?.type === 'model.selected')?.model ?? store.meta.model ?? null, work, waiting, left, choose, silent, tell, adapt, get undo(){ return undo }, get activity(){ return activity },
     ready:() => started && !closing,
     quiet:() => started && !closing && !active && !prompts.length && !work.size && !waiting.size && !adapting && !engine.busy(),
     async close() {

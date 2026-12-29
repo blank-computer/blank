@@ -1,6 +1,6 @@
 #!/bin/bash
 # blank for a Mac with Apple silicon:
-#   curl -fsSL https://raw.githubusercontent.com/blank-computer/blank/alpha/install.sh | bash
+#   curl -fsSL blank.computer/install | bash
 # It fetches blank from GitHub and hands over to mac/install.sh, which puts everything in your own home folder.
 # No admin rights, no Homebrew. To take it off again: mac/uninstall.sh.
 # BLANK_REF takes another branch or tag.

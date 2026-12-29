@@ -196,8 +196,8 @@ test('one engine, one conversation: a second of either cannot be made', async ()
     faux.setResponses([fauxAssistantMessage('A')]);
     await t.turn('a');
     // The engine is the conversation. Nothing on it opens, names or lists another.
-    assert.deepEqual(Object.keys(t.s).sort(), ['busy', 'carryOn', 'close', 'help', 'interrupt', 'left', 'letGo', 'look', 'models', 'prompt', 'ready', 'respond', 'set', 'stop', 'window']);
-    assert.deepEqual(Object.keys(t.s.window()).sort(), ['name', 'size']);
+    assert.deepEqual(Object.keys(t.s).sort(), ['busy', 'carryOn', 'close', 'help', 'interrupt', 'left', 'letGo', 'look', 'model', 'models', 'prompt', 'ready', 'respond', 'set', 'stop']);
+    assert.equal(t.s.model(), model);
     assert.throws(() => createEngine({ root: base.root, models, emit() {} }), /already open/);
     await t.close();
     // The store itself refuses, whoever asks.

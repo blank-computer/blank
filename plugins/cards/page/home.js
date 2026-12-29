@@ -6,7 +6,7 @@ import { calm, day, h, time, when } from './bits.js';
 import { browse } from './browser.js';
 import { cards as rows } from './list.js';
 import { marks } from './marks.js';
-import { mind, short } from './mind.js';
+import { allowance, markOf, mind, modelLabel, plansOf, weekday } from './mind.js';
 import { shelves } from './shelf.js';
 import { glance, weatherView } from './weather.js';
 
@@ -25,8 +25,7 @@ const FEED_KINDS = new Set(['page', 'video', 'audio', 'image']);
 export function home({ el, about, cards: list, card, film, turned, back: goBack, fetch: load }) {
   const named = (key, name, go) => h(`button.piece.${key}`, { onclick: go }, svg(h('span.art'), ART[key]), h('span', null, name));
   const weather = h('button.piece.weather', { onclick: () => into('weather'), 'aria-label': 'Weather' });
-  const model = h('b', null, 'Model'), fill = h('i'), tokens = h('small');
-  const brainy = h('button.piece.mind', { onclick: () => into('mind'), 'aria-label': 'Model' }, h('span.track', { 'aria-hidden': true }, fill), tokens, model);
+  const brainy = h('button.piece.mind', { onclick: () => into('mind'), 'aria-label': 'Model' }, h('b', null, 'Model'));
   const usage = h('button.piece.usage', { onclick: () => into('usage'), 'aria-label': 'Usage' });
   const projects = named('projects', 'Projects', () => into('projects'));
   const inboxLabel = h('span', null, 'Connect Gmail');
@@ -66,30 +65,54 @@ export function home({ el, about, cards: list, card, film, turned, back: goBack,
   const leave = (label = 'Back to Home') => h('button.leave', { onclick: () => goBack() }, label);
   const listed = rows({ el: views.cards, about, open: card, go: list, leave: leave('Back') });
   const kept = shelves({ el: views.projects, about, open: card, leave });
-  const brain = mind({ el: views.mind, about, leave, fetch: load });
+  const modelNames = new Map();
+  let askedModel = null;
+  function rememberModels(list) {
+    let changed = false;
+    for (const m of list ?? []) if (m?.id && m.name && modelNames.get(m.id) !== m.name) { modelNames.set(m.id, m.name); changed = true; }
+    if (changed) paint();
+  }
+  const brain = mind({ el: views.mind, about, leave, fetch: load, onModels: rememberModels });
   const sky = weatherView({ el: views.weather, about, leave, fetch: load, onPicked(w) { now = { ...now, weather: w }; paint(); } });
   const web = browse({ leave: leave() });
   views.browser = web.el;
   const tray = h('div.tray', null, h('div.floor', null, pieces, ...Object.values(views)));
   el.append(tray);
 
-  let ctxKey = null;
-  function windowSize(c) {
-    const key = c ? `${c.name}|${c.used}|${c.size}` : '';
-    if (key === ctxKey) return;
-    ctxKey = key;
-    const known = c?.used != null && c.size > 0;
-    model.textContent = c?.name ?? 'Model';
-    fill.style.transform = `scaleX(${known ? Math.min(1, c.used / c.size) : 0})`;
-    tokens.textContent = known ? `${short(c.used)} / ${short(c.size)}` : c?.size ? `${short(c.size)} window` : '';
-    brainy.title = known ? `${c.name} · Context: ${c.used.toLocaleString('en')} of ${c.size.toLocaleString('en')} tokens` : model.textContent;
-    brainy.setAttribute('aria-label', brainy.title);
+  function ensureModelName(id) {
+    if (!id || modelNames.has(id) || askedModel === id || !load) return;
+    askedModel = id;
+    Promise.resolve().then(() => load('/window', { cache: 'no-store' }))
+      .then(async r => {
+        if (!r?.ok) { if (askedModel === id) askedModel = null; return; }
+        const said = await r.json().catch(() => null);
+        if (said?.models) rememberModels(said.models);
+      })
+      .catch(() => { if (askedModel === id) askedModel = null; });
+  }
+  function paintModel(id, usageData, t) {
+    ensureModelName(id);
+    const name = id ? (modelNames.get(id) ?? modelLabel(id)) : 'Model';
+    const provider = id?.includes('/') ? id.slice(0, id.indexOf('/')) : '';
+    const icon = provider ? markOf(provider) : '';
+    const plans = plansOf(usageData, t);
+    const summary = plans.length
+      ? h('span.mind-plans', null, plans.map(({ id: pid, name: pname, spans }) => {
+        const it = spans.find(w => w.name === 'Week') ?? spans[0], low = it.left <= 10, pIcon = markOf(pid);
+        return h(`span.plan${low ? '.low' : ''}`, { 'aria-label': `${pname}: ${it.left}% left` }, pIcon && svg(h('span.pmark', { 'aria-hidden': true }), pIcon), `${it.left}%`);
+      }))
+      : id ? h('span.mind-plans', null, 'Model') : null;
+    const label = plans.length
+      ? `${name} · ${plans.map(({ name: pname, spans }) => { const it = spans.find(w => w.name === 'Week') ?? spans[0]; return `${pname} ${it.left}% left`; }).join(', ')}`
+      : name;
+    brainy.title = label;
+    say(brainy, [icon && svg(h('span.art', { 'aria-hidden': true }), icon), h('b', null, name), summary].filter(Boolean), label);
   }
 
   const drawn = new Map();
   let now = {}, inside = null, holding = false, pending = null;
   let lastCards = null, lastTargets = null, feedKeys = [], newest = null;
-  let uRef, uStr = '', uKey = '', wRef, wStr = '', wKey = '';
+  let uRef, uStr = '', uKey = '', wRef, wStr = '', wKey = '', mKey = '';
   let mailData = null, mailState = 'idle', mailMsg = null, mailScroll = 0, mailReq = 0, mailAbort = null;
 
   function abortMail() { mailAbort?.abort(); mailAbort = null; }
@@ -179,14 +202,9 @@ export function home({ el, about, cards: list, card, film, turned, back: goBack,
     if (drawn.get(it) !== text) { drawn.set(it, text); it.replaceChildren(...kids); }
     if (label) it.setAttribute('aria-label', label);
   };
-  const weekday = at => new Date(at).toLocaleDateString('en-GB', { weekday: 'short' });
-
   // A column for each connected account, as full as what is left. With no reading yet the piece stands there quietly.
   function gauge(said, t) {
-    const plans = (said ?? []).map(({ id, name, windows }) => ({ id, name, spans: (windows ?? [])
-      .filter(w => Number.isFinite(w.used) && !(w.resets && w.resets <= t))
-      .map(w => ({ name: w.name, left: Math.round(Math.min(1, Math.max(0, 1 - w.used)) * 100), resets: w.resets || null })) }))
-      .filter(p => p.spans.length);
+    const plans = plansOf(said, t);
     usage.classList.toggle('empty', !plans.length);
     if (inside === 'usage') say(views.usage, [leave(), ...plans.length ? plans.map(({ id, name, spans }) =>
       h('div.plate', null, h('h3', null, svg(h('span'), marks[id] ?? ''), name), spans.map(w => allowance(w, t))))
@@ -199,16 +217,6 @@ export function home({ el, about, cards: list, card, film, turned, back: goBack,
       return h(`div.level${low ? '.low' : it.left > 55 ? '.brim' : ''}`, { style: `--v:${it.left}`, role: 'img', 'aria-label': `${name}, ${it.name}: ${it.left}% left${back ? `, back ${back}` : ''}` },
         h('i'), h('b', null, `${it.left}`, h('small', null, '%')), svg(h('span.mark'), marks[id] ?? ''), back && h(`small.back${today ? '.hour' : ''}`, null, back));
     }), 'Usage');
-  }
-  function allowance({ name, left, resets }, t) {
-    const span = name === '5 hours' ? 5 * 36e5 : name === 'Week' ? 7 * 864e5 : 0;
-    const pace = span && (resets - t) / span;
-    const on = resets && day(resets, t) !== 'Today' ? `${weekday(resets)} ` : '';
-    return h(`div.allowance${left < 20 ? '.low' : ''}`, null,
-      h('div', null, name, resets && h('small', null, `${left ? 'Resets' : 'Continues'} ${on}${time(resets)}`)),
-      h('span', { 'aria-hidden': true }, h('i', { style: `width:${left}%` }),
-        pace > .02 && pace < .98 && h('i.pace', { style: `left:${(pace * 100).toFixed(1)}%`, title: `${Math.round(pace * 100)}% of time left` })),
-      h('b', { 'aria-label': `${left}% left` }, `${left}%`));
   }
 
   function scan({ snapshot, targets }) {
@@ -238,6 +246,8 @@ export function home({ el, about, cards: list, card, film, turned, back: goBack,
     if (now.usage !== uRef) { uRef = now.usage; uStr = JSON.stringify(uRef); }
     const nextU = `${inside === 'usage'}|${min}|${uStr}`;
     if (nextU !== uKey) { uKey = nextU; gauge(now.usage, t); }
+    const nextM = `${now.model ?? ''}|${modelNames.get(now.model) ?? ''}|${min}|${uStr}`;
+    if (nextM !== mKey) { mKey = nextM; paintModel(now.model, now.usage, t); if (inside === 'mind') brain.show(now); }
     if (now.weather !== wRef) { wRef = now.weather; wStr = JSON.stringify(wRef); }
     const nextW = `${inside === 'weather'}|${min}|${wStr}`;
     if (nextW !== wKey) {
@@ -318,7 +328,6 @@ export function home({ el, about, cards: list, card, film, turned, back: goBack,
   setInterval(() => now.snapshot && !el.inert && paint(), 60000);
 
   function render(view, { fresh: waits, looking, holds }) {
-    windowSize(view.context);
     now = view;
     scan(view);
     lead(view.snapshot, waits);

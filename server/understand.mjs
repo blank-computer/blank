@@ -194,7 +194,7 @@ export function understanding(home, {mail = gmail(home), past = chats(home), wor
     async so() { const {gmail:{connected},chats:c,folders} = await this.state(); return {mail:connected,chats:c.yes ? {allowed:c.count - c.out,read:(it.read.chats ?? []).length} : false,folders:folders.filter(f => f.on).map(f => f.name)} },
     folders:() => it.folders.map(work.name),
     // Who reads: the yes is for this one's maker. Another AI is asked for again.
-    reader:() => brain && {key:brain.model(),name:brain.context()?.name ?? null},
+    reader:() => { const key = brain?.model() ?? null; return brain && {key,name:key ? key.slice(key.indexOf('/') + 1) : null} },
     async state() {
       const all = await past.find().catch(() => []), found = work.found(), apps = Object.entries(APPS).map(([id,name]) => ({id,name,count:all.filter(c => c.app === id).length})).filter(a => a.count)
       return {gmail:{...mail.state(),problem},chats:{count:all.length,apps,yes:Boolean(allowed()),out:it.chats?.out.length ?? 0},

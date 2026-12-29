@@ -126,11 +126,19 @@ button.piece:active > * { opacity: .5; }
 .weather b, .now b { font: 600 28px/1 var(--f-titles, "Inter Tight"), sans-serif; letter-spacing: -.03em; }
 .weather small { font-size: 13px; font-weight: 400; color: var(--soft); white-space: nowrap; }
 .piece.inbox { padding: 6px; text-align: center; }
-/* The model: its window as a bar, how much is in it, and its name. */
-.piece.mind { padding: 0 10px; } .piece.mind b { max-width: 100%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.piece.mind small { font: 400 12.5px/1.2 var(--f-words, Inter), sans-serif; font-variant-numeric: tabular-nums; color: var(--soft); white-space: nowrap; }
-.track { width: 92px; max-width: 100%; height: 14px; margin-bottom: 4px; border-radius: calc(5px * var(--round, 1)); overflow: hidden; background: var(--c-line, #DDDAD8); }
-.track i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--t-move) var(--ease); }
+/* The model: what is on now and what is left on each plan. */
+.piece.mind { padding: 8px 12px; gap: 6px; text-align: center; }
+.piece.mind .art svg { display: block; width: 22px; height: 22px; }
+.piece.mind b { max-width: 100%; font: 600 18px/1.2 var(--f-titles, "Inter Tight"), sans-serif; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wide .piece.mind { gap: 8px; padding: 10px 16px; }
+.wide .piece.mind .art svg { width: 26px; height: 26px; }
+.wide .piece.mind b { font-size: 21px; }
+.mind-plans { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px 8px; max-width: 100%; font: 500 12.5px/1.2 var(--f-words, Inter), sans-serif; font-variant-numeric: tabular-nums; color: var(--soft); }
+.wide .mind-plans { gap: 4px 10px; font-size: 13px; }
+.mind-plans .plan { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mind-plans .pmark svg { display: block; width: 13px; height: 13px; flex: none; }
+.mind-plans .plan.low { color: var(--c-low, #AB0032); }
+.mind-plans .plan.low svg path { fill: currentColor; }
 /* What is left of each week: a column with the mark of its provider and the number, or a quiet note before any reading. */
 .piece.usage { flex-direction: row; align-items: stretch; gap: 7px; padding: 12px; }
 .piece.usage.empty { flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px; text-align: center; }
@@ -169,31 +177,26 @@ button.piece:active > * { opacity: .5; }
 .mail-state { display: grid; place-content: center; justify-items: center; gap: 12px; min-height: 160px; padding: 20px; text-align: center; font: 400 15px/1.4 var(--f-words, Inter), sans-serif; color: var(--soft); }
 .mail-state .retry, .mind-view .retry { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 20px; border-radius: var(--pill, 99px); background: var(--white); box-shadow: var(--near); font: 500 14px/1 var(--f-words, Inter), sans-serif; color: var(--ink); text-decoration: none; }
 
-/* The model: its window as one bar with what fills it, and the models to move to. */
+/* The model: each service with its plans and the models to move to. */
 .mind-view { overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; font: 400 14px/1.35 var(--f-words, Inter), sans-serif; font-variant-numeric: tabular-nums; }
 .mind-view .plate { padding: 14px 16px; }
 .mind-view h3 { font: 500 16px/1.3 var(--f-words, Inter), sans-serif; display: flex; align-items: center; gap: 8px; }
 .mind-view h3 svg { display: block; width: 18px; height: 18px; }
-.mind-view .plain { display: grid; justify-items: center; gap: 10px; text-align: center; color: var(--soft); padding: 12px 16px; }
-.fills h3 { flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; font-size: 20px; }
-.fills .bar { display: flex; height: 18px; margin: 10px 0 12px; border-radius: calc(6px * var(--round, 1)); overflow: hidden; background: var(--c-tray, #ECEAE9); }
-.fills .bar i { flex: none; box-shadow: inset -1px 0 var(--c-sheet, #fff); }
-.fills ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
-.fills li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 9px; }
-.fills li i { height: 10px; border-radius: 3px; }
-.fills b, .model b { font-weight: 500; }
-.fills i.instructions { background: var(--c-line, #CFCAC7); } .fills i.summary { background: var(--c-mid, #A19B98); } .fills i.tools { background: var(--soft); } .fills i.answers { background: var(--ink); } .fills i.his { background: var(--accent); }
-.facts-of:not(:empty) { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--c-tray, #ECEAE9); display: grid; gap: 4px; }
-.fact { display: flex; justify-content: space-between; gap: 12px; } .fact span { color: var(--soft); white-space: nowrap; } .fact b { text-align: right; }
+.mind-view .plain { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; text-align: center; color: var(--soft); padding: 12px 16px; }
+.mind-view small { display: block; font: 400 12px/1.4 var(--f-words, Inter), sans-serif; color: var(--soft); }
 .mind-view .service { padding-bottom: 6px; }
+.mind-view .service h3 { margin-bottom: 6px; }
 .model { width: 100%; min-height: 48px; padding: 6px 0; display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: baseline; gap: 0 10px; text-align: left; font: inherit; font-size: 15px; }
-.model + .model, .model + .more { border-top: 1px solid var(--c-tray, #ECEAE9); }
+.model b { font-weight: 500; }
+.model + .model, .model + .more, .allowance + .model, .service > small + .model { border-top: 1px solid var(--c-tray, #ECEAE9); }
+.allowance + .model, .service > small + .model { margin-top: 6px; }
 .model span, .model small { color: var(--soft); font-size: 13px; }
 .model small { grid-column: 1 / -1; }
 .model.on span { color: var(--ink); } .model.on span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
 .model[aria-disabled] b { color: var(--soft); }
 .more { width: 100%; min-height: 44px; margin-top: 6px; text-align: left; font: 400 15px/1.4 var(--f-words, Inter), sans-serif; color: var(--ink); }
-.wide .mind-view { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wide .fills { grid-row: span 3; }
+.wide .mind-view { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.wide .mind-view:has(> .service:only-of-type) { grid-template-columns: minmax(0, 1fr); }
 
 /* Projects shelves, opened in the same tray. */
 .shelves { overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; padding: 6px 10px 14px; container-type: inline-size; }
@@ -633,8 +636,10 @@ button.piece:active > * { opacity: .5; }
   .weather small { width: 100%; text-align: center; }
   .pieces .piece.cards .drawn { width: 58px; height: 68px; }
   .wide .pieces .hint { display: none; }
-  .piece.mind { gap: 2px; padding: 0 4px; font-size: 13px; }
-  .track { width: 72px; height: 10px; }
+  .piece.mind { flex-flow: row wrap; align-content: center; gap: 2px 6px; padding: 4px 8px; }
+  .piece.mind .art svg { width: 16px; height: 16px; }
+  .piece.mind b { font-size: 15px; }
+  .piece.mind .mind-plans { width: 100%; gap: 2px 8px; font-size: 12px; }
   .piece.usage:not(.empty) { gap: 4px; padding: 6px; }
   .pieces .level b { font-size: 12px; }
   .piece.feed .drawn { width: 28px; height: 32px; }
@@ -682,8 +687,9 @@ button.piece:active > * { opacity: .5; }
 @container style(--parts: tiles) {
   .pieces { gap: max(3px, 10px * var(--round, 1)); }
   .piece { --in: calc(14px + 14px * var(--round, 1)); box-shadow: var(--near); border-radius: calc(var(--r) * var(--k)); corner-shape: superellipse(1.7); overflow: hidden; }
-  .pieces .piece:not(.usage) { align-items: flex-start; justify-content: flex-end; padding: var(--in); }
+  .pieces .piece:not(.usage) { align-items: flex-start; justify-content: flex-end; padding: var(--in); text-align: left; }
   .pieces .piece:not(.usage) .art { margin-bottom: auto; }
+  .pieces .piece.mind .mind-plans { justify-content: flex-start; }
   .pieces .piece.cards { font-size: 21px; } .pieces .piece.cards .drawn { height: clamp(44px, 8dvh, 68px); margin-left: -8px; } .pieces .piece.cards .art b { font-size: 24px; }
   .pieces .hint { text-align: left; }
   /* The tile is itself what is left. */
@@ -700,13 +706,15 @@ button.piece:active > * { opacity: .5; }
   .level i { border-radius: 0; } .level b { bottom: 15px; } .level .mark { bottom: 37px; }
 }
 @container style(--signs: plain) or style(--signs: words) {
-  :is(.level .mark, .limits h3 svg) path { fill: currentColor; }
+  :is(.level .mark, .limits h3 svg, .mind-view h3 svg, .piece.mind svg) path { fill: currentColor; }
   .piece.feed .drawn .a { fill: var(--c-sheet); }
 }
 /* Words only: each piece says its name, the first one large, all from the same left edge. */
 @container style(--signs: words) {
   .pieces .piece:not(.cards) .art, .pieces .drawn, .row .lines { display: none; }
   .pieces .piece:not(.usage) { flex-flow: row wrap; justify-content: flex-start; align-content: flex-end; align-items: baseline; gap: 0 .28em; padding: 20px; font: var(--f-weight, 600) 30px/1.1 var(--f-titles, "Inter Tight"), sans-serif; letter-spacing: var(--f-close, -.012em); }
+  .pieces .piece.mind b { font: inherit; letter-spacing: inherit; }
+  .pieces .piece.mind .mind-plans { flex: 0 0 100%; justify-content: flex-start; margin-top: 4px; font-size: 15px; letter-spacing: 0; }
   .pieces .piece.cards { font-size: min(17dvh, 19vw, 124px); line-height: .92; align-content: flex-start; }
   .pieces .piece.cards .art { order: 1; }
   .pieces .piece.cards .art b { position: static; margin: 0; font: inherit; }

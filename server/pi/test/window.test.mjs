@@ -218,3 +218,21 @@ test('a helper has the same limit, and is not told of tools it does not have', a
   assert.match(seen, /SHORT/);
   assert.doesNotMatch(seen, /this summary leaves things out/);
 });
+
+test('look names which model is too small for this conversation, and sends no context window numbers', async t => {
+  const { big, s } = two(t);
+  big.setResponses(Array(9).fill(c => fauxAssistantMessage(summarizing(c) ? 'WHAT-MATTERED '.repeat(200) : 'OK')));
+  done(await s.turn('FIRST ' + text(90_000)));
+  let it = await s.s.look();
+  assert.deepEqual(Object.keys(it).sort(), ['model', 'models']);
+  assert.equal(it.model, 'big/m');
+  for (const m of it.models) assert.deepEqual(Object.keys(m).sort(), ['id', 'name', 'no', 'provider', 'service', 'usual']);
+  assert.match(it.models.find(m => m.id === 'small/m').no, /Too small/);
+  assert.equal(it.models.find(m => m.id === 'big/m').no, null);
+  done(await s.turn('SECOND ' + text(100_000)));
+  done(await s.turn('THIRD ' + text(60_000)));
+  assert.equal(compactions(s), 1);
+  it = await s.s.look();
+  assert.deepEqual(Object.keys(it).sort(), ['model', 'models']);
+  assert.equal(it.models.find(m => m.id === 'small/m').no, null);
+});

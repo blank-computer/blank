@@ -107,7 +107,7 @@ function thinkers(pi) {
     h('div.does', null, h('button.quiet', { onclick: () => signIn({ id: 'other', name: 'something else', needs: 'Type /login there, and pick yours.', run: 'pi' }) }, 'Something else')));
 }
 function signIn({ id, name, needs, run }) {
-  if (state.quiet && id === 'claude-code') return inBrowser(name, needs);
+  if (state.quiet && id !== 'other') return inBrowser(id, name, needs);
   if (state.opens) return opened(id, name, needs);
   const text = thinkers.pi === false ? `${INSTALL} && ${run}` : run;
   const copy = navigator.clipboard && !matchMedia('(pointer: coarse)').matches && h('button.do', { onclick: async e => { try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(back.querySelector('.command')); } } }, 'Copy');
@@ -115,27 +115,29 @@ function signIn({ id, name, needs, run }) {
     h('p.waits', { role: 'status' }, h('i'), 'This page goes on by itself.')), h('div.foot', null, copy || h('span'), h('button.quiet', { onclick: forth }, 'Back')));
 }
 
-// Claude's sign-in needs no Terminal: blank fetches what it needs and the browser asks. This page says how far it is.
-function inBrowser(name, needs) {
-  const SAYS = { fetching: 'Getting Claude Code ready. The first time this takes a few minutes.', browser: 'Sign in on the page your browser opened. This goes on by itself.', done: 'Signed in. One moment.',
+// These sign-ins need no Terminal window: blank fetches what it needs and the browser asks. This page says how far it is.
+function inBrowser(id, name, needs) {
+  const from = { 'claude-code': 'Claude', 'openai-codex': 'OpenAI', google: 'Google' }[id];
+  const SAYS = { fetching: 'Getting Claude Code ready. The first time this takes a few minutes.', browser: 'Sign in on the page your browser opened. This goes on by itself.', done: 'Signed in. One moment.', window: 'Sign in through the Terminal window that opened. This goes on by itself.',
     offline: 'Claude Code did not arrive. Is this computer online?', ended: 'The sign-in did not finish.', lost: `${called()} doesn’t answer.` };
   const words = h('span'), waits = h('p.waits', { role: 'status', hidden: true }, h('i'), words);
   const say = at => { waits.hidden = at === 'none'; waits.classList.toggle('still', ['offline', 'ended', 'lost'].includes(at)); if (words.textContent !== (SAYS[at] ?? '')) words.textContent = SAYS[at] ?? '';
-    go.disabled = at === 'fetching' || at === 'done'; go.textContent = at === 'browser' ? 'Open it again' : ['offline', 'ended', 'lost'].includes(at) ? 'Try again' : 'Sign in'; };
-  const go = h('button.do', { async onclick() { say('fetching'); const said = await post('/onboarding/sign-in', { id: 'claude-code' }).catch(() => ({})); if (!said.ok) say('lost'); else follow(); } }, 'Sign in');
+    go.disabled = at === 'fetching' || at === 'done'; go.textContent = ['browser', 'window'].includes(at) ? 'Open it again' : ['offline', 'ended', 'lost'].includes(at) ? 'Try again' : 'Sign in'; };
+  const go = h('button.do', { async onclick() { say(id === 'claude-code' ? 'fetching' : 'browser'); const said = await post('/onboarding/sign-in', { id }).catch(() => ({})); if (!said.ok) say('lost'); else follow(); } }, 'Sign in');
   let round = 0;
   async function follow() {
     const mine = ++round;
     while (mine === round) {
       const said = await get('/onboarding/sign-in').catch(() => ({}));
       if (mine !== round || (follow.seen ||= go.isConnected) && !go.isConnected) return;
-      say(said.at ?? 'lost');
-      if (!['fetching', 'browser'].includes(said.at)) return;
+      const at = said.at && said.id !== id ? 'none' : said.at; // how far another one is, is not said here
+      say(at ?? 'lost');
+      if (!['fetching', 'browser'].includes(at)) return;
       await new Promise(done => setTimeout(done, 1200));
     }
   }
-  over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, 'Your browser opens a page from Claude. Sign in there with your own account.'),
-    h('p.small', null, needs, ' The first time it also fetches Claude Code, about 340 MB on the disk.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
+  over(h('h2', { tabindex: -1 }, `Sign in to ${name}`), h('div.fill', null, h('p', null, `Your browser opens a page from ${from}. Sign in there with your own account.`),
+    h('p.small', null, needs, id === 'claude-code' && ' The first time it also fetches Claude Code, about 340 MB on the disk.', id === 'google' && ' On this plan Google may log and review what is sent and answered.'), waits), h('div.foot', null, go, h('button.quiet', { onclick: forth }, 'Back')));
   follow();
 }
 

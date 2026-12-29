@@ -79,7 +79,7 @@ test('as an app it opens the sign-in itself, one of the four and nothing else',a
   const home = mkdtempSync(join(tmpdir(),'way-in-')), dir = join(home,'threads/one'), opened = []
   t.after(() => rmSync(home,{recursive:true,force:true}))
   mkdirSync(dir,{recursive:true}); writeFileSync(join(dir,'meta.json'),'{"format":3}')
-  const it = onboarding(dir,'cards',async () => [],async () => true,async id => { opened.push(id) },{state:() => 'browser',start:() => opened.push('quietly')})
+  const it = onboarding(dir,'cards',async () => [],async () => true,async id => { opened.push(id) },{has:id => id !== 'other',state:() => ({id:'claude-code',at:'browser'}),start:id => opened.push('quietly ' + id)})
   it.voice = {connected:() => false}
   const ask = async (route, given) => {
     let said
@@ -90,8 +90,9 @@ test('as an app it opens the sign-in itself, one of the four and nothing else',a
   assert.equal((await ask('/onboarding/sign-in',{id:'google'}))[0],200)
   assert.equal((await ask('/onboarding/sign-in',{id:'../../evil'}))[0],400)
   assert.equal((await ask('/onboarding/sign-in',{id:'claude-code'}))[0],200)
-  assert.deepEqual(await ask('/onboarding/sign-in'),[200,{at:'browser'}])
-  assert.deepEqual(opened,['google','quietly'],'Claude signs in without a Terminal')
+  assert.deepEqual(await ask('/onboarding/sign-in'),[200,{id:'claude-code',at:'browser'}])
+  assert.equal((await ask('/onboarding/sign-in',{id:'other'}))[0],200)
+  assert.deepEqual(opened,['quietly google','quietly claude-code','other'],'only another provider opens a Terminal window')
   const plain = await open(t)
   assert.equal((await (await plain.ask('/onboarding/state')).json()).opens,false,'started by hand it shows the command')
   assert.equal((await plain.ask('/onboarding/sign-in',{id:'google'})).status,403)

@@ -157,9 +157,9 @@
 .setup .stop { min-height: 40px; padding: 0 6px; font-size: 14px; }
 .setup .badge { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; color: var(--ink); padding: 0 4px; }
 .setup .badge .on { width: 11px; height: 11px; background: var(--accent); flex: none; }
-.bar { width: 100%; height: 4px; margin-top: 2px; border-radius: 4px; overflow: hidden; background: var(--c-line, #DAD6D4); }
-.bar i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .35s var(--ease); }
-.bar.unpacking i { animation: unpack 1.2s ease-in-out infinite alternate; }
+.setup .bar { width: 100%; height: 4px; margin-top: 2px; border-radius: 4px; overflow: hidden; background: var(--c-line, #DAD6D4); }
+.setup .bar i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .35s var(--ease); }
+.setup .bar.unpacking i { animation: unpack 1.2s ease-in-out infinite alternate; }
 @keyframes unpack { from { opacity: .35; } to { opacity: 1; } }
 .licences { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 2px 4px 0; font-size: 12.5px; line-height: 1.3; color: var(--soft); }
 .setup .tiny { min-height: 30px; font-size: 12.5px; display: inline-flex; align-items: center; }
@@ -170,3 +170,4 @@
   .licences { font-size: 12px; gap: 0 12px; }
   .setup .tiny { min-height: 28px; font-size: 12px; }
 }
+.setup :is(h1, h2):focus { outline: none; }

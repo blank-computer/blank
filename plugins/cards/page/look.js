@@ -48,5 +48,5 @@ async function paint(v) {
 }
 
 // A drawing is written in five colours (the card tool), and stands in those of the look. Any other colour is as it was written.
-const FIVE = { '#ECEAE9': '--c-tray', '#D8D5D3': '--c-line', '#5E5A59': '--soft', '#121212': '--ink', '#FB0248': '--accent', '#F5F4F4': '--ground', '#FFFFFF': '--c-sheet', '#FFF': '--c-sheet', WHITE: '--c-sheet' };
+const FIVE = { '#ECEAE9': '--c-tray', '#D8D5D3': '--c-line', '#5E5A59': '--soft', '#121212': '--ink', '#343233': '--ink', '#FB0248': '--accent', '#F5F4F4': '--ground', '#FFFFFF': '--c-sheet', '#FFF': '--c-sheet', WHITE: '--c-sheet' };
 export const dyed = c => { const it = FIVE[c.toUpperCase()]; return it ? `var(${it}, ${c})` : c; };

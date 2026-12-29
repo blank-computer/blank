@@ -1,10 +1,12 @@
 // The first day. blank says hello, and what the person says next becomes their first card, which comes by itself: until
-// they have met it nobody has shown them how. Then this has nothing more to do, and after a reload it goes on where it was.
+// they have met it nobody has shown them how. Each answer after it comes by itself too, so the talk of the start goes on
+// without a swipe, until they first go Home. A step that loads the page again (connecting mail) goes on where it was.
 import { asks, calm, ease, h, T } from './bits.js';
 import { current } from '/core/state.mjs';
 import { onEnded, speak } from './spoken.js';
 
-const HELLO = 'hello', UNDERSTOOD = 'understood', SLOW = 45000, GREETING = 6000;
+const HELLO = 'hello', UNDERSTOOD = 'understood', SLOW = 45000, GREETING = 6000, KEPT = 'blank-first-day';
+const kept = on => { try { if (on === undefined) return sessionStorage.getItem(KEPT) === '1'; if (on) sessionStorage.setItem(KEPT, '1'); else sessionStorage.removeItem(KEPT); } catch { return false; } };
 
 export function first({ page, deck, open, tell, words, rest, again }) {
   let on = null, met = null, over = null, since = 0, greeted = 0, told = 0, idle = 0, soon = 0;
@@ -42,8 +44,11 @@ export function first({ page, deck, open, tell, words, rest, again }) {
       const all = cards(view), hello = all.find(c => c.key === HELLO), mine = all.find(c => c.key !== HELLO && (!over || c.first !== undefined)); // while his words wait for a card, only their answer is it
       // What it understood may be there before the page is. The hello still comes first.
       on ??= Boolean(hello) && (!mine || mine.key === UNDERSTOOD && current(hello).read === false && current(mine).read === false);
+      // Loaded again in the middle of the start: the newest card they have read is the one they were at.
+      if (!on && over === null && !met && kept() && hello) { met = all.find(c => current(c).read)?.key ?? HELLO; on = true; }
       page.classList.toggle('first-day', on);
       if (!on) return;
+      kept(true);
       const asked = view.snapshot.cards.find(c => asks(c.key) && !current(c).read);
       if (asked) { away(); if (place.key === HELLO) deck.step(true); return; }
       const greet = () => {
@@ -67,7 +72,14 @@ export function first({ page, deck, open, tell, words, rest, again }) {
         return;
       }
       if (met) {
-        if (place.view === 'home') { on = false; page.classList.remove('first-day'); tell(''); }
+        const answer = all.find(c => c.first === true && c.key !== met && current(c).read === false);
+        if (answer) {
+          // Never while the person is speaking or typing.
+          if (!rest()) { clearTimeout(soon); soon = setTimeout(again, 500); return; }
+          met = answer.key;
+          if (place.view === 'card') deck.step(true); else open(met);
+          if (view.speaks && current(answer).say) speak(current(answer).v);
+        } else if (place.view === 'home' && !sending && !view.work.some(w => w.id === 'one')) { on = false; kept(false); page.classList.remove('first-day'); tell(''); }
         return;
       }
       const working = sending || view.work.some(w => w.id === 'one');

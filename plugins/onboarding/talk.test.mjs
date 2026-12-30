@@ -116,23 +116,23 @@ test('hello opens as a plain conversational prompt (no card to flip), distinguis
   const silent = hello({ voice: false, hears: false })
   assert.equal(silent.say, undefined)
   assert.equal(silent.drawing, undefined)
-  assert.match(silent.text, /^\*\*What would you like to call your personal superintelligence\?\*\*/)
+  assert.match(silent.text, /^\*\*What would you like to call your exocortex\?\*\*/)
   assert.match(silent.text, /Kept on this computer/)
   assert.doesNotMatch(silent.text, /ElevenLabs|red button|on the back/)
 
   const spoken = hello({ voice: true, hears: true, kind: 'local' })
   assert.equal(spoken.drawing, undefined)
-  assert.match(spoken.say, /^Hello\. What would you like to call your personal superintelligence\?$/)
+  assert.match(spoken.say, /^Hello\. What would you like to call your exocortex\?$/)
   assert.doesNotMatch(spoken.text, /ElevenLabs/)
 
   const speakOnly = hello({ voice: true, hears: false, kind: 'local' })
   assert.equal(speakOnly.drawing, undefined)
-  assert.match(speakOnly.say, /What would you like to call your personal superintelligence\?$/)
+  assert.match(speakOnly.say, /What would you like to call your exocortex\?$/)
   assert.doesNotMatch(speakOnly.say, /red button/)
   assert.doesNotMatch(speakOnly.text, /ElevenLabs/)
 
   const delayed = hello({ voice: false, pending: true, hears: false, kind: 'local' })
-  assert.match(delayed.say, /What would you like to call your personal superintelligence\?$/)
+  assert.match(delayed.say, /What would you like to call your exocortex\?$/)
   assert.doesNotMatch(delayed.text, /ElevenLabs/)
 
   const custom = hello({ voice: true, hears: false, kind: 'local', name: 'Olive' })

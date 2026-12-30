@@ -202,8 +202,8 @@ test('after finish the agent leads the four steps across restarts, with say when
   const helloRow = app.app.store.events.find(e => e?.type === 'message')
   assert.equal(helloRow.cards[0].key,'hello')
   assert.equal(helloRow.cards[0].drawing,undefined)
-  assert.match(helloRow.text,/^\*\*What would you like to call your personal superintelligence\?\*\*/)
-  assert.match(helloRow.cards[0].say,/What would you like to call your personal superintelligence\?$/)
+  assert.match(helloRow.text,/^\*\*What would you like to call your exocortex\?\*\*/)
+  assert.match(helloRow.cards[0].say,/What would you like to call your exocortex\?$/)
 
   // Turn 1: name set with look tool.
   await say(app,'/look {"name":"Olive"}')
@@ -324,7 +324,7 @@ test('finishing while local speaking download is pending still records hello say
   assert.equal((await ask('/onboarding/models'))[0],200)
   assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'}))[0],200)
   assert.equal(gotHello.drawing,undefined)
-  assert.match(gotHello.say,/What would you like to call your personal superintelligence\?$/)
+  assert.match(gotHello.say,/What would you like to call your exocortex\?$/)
   assert.doesNotMatch(gotHello.text,/ElevenLabs/)
 })
 

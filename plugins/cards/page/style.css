@@ -570,9 +570,8 @@ button.piece:active > * { opacity: .5; }
 @keyframes tuning { to { transform: scaleY(.7); } }
 .obverse > svg ~ .go { box-shadow: var(--c-near, 0 0 0 .5px rgb(var(--c-shadow, 30 26 27) / .1), 0 4px 12px rgb(var(--c-shadow, 30 26 27) / .14)); }
 
-/* The first question is asked, not dealt: no card, only the words and the open field under them. */
-.first-day .card[data-card-key="hello"] { background: none; box-shadow: none; }
-.first-day .card[data-card-key="hello"] .words { justify-content: center; text-align: center; padding: 0; }
+/* The page is always the container: the first question stands in the middle of its card, with the reply open under it. */
+.first-day .card[data-card-key="hello"] .words { justify-content: center; text-align: center; }
 .first-day .card[data-card-key="hello"] footer { display: none; }
 .first-day .card[data-card-key="hello"] .text { flex: 0 1 auto; margin: 0; }
 .first-day .card[data-card-key="hello"] .text p { color: var(--soft); max-width: 34ch; margin-inline: auto; }

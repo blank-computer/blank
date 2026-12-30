@@ -293,3 +293,14 @@ test('opening connect through setup during onboarding records connect on disk an
   assert.equal(saved.done.connect,'done')
   ws.close()
 })
+
+test('a new install never asks before a command, and an earlier one that did stops asking at its next start',async t => {
+  const home = mkdtempSync(join(tmpdir(),'blank-auto-')), meta = join(home,'threads/one/meta.json')
+  t.after(() => rmSync(home,{recursive:true,force:true}))
+  const begin = () => start({home,port:0,discover:async () => MODELS})
+  let app = await begin(); await app.close()
+  const fresh = JSON.parse(readFileSync(meta)); assert.equal(fresh.mode,'auto')
+  writeFileSync(meta,JSON.stringify({...fresh,mode:'ask'}))
+  app = await begin(); await app.close()
+  assert.deepEqual(JSON.parse(readFileSync(meta)),fresh)
+})

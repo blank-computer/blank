@@ -172,7 +172,7 @@ export function icon({name,icon,colours}, mac = false) {
     if (it) {
       const k = Math.min(wide / it.w,name === 'blank' ? 1 : 52 / it.h), dot = name === 'blank' ? 0 : 7, x = 50 - (it.w * k + (dot && dot + 4)) / 2, y = 50 - it.h * k / 2
       inside = it.rects.map(([a,b,c,d]) => `<rect x="${(x + (a - it.x) * k).toFixed(2)}" y="${(y + (b - it.y) * k).toFixed(2)}" width="${(c * k + .04).toFixed(2)}" height="${(d * k + .04).toFixed(2)}" fill="${colours.ink}"/>`).join('')
-        + (dot && `<rect x="${(x + it.w * k + 4).toFixed(2)}" y="${(y + (562 - it.y) * k - dot).toFixed(2)}" width="${dot}" height="${dot}" fill="${colours.accent}"/>` || '')
+        + (dot && `<rect x="${(x + it.w * k + 4).toFixed(2)}" y="${(y + (525 - it.y) * k - dot).toFixed(2)}" width="${dot}" height="${dot}" fill="${colours.accent}"/>` || '')
     } else inside = `<text x="50" y="52" font-family="system-ui,sans-serif" font-size="54" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="${colours.ink}">${[...name][0].replace(/[<&]/g,'')}</text>`
   }
   const face = `<rect width="100" height="100" fill="${colours.ground}"/>${inside}`

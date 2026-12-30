@@ -106,7 +106,7 @@ test('a look changes no size and no place',() => {
 })
 test('the name in its own letters, and in plain ones where it has none',() => {
   for (const c of 'abcdefghijklmnopqrstuvwxyz0123456789') assert.ok(letters(c),c)
-  assert.deepEqual([letters('blank').w,letters('blank').h],[1073,259])
+  assert.deepEqual([letters('blank').w,letters('blank').h],[1073,222])
   assert.equal(letters('Ζωή'),null)
   for (const name of ['blank','Olive','Ζωή','A & B','Zoë','Wwwwwwwwwwwwwwwwwwwwwwww']) {
     const it = hello({name}), svg = it.drawing.replace(/viewBox="[^"]*"/,'')

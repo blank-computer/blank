@@ -161,7 +161,7 @@ function writeLook(targetApp, called, drawn, stamp) {
   writeFileSync(join(res,'en.lproj/InfoPlist.strings'),`CFBundleDisplayName = ${quoted(called)};\nCFBundleName = ${quoted(called)};\n`)
   rmSync(join(res,'Assets.car'),{force:true})
   let icon = readFileSync(join(mac,'blank.icns')), applied = stamp
-  if (existsSync(drawn)) {
+  if (drawn && existsSync(drawn)) {
     const aside = mkdtempSync(join(tmpdir(),'blank-icon-'))
     try { icon = icns(drawn,aside) }
     catch (error) { console.error('The icon stays as it came. ' + error.message); applied = lookStamp(called,'') }
@@ -258,7 +258,7 @@ end try
   register()
 }
 function clickable({syncApp = false} = {}) {
-  const {look} = readLook(home), called = look.name, drawn = picture(home,look,'mac'), stamp = lookStamp(called,drawn)
+  const {look} = readLook(home), called = look.name, drawn = look.icon || called !== 'blank' ? picture(home,look,'mac') : '', stamp = lookStamp(called,drawn)
   const electronDir = join(program,'electron')
   if (existsSync(join(electronDir,'Electron.app'))) return buildNative(electronDir,called,drawn,stamp)
   if (isNativeApp(app)) return updateNative(called,drawn,stamp,{syncApp})

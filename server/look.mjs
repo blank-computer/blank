@@ -164,6 +164,7 @@ export function wall({wallpaper,colours}) {
 }
 // Square to its edges for a phone, which cuts its own shape, or in the shape macOS gives its icons.
 export function icon({name,icon,colours}, mac = false) {
+  if (mac && !icon && name === 'blank') return svg(100,'<rect x="9.8" y="9.8" width="80.4" height="80.4" rx="18.2" fill="#FFFFFF"/>',' width="1024" height="1024"')
   let inside
   colours = {...colours,ink:colours.room ?? colours.ink,accent:tones(colours).mic}
   if (icon) inside = own(icon,100).replace('<svg ','<svg width="100" height="100" ')
@@ -179,7 +180,7 @@ export function icon({name,icon,colours}, mac = false) {
   return mac ? svg(100,`<clipPath id="shape"><rect x="9.8" y="9.8" width="80.4" height="80.4" rx="18.2"/></clipPath><g clip-path="url(#shape)"><g transform="translate(9.8 9.8) scale(.804)">${face}</g></g>`,' width="1024" height="1024"') : svg(100,face,' width="512" height="512"')
 }
 // The picture of the icon, named for what it shows, so that a new wallpaper draws no new icon.
-const iconOf = look => createHash('sha256').update(look.name + icon(look)).digest('hex').slice(0,10)
+const iconOf = look => createHash('sha256').update(look.name + icon(look) + (look.name === 'blank' && !look.icon ? icon(look,true) : '')).digest('hex').slice(0,10)
 export const picture = (home, look, kind) => join(home,'plugins/look',`${kind}-${iconOf(look)}.png`)
 const ON_SHEET = '.tray, .card, .pic, .round, .go, .speak textarea, .keyline input, .asks > button'
 // What the look changes on the page, as values of the names style.css gives them. Nothing at all where nothing is changed.

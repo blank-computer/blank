@@ -2,9 +2,10 @@
 // worker reuse across warm calls, idle shutdown, and failure codes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { sentences, trim } from './local-worker.mjs'
 import { localSpeaker, modelDir, SUPERTONIC_FILES } from './local.mjs'
 
@@ -160,4 +161,22 @@ test('missing model or worker error fails cleanly with a short error code', asyn
   // Worker still handles the next healthy utterance cleanly
   const ok = await voice.say('Works after error.')
   assert.ok(ok.endsWith('.wav'))
+})
+
+test('speaks when installed under a path with spaces like macOS Application Support', async t => {
+  const { root, home, models, sherpa } = bench(t, { sampleRate: 1000 })
+  const spaced = join(root, 'Library', 'Application Support', 'blank', 'program', 'blank', 'server', 'voice')
+  mkdirSync(spaced, { recursive: true })
+  for (const file of ['local.mjs', 'local-worker.mjs', 'runtime.mjs', 'transcribe.mjs', 'names.mjs', 'worker.mjs']) {
+    cpSync(new URL('./' + file, import.meta.url), join(spaced, file))
+  }
+  const { localSpeaker: spacedSpeaker } = await import(pathToFileURL(join(spaced, 'local.mjs')).href)
+  const voice = spacedSpeaker(home, { models, sherpa, idleMs: 60_000 })
+  t.after(() => voice.close())
+
+  const file = await voice.say('Hello from Application Support.')
+  assert.ok(file.endsWith('.wav'))
+  const meta = wavMeta(readFileSync(file))
+  assert.equal(meta.channels, 1)
+  assert.equal(meta.sampleRate, 1000)
 })

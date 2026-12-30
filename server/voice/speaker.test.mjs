@@ -479,6 +479,29 @@ test('hearing routes download Parakeet apart from speaking, report 482 MB before
   assert.equal(trNoneAgain.status, 200)
   assert.deepEqual(await trNoneAgain.json(), { text: 'local parakeet heard 16000', seconds: 1 })
   assert.equal(asked.length, 0)
+
+  // 4. Upload + /transcribe with 16 kHz WAV succeeds even with no ffmpeg/afconvert, while unsupported WebM on Mac without ffmpeg returns 502 decode_unsupported (not 400 missing file)
+  const macVoice = speaker(home, {
+    local: { models, sherpa, ffmpegPath: '', afconvertPath: '/bin/sh', platform: 'darwin' },
+    download: { models, needRuntime: false },
+    hearing: { models, needRuntime: false },
+  })
+  t.after(() => macVoice.close())
+  const macMedia = files(home, dir, store, () => {}, undefined, { ready: true, handle: () => false }, null, macVoice, look)
+  const macHttp = createServer((req, res) => macMedia.handle(req, res, () => ({}))).listen(0, '127.0.0.1')
+  await once(macHttp, 'listening')
+  t.after(() => new Promise(done => macHttp.close(done)))
+  const macBase = 'http://127.0.0.1:' + macHttp.address().port
+
+  const upWav = await (await fetch(macBase + '/upload', { method: 'POST', headers: { ...auth, 'x-filename': 'rec.wav' }, body: wav })).json()
+  const okTr = await fetch(macBase + '/transcribe', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ id: upWav.id }) })
+  assert.equal(okTr.status, 200)
+  assert.deepEqual(await okTr.json(), { text: 'local parakeet heard 16000', seconds: 1 })
+
+  const upWebm = await (await fetch(macBase + '/upload', { method: 'POST', headers: { ...auth, 'x-filename': 'rec.webm' }, body: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4]) })).json()
+  const badTr = await fetch(macBase + '/transcribe', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ id: upWebm.id }) })
+  assert.equal(badTr.status, 502)
+  assert.deepEqual(await badTr.json(), { error: 'decode_unsupported' })
 })
 
 test('free speaking download becomes the voice when ready even if the page left, unless another choice was made', async t => {

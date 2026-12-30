@@ -73,9 +73,10 @@ const HEARING_TARGET = {
   },
 }
 
-// Track active runtime staging per models directory so concurrent speaking and hearing
-// downloads never wipe each other's in-flight runtime.part-* staging folder.
-const activeRuntime = new Map()
+// Single-flight runtime installation per models directory so concurrent speaking and hearing
+// downloads never double-fetch sherpa-onnx-node or race replacing models/runtime while in use.
+const runtimeJobs = new Map()
+let swapSeq = 0
 
 function assertHttps(address) {
   let url
@@ -171,11 +172,102 @@ function cleanStale(dir, prefix) {
 
 function replaceDir(source, target) {
   if (!existsSync(target)) { renameSync(source, target); return }
-  const old = target + '.old-' + process.pid + '-' + Date.now()
+  const old = `${target}.old-${process.pid}-${Date.now()}-${++swapSeq}`
   renameSync(target, old)
   try { renameSync(source, target) }
   catch (error) { try { renameSync(old, target) } catch {}; throw error }
   rmSync(old, { recursive: true, force: true })
+}
+
+function awaitShared(job, signal) {
+  if (signal?.aborted) return Promise.reject(no('cancelled'))
+  const token = Symbol('waiter')
+  job.waiters.add(token)
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      job.waiters.delete(token)
+      if (!job.waiters.size) job.controller.abort()
+      reject(no('cancelled'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    job.promise.then(
+      val => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        job.waiters.delete(token)
+        resolve(val)
+      },
+      err => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        job.waiters.delete(token)
+        reject(err)
+      },
+    )
+  })
+}
+
+async function ensureRuntime({ models, lockPath, platform, arch, bundled, fetchImpl, tarBin, signal, onStart, onBytes, onState }) {
+  const existing = runtimeJobs.get(models)
+  if (existing) {
+    onState?.('downloading')
+    await awaitShared(existing, signal)
+    return false
+  }
+  if (signal?.aborted) throw no('cancelled')
+  cleanStale(models, 'runtime.part-')
+  const rtEntries = sherpaLockEntries({ lockPath, platform, arch })
+  const controller = new AbortController()
+  const promise = (async () => {
+    let rtStage = null
+    try {
+      rtStage = mkdtempSync(join(models, 'runtime.part-'))
+      const nm = join(rtStage, 'node_modules')
+      mkdirSync(nm, { mode: 0o700 })
+      const archives = []
+      onState?.('downloading')
+      for (const pkg of rtEntries) {
+        const tgz = join(rtStage, pkg.name + '.tgz')
+        await fetchVerified(pkg.resolved, tgz, pkg.integrity, {
+          fetchImpl,
+          signal: controller.signal,
+          onStart,
+          onBytes,
+        })
+        archives.push({ pkg, tgz })
+      }
+      onState?.('unpacking')
+      for (const { pkg, tgz } of archives) {
+        const out = join(rtStage, 'extract-' + pkg.name)
+        mkdirSync(out, { mode: 0o700 })
+        await unpackTar(tgz, '-xzf', out, { tarBin, signal: controller.signal })
+        const unpacked = join(out, 'package')
+        if (!existsSync(unpacked) || !lstatSync(unpacked).isDirectory()) throw no('archive', `unexpected layout in ${pkg.name}`)
+        renameSync(unpacked, join(nm, pkg.name))
+      }
+      const pkg = platformPackage(platform, arch)
+      if (!existsSync(join(nm, 'sherpa-onnx-node', 'sherpa-onnx.js')) || !existsSync(join(nm, pkg, 'sherpa-onnx.node'))) {
+        throw no('archive', 'runtime package missing required files')
+      }
+      const readyRt = join(rtStage, 'ready')
+      mkdirSync(readyRt, { mode: 0o700 })
+      renameSync(nm, join(readyRt, 'node_modules'))
+      replaceDir(readyRt, join(models, 'runtime'))
+    } finally {
+      if (rtStage) rmSync(rtStage, { recursive: true, force: true })
+      if (runtimeJobs.get(models)?.promise === promise) runtimeJobs.delete(models)
+    }
+  })()
+  promise.catch(() => {}) // handled by each waiter via awaitShared
+  const job = { promise, controller, waiters: new Set() }
+  runtimeJobs.set(models, job)
+  await awaitShared(job, signal)
+  return true
 }
 
 async function installModel(target, {
@@ -193,9 +285,9 @@ async function installModel(target, {
 } = {}) {
   mkdirSync(models, { recursive: true, mode: 0o700 })
   cleanStale(models, target.partPrefix)
-  if (!activeRuntime.get(models)) cleanStale(models, 'runtime.part-')
+  if (!runtimeJobs.has(models)) cleanStale(models, 'runtime.part-')
 
-  const fetchRuntime = needRuntime ?? !resolveSherpa({ models, platform, arch, bundled })
+  const fetchRuntime = needRuntime ?? (!resolveSherpa({ models, platform, arch, bundled }) || runtimeJobs.has(models))
   const fetchModel = !target.ready(models)
 
   if (!fetchRuntime && !fetchModel) {
@@ -207,44 +299,16 @@ async function installModel(target, {
   let received = 0, total = fetchModel ? (release.size || 0) : 0
   const report = state => onProgress({ state, received, total })
 
-  const rtEntries = fetchRuntime ? sherpaLockEntries({ lockPath, platform, arch }) : []
-  let rtStage = null, modelStage = null
-  if (fetchRuntime) activeRuntime.set(models, (activeRuntime.get(models) ?? 0) + 1)
+  let runtimeInstalled = false, modelStage = null
   try {
     // 1. Optional runtime (sherpa-onnx-node + platform addon) where omitted (e.g. Mac installer).
     if (fetchRuntime) {
-      rtStage = mkdtempSync(join(models, 'runtime.part-'))
-      const nm = join(rtStage, 'node_modules')
-      mkdirSync(nm, { mode: 0o700 })
-      const archives = []
-      report('downloading')
-      for (const pkg of rtEntries) {
-        const tgz = join(rtStage, pkg.name + '.tgz')
-        await fetchVerified(pkg.resolved, tgz, pkg.integrity, {
-          fetchImpl,
-          signal,
-          onStart(len) { if (len > 0) { total += len; report('downloading') } },
-          onBytes(n) { received += n; report('downloading') },
-        })
-        archives.push({ pkg, tgz })
-      }
-      report('unpacking')
-      for (const { pkg, tgz } of archives) {
-        const out = join(rtStage, 'extract-' + pkg.name)
-        mkdirSync(out, { mode: 0o700 })
-        await unpackTar(tgz, '-xzf', out, { tarBin, signal })
-        const unpacked = join(out, 'package')
-        if (!existsSync(unpacked) || !lstatSync(unpacked).isDirectory()) throw no('archive', `unexpected layout in ${pkg.name}`)
-        renameSync(unpacked, join(nm, pkg.name))
-      }
-      const pkg = platformPackage(platform, arch)
-      if (!existsSync(join(nm, 'sherpa-onnx-node', 'sherpa-onnx.js')) || !existsSync(join(nm, pkg, 'sherpa-onnx.node'))) {
-        throw no('archive', 'runtime package missing required files')
-      }
-      const readyRt = join(rtStage, 'ready')
-      mkdirSync(readyRt, { mode: 0o700 })
-      renameSync(nm, join(readyRt, 'node_modules'))
-      replaceDir(readyRt, join(models, 'runtime'))
+      runtimeInstalled = await ensureRuntime({
+        models, lockPath, platform, arch, bundled, fetchImpl, tarBin, signal,
+        onStart(len) { if (len > 0) { total += len; report('downloading') } },
+        onBytes(n) { received += n; report('downloading') },
+        onState: report,
+      })
     }
 
     // 2. Model archive (Supertonic 3 for speaking, or Parakeet for hearing).
@@ -282,14 +346,8 @@ async function installModel(target, {
     }
 
     report('ready')
-    return { modelDir: target.dir(models), runtimeInstalled: fetchRuntime, modelInstalled: fetchModel }
+    return { modelDir: target.dir(models), runtimeInstalled, modelInstalled: fetchModel }
   } finally {
-    if (fetchRuntime) {
-      const left = (activeRuntime.get(models) ?? 1) - 1
-      if (left <= 0) activeRuntime.delete(models)
-      else activeRuntime.set(models, left)
-    }
-    if (rtStage) rmSync(rtStage, { recursive: true, force: true })
     if (modelStage) rmSync(modelStage, { recursive: true, force: true })
   }
 }

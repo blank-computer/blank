@@ -2,11 +2,12 @@
 // ffmpeg preference where present, and downloaded sherpa-onnx-node resolution.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { childEnv, decodeWav16k, encodeWav, resolveSherpa, sherpaLockEntries } from './runtime.mjs'
-import { available, decode, hearFile, hearingDir, PARAKEET_FILES, stopVoice } from './transcribe.mjs'
+import { available, decode, hearFile, hearingDir, PARAKEET_FILES, sniffAudio, stopVoice } from './transcribe.mjs'
 
 function seedParakeet(models) {
   const dir = hearingDir(models)
@@ -164,4 +165,48 @@ test('resolveSherpa finds downloaded runtime in models/runtime and lockfile list
     assert.ok(e.resolved.startsWith('https://'))
     assert.match(e.integrity, /^sha512-/)
   }
+})
+
+test('hears when installed under a path with spaces like macOS Application Support', async t => {
+  const dir = scratch(t)
+  const models = join(dir, 'models')
+  seedParakeet(models)
+  const spaced = join(dir, 'Library', 'Application Support', 'blank', 'program', 'blank', 'server', 'voice')
+  mkdirSync(spaced, { recursive: true })
+  for (const file of ['transcribe.mjs', 'worker.mjs', 'runtime.mjs', 'names.mjs']) {
+    cpSync(new URL('./' + file, import.meta.url), join(spaced, file))
+  }
+  const mod = await import(pathToFileURL(join(spaced, 'transcribe.mjs')).href)
+  t.after(() => mod.stopVoice())
+
+  const wavFile = join(dir, 'hello.wav')
+  writeFileSync(wavFile, encodeWav(new Float32Array(16000).fill(0.2), 16000))
+  const heard = await mod.hearFile(wavFile, { models, sherpa: pretendSherpa(dir), ffmpegPath: '', afconvertPath: '' })
+  assert.deepEqual(heard, { text: 'heard 16000 at 16000', seconds: 1 })
+})
+
+test('on a Mac without ffmpeg, afconvert rejects WebM and Ogg with decode_unsupported before spawning', async t => {
+  const dir = scratch(t)
+  const marker = join(dir, 'spawned')
+  const fakeAf = join(dir, 'afconvert')
+  writeFileSync(fakeAf, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'yes')\n`)
+  chmodSync(fakeAf, 0o700)
+
+  const webm = join(dir, 'electron-rec')
+  writeFileSync(webm, Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]))
+  assert.equal(sniffAudio(webm), 'webm')
+  await assert.rejects(
+    decode(webm, { ffmpegPath: '', afconvertPath: fakeAf, platform: 'darwin' }),
+    err => err.code === 'decode_unsupported',
+  )
+
+  const ogg = join(dir, 'ogg-rec')
+  writeFileSync(ogg, Buffer.from('OggS\x00\x02\x00\x00\x00\x00\x00\x00'))
+  assert.equal(sniffAudio(ogg), 'ogg')
+  await assert.rejects(
+    decode(ogg, { ffmpegPath: '', afconvertPath: fakeAf, platform: 'darwin' }),
+    err => err.code === 'decode_unsupported',
+  )
+
+  assert.throws(() => readFileSync(marker), { code: 'ENOENT' }, 'afconvert should not be spawned for unsupported WebM/Ogg')
 })

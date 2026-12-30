@@ -5,6 +5,7 @@ import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { childEnv, modelsDir, resolveSherpa } from './runtime.mjs'
 import { available as canHear, hearFile } from './transcribe.mjs'
 
@@ -52,7 +53,7 @@ export function localSpeaker(home, { models, sherpa, idleMs, workerPath, ffmpegP
     if (!modelReady(m)) throw no('missing')
     const rt = sherpa === undefined ? resolveSherpa({ models: m }) : sherpa
     if (!rt?.entry) throw no('missing')
-    const script = workerPath ?? new URL('./local-worker.mjs', import.meta.url).pathname
+    const script = workerPath ?? fileURLToPath(new URL('./local-worker.mjs', import.meta.url))
     const own = worker = fork(script, [modelDir(m), rt.entry], {
       serialization: 'advanced',
       env: childEnv(rt.addonDir),
@@ -63,16 +64,22 @@ export function localSpeaker(home, { models, sherpa, idleMs, workerPath, ffmpegP
       if (msg.first) { active.onFirst?.(); return }
       const job = active
       active = null
-      if (msg.error) job.reject(no('down'))
-      else job.resolve(Buffer.isBuffer(msg.wav) ? msg.wav : Buffer.from(msg.wav))
+      if (msg.error) {
+        console.error('[voice:speak] synth failed')
+        job.reject(no('down'))
+      } else job.resolve(Buffer.isBuffer(msg.wav) ? msg.wav : Buffer.from(msg.wav))
       pump()
     })
-    const gone = () => {
+    const gone = (code, signal) => {
       if (worker !== own) return
       worker = null
       clearTimeout(idle)
       const jobs = [active, ...queue.splice(0)].filter(Boolean)
       active = null
+      if (jobs.length || (typeof code === 'number' && code !== 0)) {
+        const why = code instanceof Error ? code.code || 'error' : `code=${code ?? 'none'} signal=${signal ?? 'none'}`
+        console.error(`[voice:speak] worker exited (${why})`)
+      }
       for (const job of jobs) job.reject(no('down'))
     }
     own.on('exit', gone)

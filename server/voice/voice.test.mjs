@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  AUDIBLE_RMS, makeQuietMonitor, openBlobStore, QUIET_INITIAL_MS, QUIET_PAUSE_MS, QUIET_RMS,
-  recoverDrafts, startRecording, stopRecording,
+  AUDIBLE_RMS, encodeWav16k, isWav16k, makeQuietMonitor, openBlobStore, QUIET_INITIAL_MS, QUIET_PAUSE_MS, QUIET_RMS,
+  recoverDrafts, startRecording, stopRecording, toWav16k,
 } from './voice.js';
+import { decodeWav16k } from './runtime.mjs';
 
 test('MF1: recoverDrafts skips recordings whose Web Lock is held; without Web Locks skips recent and never auto-deletes', async () => {
   const map = new Map();
@@ -145,4 +146,45 @@ test('quiet-mic monitor waits 8s before speech and 30s after speech', () => {
   // 30s continuous near-silence after that triggers cleanly.
   mon.sample(0.0002, start + 55500);
   assert.equal(mon.isQuiet(), true);
+});
+
+test('toWav16k converts recorded WebM blobs to 16 kHz mono 16-bit WAV readable by decodeWav16k and falls back safely', async () => {
+  const tone = new Float32Array(1600);
+  for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i / 10) * 0.5;
+  const wavBytes = encodeWav16k(tone);
+  assert.equal(isWav16k(wavBytes), true);
+  const decodedDirect = decodeWav16k(wavBytes);
+  assert.equal(decodedDirect.length, tone.length);
+  for (let i = 0; i < 20; i++) assert.ok(Math.abs(decodedDirect[i] - tone[i]) < 0.001);
+
+  // Already-16k WAV blob is returned unchanged without invoking OfflineAudioContext.
+  const wavFile = new File([wavBytes], 'already.wav', { type: 'audio/wav' });
+  let ctxCreated = 0;
+  class SpyOffline { constructor() { ctxCreated++; } }
+  assert.equal(await toWav16k(wavFile, { OfflineAudioContext: SpyOffline }), wavFile);
+  assert.equal(ctxCreated, 0);
+
+  // WebM/Opus blob is decoded and resampled to 16 kHz mono WAV.
+  const webmBlob = new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4])], 'recording-2026.webm', { type: 'audio/webm;codecs=opus' });
+  class FakeOfflineAudioContext {
+    constructor(channels, length, sampleRate) {
+      this.channels = channels; this.length = length; this.sampleRate = sampleRate;
+    }
+    async decodeAudioData() {
+      return { length: 4800, duration: 0.1, sampleRate: 48000, numberOfChannels: 2, getChannelData: () => new Float32Array(4800) };
+    }
+    createBufferSource() { return { buffer: null, connect() {}, start() {} }; }
+    async startRendering() { return { getChannelData: () => tone }; }
+  }
+  const converted = await toWav16k(webmBlob, { OfflineAudioContext: FakeOfflineAudioContext });
+  assert.equal(converted.type, 'audio/wav');
+  assert.equal(converted.name, 'recording-2026.wav');
+  const outBytes = new Uint8Array(await converted.arrayBuffer());
+  assert.equal(isWav16k(outBytes), true);
+  assert.equal(decodeWav16k(outBytes).length, tone.length);
+
+  // Graceful fallback when OfflineAudioContext is absent or decodeAudioData fails.
+  assert.equal(await toWav16k(webmBlob, { OfflineAudioContext: undefined }), webmBlob);
+  class FailingOffline { async decodeAudioData() { throw new Error('bad codec'); } }
+  assert.equal(await toWav16k(webmBlob, { OfflineAudioContext: FailingOffline }), webmBlob);
 });

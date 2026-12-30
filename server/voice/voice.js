@@ -68,6 +68,91 @@ function recordingName(started, ext) {
   return `recording-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}.${ext}`;
 }
 
+const WAV_RATE = 16000;
+const MAX_WAV_BYTES = 60 * 1024 * 1024; // stay safely under the server's 64 MB upload cap
+
+// 16 kHz mono 16-bit PCM WAV encoder so Electron/browser WebM recordings can be heard on a Mac
+// without ffmpeg (macOS afconvert cannot decode WebM/Opus, while transcribe.mjs reads 16 kHz WAV directly).
+export function encodeWav16k(samples) {
+  const n = samples.length, dataBytes = n * 2;
+  const buf = new ArrayBuffer(44 + dataBytes), view = new DataView(buf);
+  const put = (at, text) => { for (let i = 0; i < text.length; i++) view.setUint8(at + i, text.charCodeAt(i)); };
+  put(0, 'RIFF'); view.setUint32(4, 36 + dataBytes, true);
+  put(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, WAV_RATE, true); view.setUint32(28, WAV_RATE * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  put(36, 'data'); view.setUint32(40, dataBytes, true);
+  for (let i = 0; i < n; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+  }
+  return new Uint8Array(buf);
+}
+
+export function isWav16k(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.byteLength < 44) return false;
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const tag = at => String.fromCharCode(u8[at], u8[at + 1], u8[at + 2], u8[at + 3]);
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return false;
+  let okFmt = false, hasData = false;
+  for (let off = 12; off + 8 <= u8.byteLength;) {
+    const id = tag(off), size = view.getUint32(off + 4, true), start = off + 8;
+    if (id === 'fmt ') {
+      if (size < 16 || start + size > u8.byteLength) return false;
+      let fmt = view.getUint16(start, true);
+      if (fmt === 0xfffe && size >= 40) fmt = view.getUint16(start + 24, true);
+      okFmt = fmt === 1 && view.getUint16(start + 2, true) === 1
+        && view.getUint32(start + 4, true) === WAV_RATE && view.getUint16(start + 14, true) === 16;
+    } else if (id === 'data') {
+      hasData = true;
+    }
+    const step = start + size + (size & 1);
+    if (step <= off) break;
+    off = step;
+  }
+  return okFmt && hasData;
+}
+
+// Convert a recorded audio blob (e.g. WebM/Opus from Electron) into 16 kHz mono 16-bit WAV in-browser.
+// Always falls back to the original blob if Web Audio is unavailable, fails, or would exceed MAX_WAV_BYTES.
+export async function toWav16k(blob, {
+  OfflineAudioContext = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext,
+} = {}) {
+  if (!blob?.arrayBuffer || !OfflineAudioContext) return blob;
+  try {
+    const raw = await blob.arrayBuffer();
+    if (isWav16k(new Uint8Array(raw))) return blob;
+    const decoder = new OfflineAudioContext(1, 1, WAV_RATE);
+    const decoded = await decoder.decodeAudioData(raw.slice(0));
+    if (!decoded?.length || !decoded.duration) return blob;
+    const targetLen = Math.max(1, Math.ceil(decoded.duration * WAV_RATE));
+    if (44 + targetLen * 2 > MAX_WAV_BYTES) return blob;
+    let samples;
+    if (decoded.sampleRate === WAV_RATE && decoded.numberOfChannels === 1) {
+      samples = decoded.getChannelData(0);
+    } else {
+      const off = new OfflineAudioContext(1, targetLen, WAV_RATE);
+      const src = off.createBufferSource();
+      src.buffer = decoded;
+      src.connect(off.destination);
+      src.start(0);
+      const rendered = await off.startRendering();
+      samples = rendered.getChannelData(0);
+    }
+    const wav = encodeWav16k(samples);
+    const name = typeof blob.name === 'string' && blob.name
+      ? blob.name.replace(/\.[^.]+$/, '') + '.wav'
+      : 'recording.wav';
+    return typeof File === 'function'
+      ? new File([wav], name, { type: 'audio/wav' })
+      : new Blob([wav], { type: 'audio/wav' });
+  } catch {
+    return blob;
+  }
+}
+
 // Recover unfinished recording chunks left after a crash/reload, skipping any recording whose Web Lock is still held.
 // Where Web Locks are absent, skips drafts touched recently and never auto-deletes pieces.
 export async function recoverDrafts(store, {

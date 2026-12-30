@@ -8,11 +8,13 @@ import { fork, spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { names } from './names.mjs';
 import { childEnv, decodeWav16k, executable, modelsDir, resolveSherpa } from './runtime.mjs';
 
 const RATE = 16000;
 const named = names(join(process.env.BLANK_HOME || join(homedir(), '.blank'), 'names.txt'));
+const no = (code, detail) => Object.assign(new Error(detail ?? code), { code });
 
 export const PARAKEET_FILES = [
   'encoder.int8.onnx',
@@ -77,6 +79,25 @@ export function pieces(samples, { rate = RATE, length = LENGTH, search = SEARCH 
   return out;
 }
 
+// Privacy-safe container sniff from magic bytes (never reads or logs speech content).
+export function sniffAudio(file) {
+  try {
+    const head = Buffer.alloc(12);
+    const fd = openSync(file, 'r');
+    let n = 0;
+    try { n = readSync(fd, head, 0, 12, 0); } finally { closeSync(fd); }
+    if (n >= 12 && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WAVE') return 'wav';
+    if (n >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return 'webm';
+    if (n >= 4 && head.toString('latin1', 0, 4) === 'OggS') return 'ogg';
+    if (n >= 8 && head.toString('latin1', 4, 8) === 'ftyp') return 'mp4';
+    if (n >= 4 && head.toString('latin1', 0, 4) === 'fLaC') return 'flac';
+    if (n >= 4 && head.toString('latin1', 0, 4) === 'caff') return 'caf';
+    if (n >= 12 && head.toString('latin1', 0, 4) === 'FORM' && head.toString('latin1', 8, 12) === 'AIFF') return 'aiff';
+    if (n >= 3 && (head.toString('latin1', 0, 3) === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0))) return 'mp3';
+  } catch {}
+  return 'unknown';
+}
+
 function tryWav16k(file) {
   const head = Buffer.alloc(12);
   const fd = openSync(file, 'r');
@@ -95,31 +116,36 @@ function decodeFfmpeg(bin, file) {
     let error = '';
     ff.stdout.on('data', chunk => chunks.push(chunk));
     ff.stderr.on('data', chunk => { error += chunk; });
-    ff.on('error', reject);
+    ff.on('error', err => reject(no('decode_ffmpeg', err.message)));
     ff.on('close', status => {
-      if (status !== 0) return reject(new Error(`could not read that audio: ${error.trim().split('\n').at(-1) || `ffmpeg ${status}`}`));
+      if (status !== 0) return reject(no('decode_ffmpeg', `could not read that audio: ${error.trim().split('\n').at(-1) || `ffmpeg ${status}`}`));
       const bytes = Buffer.concat(chunks);
       resolve(new Float32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.length / 4)));
     });
   });
 }
 
-// On a Mac without ffmpeg, afconvert turns browser recordings into 16 kHz mono 16-bit WAV.
+// On a Mac without ffmpeg, afconvert turns CoreAudio-compatible recordings into 16 kHz mono 16-bit WAV.
+// CoreAudio has no WebM/Matroska or Ogg demuxer; reject those explicitly with a clear diagnostic code.
 function decodeAfconvert(bin, file) {
+  const kind = sniffAudio(file);
+  if (kind === 'webm' || kind === 'ogg') {
+    return Promise.reject(no('decode_unsupported', `could not read that audio: afconvert does not support ${kind}`));
+  }
   const aside = mkdtempSync(join(tmpdir(), 'afconvert-'));
   const out = join(aside, 'out.wav');
   return new Promise((resolve, reject) => {
     const af = spawn(bin, ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', file, out], { stdio: ['ignore', 'ignore', 'pipe'] });
     let error = '';
     af.stderr.on('data', chunk => { error += chunk; });
-    af.on('error', err => { rmSync(aside, { recursive: true, force: true }); reject(err); });
+    af.on('error', err => { rmSync(aside, { recursive: true, force: true }); reject(no('decode_afconvert', err.message)); });
     af.on('close', status => {
       try {
-        if (status !== 0) return reject(new Error(`could not read that audio: ${error.trim().split('\n').at(-1) || `afconvert ${status}`}`));
+        if (status !== 0) return reject(no('decode_afconvert', `could not read that audio: ${error.trim().split('\n').at(-1) || `afconvert ${status}`}`));
         const samples = decodeWav16k(readFileSync(out));
-        if (!samples) return reject(new Error('could not read that audio: unexpected afconvert output'));
+        if (!samples) return reject(no('decode_afconvert', 'could not read that audio: unexpected afconvert output'));
         resolve(samples);
-      } catch (err) { reject(err); }
+      } catch (err) { reject(err?.code ? err : no('decode_afconvert', err.message)); }
       finally { rmSync(aside, { recursive: true, force: true }); }
     });
   });
@@ -132,7 +158,7 @@ export async function decode(file, { ffmpegPath, afconvertPath, platform = proce
   if (ff) return decodeFfmpeg(ff, file);
   const af = afconvertPath === undefined ? findAfconvert(platform) : executable(afconvertPath);
   if (af) return decodeAfconvert(af, file);
-  throw new Error('could not read that audio: no decoder available');
+  throw no('no_decoder', 'could not read that audio: no decoder available');
 }
 
 const IDLE_MS = Number(process.env.BLANK_VOICE_IDLE_MS) || 15 * 60_000;
@@ -141,12 +167,12 @@ const finals = [];
 function transcriber({ models = modelsDir(), sherpa } = {}) {
   clearTimeout(idle);
   const rt = sherpa ?? resolveSherpa({ models });
-  if (!rt?.entry) throw new Error('sherpa-onnx-node is not installed');
+  if (!rt?.entry) throw no('missing_runtime', 'sherpa-onnx-node is not installed');
   const dir = hearingDir(models), key = `${dir}\0${rt.entry}`;
   if (worker && workerKey === key) return worker;
   if (worker) worker.kill();
   workerKey = key;
-  const own = worker = fork(new URL('./worker.mjs', import.meta.url).pathname, [dir, rt.entry], {
+  const own = worker = fork(fileURLToPath(new URL('./worker.mjs', import.meta.url)), [dir, rt.entry], {
     serialization: 'advanced',
     env: childEnv(rt.addonDir),
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
@@ -155,16 +181,23 @@ function transcriber({ models = modelsDir(), sherpa } = {}) {
     if (hearing?.id !== id) return;
     const job = hearing;
     hearing = null;
-    if (error) job.reject(new Error(error)); else job.resolve(text);
+    if (error) {
+      console.error('[voice:hear] worker error');
+      job.reject(no('transcribe_failed', error));
+    } else job.resolve(text);
     pump();
   });
-  const gone = () => {
+  const gone = (code, signal) => {
     if (worker !== own) return;
     worker = null;
     workerKey = null;
     const jobs = [hearing, ...finals.splice(0)].filter(Boolean);
     hearing = null;
-    for (const job of jobs) job.reject(new Error('the transcriber stopped'));
+    if (jobs.length || (typeof code === 'number' && code !== 0)) {
+      const why = code instanceof Error ? code.code || 'error' : `code=${code ?? 'none'} signal=${signal ?? 'none'}`;
+      console.error(`[voice:hear] worker exited (${why})`);
+    }
+    for (const job of jobs) job.reject(no('worker_stopped', 'the transcriber stopped'));
   };
   own.on('exit', gone);
   own.on('error', gone);

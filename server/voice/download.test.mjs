@@ -439,3 +439,84 @@ test('cancelled while bytes are still going to the disk, it ends as cancelled an
   await new Promise(r => setTimeout(r, 100))
   assert.deepEqual(loose, [])
 })
+
+test('concurrent speaking and hearing downloads share one single-flight runtime install and survive partial cancel', async t => {
+  const work = mkdtempSync(join(tmpdir(), 'dl-concurrent-'))
+  t.after(() => rmSync(work, { recursive: true, force: true }))
+  const speakArchive = buildModelTarball(work)
+  const hearArchive = buildHearingTarball(work)
+  const wrapper = buildNpmTgz(work, 'sherpa-onnx-node', {
+    'package.json': '{"name":"sherpa-onnx-node","version":"1.13.8"}',
+    'sherpa-onnx.js': 'module.exports = {}\n',
+  })
+  const addon = buildNpmTgz(work, 'sherpa-onnx-darwin-arm64', {
+    'package.json': '{"name":"sherpa-onnx-darwin-arm64","version":"1.13.8"}',
+    'sherpa-onnx.node': 'pretend-macho-binary',
+  })
+  const lockPath = join(work, 'package-lock.json')
+  writeFileSync(lockPath, JSON.stringify({
+    packages: {
+      'node_modules/sherpa-onnx-node': { version: '1.13.8', resolved: 'https://pretend.test/sherpa-onnx-node.tgz', integrity: wrapper.integrity },
+      'node_modules/sherpa-onnx-darwin-arm64': { version: '1.13.8', resolved: 'https://pretend.test/sherpa-onnx-darwin-arm64.tgz', integrity: addon.integrity },
+    },
+  }))
+
+  // Part 1: both run concurrently -> each runtime package fetched exactly once, both models install cleanly.
+  const models1 = join(work, 'models1')
+  const hits = { wrapper: 0, addon: 0 }
+  let releaseWrapper
+  const s1 = await pretendServer(t, {
+    '/sherpa-onnx-node.tgz': (_req, res) => {
+      hits.wrapper++
+      res.writeHead(200, { 'Content-Length': String(wrapper.bytes.length) })
+      res.write(wrapper.bytes.subarray(0, 16))
+      releaseWrapper = () => res.end(wrapper.bytes.subarray(16))
+    },
+    '/sherpa-onnx-darwin-arm64.tgz': (_req, res) => {
+      hits.addon++
+      res.writeHead(200, { 'Content-Length': String(addon.bytes.length) }).end(addon.bytes)
+    },
+    '/speak.tar.bz2': (_req, res) => res.writeHead(200, { 'Content-Length': String(speakArchive.bytes.length) }).end(speakArchive.bytes),
+    '/hear.tar.bz2': (_req, res) => res.writeHead(200, { 'Content-Length': String(hearArchive.bytes.length) }).end(hearArchive.bytes),
+  })
+  const common = { models: models1, lockPath, platform: 'darwin', arch: 'arm64', bundled: false, fetchImpl: s1.fetchImpl }
+  const pSpeak = installLocalVoice({ ...common, release: { url: 'https://pretend.test/speak.tar.bz2', sha256: speakArchive.sha256, size: speakArchive.bytes.length } })
+  for (let i = 0; i < 100 && !releaseWrapper; i++) await new Promise(r => setTimeout(r, 10))
+  const pHear = installLocalHearing({ ...common, release: { url: 'https://pretend.test/hear.tar.bz2', sha256: hearArchive.sha256, size: hearArchive.bytes.length } })
+  await new Promise(r => setTimeout(r, 20))
+  releaseWrapper()
+  const [rSpeak, rHear] = await Promise.all([pSpeak, pHear])
+  assert.equal(hits.wrapper, 1, 'sherpa-onnx-node fetched once across concurrent downloads')
+  assert.equal(hits.addon, 1, 'platform addon fetched once across concurrent downloads')
+  assert.equal(Number(rSpeak.runtimeInstalled) + Number(rHear.runtimeInstalled), 1)
+  assert.equal(modelReady(models1), true)
+  assert.equal(hearingReady(models1), true)
+  assert.equal(resolveSherpa({ models: models1, platform: 'darwin', arch: 'arm64', bundled: false })?.source, 'downloaded')
+
+  // Part 2: cancelling the first starter while the second is still waiting does NOT abort the shared runtime download.
+  const models2 = join(work, 'models2')
+  let release2
+  const s2 = await pretendServer(t, {
+    '/sherpa-onnx-node.tgz': (_req, res) => {
+      res.writeHead(200, { 'Content-Length': String(wrapper.bytes.length) })
+      res.write(wrapper.bytes.subarray(0, 16))
+      release2 = () => res.end(wrapper.bytes.subarray(16))
+    },
+    '/sherpa-onnx-darwin-arm64.tgz': (_req, res) => res.writeHead(200, { 'Content-Length': String(addon.bytes.length) }).end(addon.bytes),
+    '/speak.tar.bz2': (_req, res) => res.writeHead(200, { 'Content-Length': String(speakArchive.bytes.length) }).end(speakArchive.bytes),
+    '/hear.tar.bz2': (_req, res) => res.writeHead(200, { 'Content-Length': String(hearArchive.bytes.length) }).end(hearArchive.bytes),
+  })
+  const c1 = new AbortController()
+  const common2 = { models: models2, lockPath, platform: 'darwin', arch: 'arm64', bundled: false, fetchImpl: s2.fetchImpl }
+  const first = installLocalVoice({ ...common2, signal: c1.signal, release: { url: 'https://pretend.test/speak.tar.bz2', sha256: speakArchive.sha256, size: speakArchive.bytes.length } })
+  for (let i = 0; i < 100 && !release2; i++) await new Promise(r => setTimeout(r, 10))
+  const second = installLocalHearing({ ...common2, release: { url: 'https://pretend.test/hear.tar.bz2', sha256: hearArchive.sha256, size: hearArchive.bytes.length } })
+  await new Promise(r => setTimeout(r, 20))
+  c1.abort()
+  await assert.rejects(first, err => err.code === 'cancelled')
+  release2()
+  await second
+  assert.equal(modelReady(models2), false)
+  assert.equal(hearingReady(models2), true)
+  assert.equal(resolveSherpa({ models: models2, platform: 'darwin', arch: 'arm64', bundled: false })?.source, 'downloaded')
+})

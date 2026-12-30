@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createReadStream, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
-import { available, hearFile } from './voice/transcribe.mjs'
+import { available, hearFile, sniffAudio } from './voice/transcribe.mjs'
 import { pictures } from './pictures.mjs'
 import { opens } from './opens.mjs'
 
@@ -170,12 +170,25 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
         const given = raw ? await body(req,64 * 1024 * 1024) : upload(JSON.parse(await body(req)).id)
         // On this computer where it can be. Otherwise by the person's own ElevenLabs account, which they were told.
         const hear = voice?.hears ? (voice.hears() ? voice.hear : null) : available() ? hearFile : voice?.connected() ? voice.hear : null
-        if (!hear) return json(res,{error:'local transcription unavailable'},503)
-        if (!raw) return json(res,await hear(given))
+        if (!hear) {
+          console.error('[voice:transcribe] unavailable')
+          return json(res,{error:'local transcription unavailable'},503)
+        }
+        const runHear = async file => {
+          try { return json(res,await hear(file)) }
+          catch (error) {
+            const code = error?.code ?? 'down'
+            const fmt = sniffAudio(file)
+            const bytes = statSync(file,{throwIfNoEntry:false})?.size ?? 0
+            console.error(`[voice:transcribe] failed code=${code} format=${fmt} bytes=${bytes} kind=${voice?.kind?.() ?? 'unknown'}`)
+            return json(res,{error:code},code === 'unavailable' ? 503 : 502)
+          }
+        }
+        if (!raw) return await runHear(given)
         const brief = mkdtempSync(join(tmpdir(),'heard-'))
         try {
           writeFileSync(join(brief,'it'),given,{mode:0o600})
-          return json(res,await hear(join(brief,'it')))
+          return await runHear(join(brief,'it'))
         } finally { rmSync(brief,{recursive:true,force:true}) }
       }
       if (req.method === 'POST' && route === '/model') {
@@ -221,7 +234,12 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
         const { say } = store.catalog.words.get(route.slice(8)) ?? {}
         if (!say) return json(res,{error:'nothing to say'},404)
         let file
-        try { file = await voice.say(say) } catch (error) { return json(res,{error:error.code ?? 'down'},502) }
+        try { file = await voice.say(say) }
+        catch (error) {
+          const code = error?.code ?? 'down'
+          console.error(`[voice:spoken] failed code=${code} kind=${voice?.kind?.() ?? 'unknown'}`)
+          return json(res,{error:code},502)
+        }
         return serve(req,res,file)
       }
       if (route.startsWith('/answers/')) return json(res,{ok:await answers(store.catalog.targets.get(route.slice(9)))})

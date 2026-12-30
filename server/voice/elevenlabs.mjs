@@ -89,9 +89,18 @@ export function speaker(home) {
     },
     async hear(path) {
       const form = new FormData(), bytes = readFileSync(path)
+      const [mime, name] = bytes.length >= 12 && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WAVE'
+        ? ['audio/wav', 'recording.wav']
+        : bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3
+          ? ['audio/webm', 'recording.webm']
+          : bytes.length >= 4 && bytes.toString('latin1', 0, 4) === 'OggS'
+            ? ['audio/ogg', 'recording.ogg']
+            : bytes.length >= 8 && bytes.toString('latin1', 4, 8) === 'ftyp'
+              ? ['audio/mp4', 'recording.m4a']
+              : ['', 'recording']
       form.set('model_id','scribe_v3')
       form.set('tag_audio_events','false')
-      form.set('file',new Blob([bytes]),'recording')
+      form.set('file',mime ? new Blob([bytes],{type:mime}) : new Blob([bytes]),name)
       const said = await (await ask(own.key,'/v1/speech-to-text',{method:'POST',body:form})).json().catch(() => { throw no('down') })
       return {text:String(said.text ?? '').trim(),seconds:Math.round(said.audio_duration_secs ?? 0)}
     },

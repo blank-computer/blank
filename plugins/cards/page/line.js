@@ -6,7 +6,7 @@
 //
 // What needs his answer is a card like any other, laid over those the core has, which moves as if it were not there.
 import { act, BACK, current, front, FORWARD, swipe, sync } from '/core/state.mjs';
-import { openBlobStore, recording, recoverDrafts } from '/voice/voice.js';
+import { openBlobStore, recording, recoverDrafts, toWav16k } from '/voice/voice.js';
 import { asks } from './bits.js';
 import { reading } from './spoken.js';
 
@@ -40,7 +40,8 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
   // after the card he was on before it.
   let heard = '';
   let chosen = left.chosen ?? [], aside = left.aside ?? [], asking = null, met = [];
-  let view = null, line = null, joined = false, known, sent, tries = 0, patience = DEAD, dead, again, waiting, oldest, speaking, told, played;
+  let view = null, line = null, joined = false, known, sent, tries = 0, patience = DEAD, dead, again, waiting, oldest, speaking, preparing = null, retryTimer = null, retryRef = null, told, played;
+  const clearRetry = () => { clearTimeout(retryTimer); retryTimer = retryRef = null; };
 
   const keep = () => { try { localStorage.setItem(box, JSON.stringify({ queue: page.queue, said, chosen, aside: aside.slice(-50) })); } catch {} };
   const show = () => page.state && draw({ ...view, snapshot: asked(page.state) });
@@ -50,7 +51,7 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
   function dial() {
     clearTimeout(again); clearTimeout(dead);
     line?.close();
-    joined = false; told = played = null; known = new Map(); sent = new Set();
+    joined = false; speaking = null; told = played = null; known = new Map(); sent = new Set();
     const me = line = far.dial();
     me.onopen = () => { me.open = true; me.send(JSON.stringify({ type: 'hello', device })); };
     me.onmessage = ({ data }) => line === me && hear(JSON.parse(data));
@@ -106,35 +107,64 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
   const next = () => said.find(it => !it.refused);
   async function speak() {
     const it = next(), me = line;
-    if (!joined || !it || speaking === me) return;
-    speaking = me;
+    if (!joined || !it || speaking === me || preparing) return;
+    if (retryTimer && retryRef === it.ref) return;
+    if (it.wire) {
+      speaking = me;
+      me.send(it.wire);
+      watch();
+      return;
+    }
+    preparing = it.ref;
     try {
-      const wire = it.wire ?? await ready(it);
+      const wire = await ready(it);
       it.wire ??= wire;
       if ((heard = JSON.parse(wire).text) && it.voice) show();
       keep();
-      if (line === me) { me.send(it.wire); watch(); }
+      if (preparing === it.ref) preparing = null;
+      if (joined && line && speaking !== line && said.includes(it) && !it.refused) {
+        speaking = line;
+        line.send(it.wire);
+        watch();
+      }
     } catch (error) {
-      if (speaking === me) speaking = null;
-      if (error.refused) { refuse(it, error.refused); speak(); } else setTimeout(speak, 3000);
+      if (preparing === it.ref) preparing = null;
+      if (error.refused) { clearRetry(); refuse(it, error.refused); speak(); }
+      else {
+        clearRetry();
+        retryRef = it.ref;
+        retryTimer = setTimeout(() => { retryTimer = retryRef = null; speak(); }, 3000);
+      }
     }
   }
   async function ready(it) {
-    const { ref, message, voice, parts } = it, ids = [];
-    for (const [i, name] of parts.entries()) {
-      const body = pieces.get(ref)?.blobs[i] ?? await store.get(`${ref}|${i}`);
-      const got = body && await far.fetch('/upload', { method: 'POST', headers: { 'x-filename': encodeURIComponent(name) }, body });
+    const { ref, message, voice, parts } = it, ids = it.ids ? [...it.ids] : [];
+    for (let i = ids.length; i < parts.length; i++) {
+      const name = parts[i];
+      const raw = pieces.get(ref)?.blobs[i] ?? await store.get(`${ref}|${i}`);
+      const body = raw && voice && i === 0 ? await toWav16k(raw) : raw;
+      const uploadName = (voice && i === 0 && body?.name) || name;
+      const got = body && await far.fetch('/upload', { method: 'POST', headers: { 'x-filename': encodeURIComponent(uploadName) }, body });
       if (!got?.ok) throw no('not taken', (!got || got.status === 400) && FAILED);
       ids.push((await got.json()).id);
+      it.ids = [...ids];
+      keep();
     }
     if (!voice) return JSON.stringify({ ...message, files: ids, ref });
-    const [sound, ...files] = ids, heard = await (await far.fetch('/transcribe', { method: 'POST', body: JSON.stringify({ id: sound }) })).json();
+    const [sound, ...files] = ids;
+    const res = await far.fetch('/transcribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: sound }),
+    });
+    const heard = await res.json().catch(() => ({ error: `http_${res.status}` }));
     // The ears may have been started again just now. After three tries he is asked, and what he said is still here.
-    if (heard.error) throw no(heard.error, (it.tries = (it.tries ?? 0) + 1) > 2 && FAILED);
+    if (!res.ok || heard.error) throw no(heard.error ?? `http_${res.status}`, (it.tries = (it.tries ?? 0) + 1) > 2 && FAILED);
     if (!heard.text && !files.length) throw no('silence', SILENT);
     return JSON.stringify({ ...message, text: heard.text, voice: sound, files, ref });
   }
   function forget({ ref, parts }) {
+    if (retryRef === ref) clearRetry();
     said = said.filter(it => it.ref !== ref);
     pieces.get(ref)?.clear?.();
     pieces.delete(ref);
@@ -151,8 +181,8 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
       { name: 'Send it', go() { say({ type: 'say', text: '', visit: it.meta.visit, top: it.meta.top ?? null, seen: it.meta.seen, spoke: it.meta.device }, { voice: it.file, clear: it.clear }); taken(it); } },
       { name: 'Throw it away', go() { it.clear(); taken(it); } }] })),
     ...said.filter(it => it.refused).map(it => ({ id: it.ref, at: it.at, text: it.refused, detail: it.message.text, choices: [
-      { name: 'Try again', go() { it.refused = it.wire = it.tries = undefined; keep(); show(); speak(); } },
-      { name: 'Throw it away', go: () => forget(it) }] })),
+      { name: 'Try again', go() { clearRetry(); it.refused = it.wire = it.ids = it.tries = undefined; heard = it.message.text ?? ''; keep(); show(); speak(); } },
+      { name: 'Throw it away', go: () => { forget(it); speak(); } }] })),
     ...(view.waiting ?? []).map(({ id, since, text, detail, choices }) => ({ id, at: since, detail, text: [...new Set([his(id)?.error, text])].join(' ').trim(),
       picked: his(id) && !his(id).error && choices.find(c => c.id === his(id).choice)?.name, choices: choices.map(c => ({ name: c.name, go: () => choose(id, c.id) })) }))]
       .sort((a, b) => !a.choices.length - !b.choices.length).map(({ id, at, text, detail, picked, choices }) => {
@@ -223,7 +253,7 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
 
   // The network came back, or he did.
   for (const event of ['play', 'pause', 'ended', 'blank-playback']) addEventListener(event, watch, true);
-  addEventListener('online', dial);
+  addEventListener('online', () => { clearRetry(); dial(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) return; patience = 4000; if (!joined) { tries = 0; dial(); } });
   const drafts = recoverDrafts(store).then(found => { cut = found; show(); }, () => {});
   dial();

@@ -3,13 +3,15 @@
 // without a swipe, until they first go Home. A step that loads the page again (connecting mail) goes on where it was.
 import { asks, calm, ease, h, T } from './bits.js';
 import { current } from '/core/state.mjs';
-import { onEnded, speak } from './spoken.js';
+import { hush, onEnded, saying, speak } from './spoken.js';
 
-const HELLO = 'hello', UNDERSTOOD = 'understood', SLOW = 45000, GREETING = 6000, KEPT = 'blank-first-day';
+const HELLO = 'hello', UNDERSTOOD = 'understood', SLOW = 45000, GREETING = 6000, KEPT = 'blank-first-day', SPOKEN = 'blank-hello-spoken';
 const kept = on => { try { if (on === undefined) return sessionStorage.getItem(KEPT) === '1'; if (on) sessionStorage.setItem(KEPT, '1'); else sessionStorage.removeItem(KEPT); } catch { return false; } };
+const heardHello = v => { try { if (v === undefined) return sessionStorage.getItem(SPOKEN); if (v) sessionStorage.setItem(SPOKEN, v); else sessionStorage.removeItem(SPOKEN); } catch { return null; } };
 
 export function first({ page, deck, open, tell, words, rest, again }) {
   let on = null, met = null, over = null, since = 0, greeted = 0, told = 0, idle = 0, soon = 0;
+  let spokenHello = heardHello(), waitedForVoice = false;
   const cards = view => view.snapshot.cards.filter(c => !c.retired && !asks(c.key));
 
   // What waits for its card is a card too, still blank, with the person's own words on it.
@@ -50,20 +52,38 @@ export function first({ page, deck, open, tell, words, rest, again }) {
       if (!on) return;
       kept(true);
       const asked = view.snapshot.cards.find(c => asks(c.key) && !current(c).read);
-      if (asked) { away(); if (place.key === HELLO) deck.step(true); return; }
+      if (asked) { waitedForVoice = false; away(); if (place.key === HELLO) deck.step(true); return; }
+      const trySpeakHello = () => {
+        if (!hello || !view.speaks || !current(hello).say || !rest()) return;
+        const v = current(hello).v;
+        if (spokenHello === v) return;
+        const onHello = place.key === HELLO && place.view === 'card';
+        const unreadHello = current(hello).read === false;
+        if (!(unreadHello || (waitedForVoice && onHello))) return;
+        waitedForVoice = false;
+        spokenHello = v;
+        heardHello(v);
+        speak(v);
+      };
       const greet = () => {
         greeted = Date.now();
         if (place.view === 'home' && current(hello).read === false) open(HELLO);
-        if (view.speaks && current(hello).read === false) speak(current(hello).v);
+        if (view.voicePending && !view.speaks) waitedForVoice = true;
+        trySpeakHello();
       };
       // What it understood comes by itself too: after the hello, and never while the person is speaking or typing.
       if (mine && !met && !over && mine.key === UNDERSTOOD) {
         if (!greeted) greet();
+        else {
+          if (view.voicePending && !view.speaks) waitedForVoice = true;
+          trySpeakHello();
+        }
         const left = greeted + GREETING - Date.now();
         if (left > 0 || !rest()) { clearTimeout(soon); soon = setTimeout(again, Math.max(left, 500)); return; }
       }
       if (mine && !met) {
         met = mine.key;
+        waitedForVoice = false;
         // Dealt from the pile, so that Home is what lies behind it and not the hello.
         if (place.key === HELLO && place.view === 'card') deck.step(true); else open(met);
         const v = current(mine).v, next = () => hint(1, 'Tap the card to read it');
@@ -84,8 +104,18 @@ export function first({ page, deck, open, tell, words, rest, again }) {
       }
       const working = sending || view.work.some(w => w.id === 'one');
       // Between his words arriving and the work on them there is a moment with neither.
-      if (working) { clearTimeout(idle); idle = 0; wait(true); } else if (over) idle ||= setTimeout(away, 1500);
-      if (!working && !greeted) greet();
+      if (working) {
+        waitedForVoice = false;
+        if (hello && saying() === current(hello).v) hush();
+        clearTimeout(idle); idle = 0; wait(true);
+      } else if (over) idle ||= setTimeout(away, 1500);
+      if (!working) {
+        if (!greeted) greet();
+        else {
+          if (view.voicePending && !view.speaks) waitedForVoice = true;
+          trySpeakHello();
+        }
+      }
     },
     turned() { if (on && met) hint(2, 'Tap beside the card to go Home'); },
   };

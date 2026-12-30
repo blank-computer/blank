@@ -109,9 +109,9 @@ test('the name in its own letters, and in plain ones where it has none',() => {
   assert.deepEqual([letters('blank').w,letters('blank').h],[1073,222])
   assert.equal(letters('Ζωή'),null)
   for (const name of ['blank','Olive','Ζωή','A & B','Zoë','Wwwwwwwwwwwwwwwwwwwwwwww']) {
-    const it = hello({name}), svg = it.drawing.replace(/viewBox="[^"]*"/,'')
-    assert.ok(readDrawing(svg),name); assert.ok(it.drawing.length < 16000,name)
-    assert.ok(it.drawing.includes(`aria-label="${name.replace('&','&amp;')}.`),name)
+    const it = hello({name})
+    assert.equal(it.drawing,undefined,name)
+    if (name !== 'blank') assert.ok(it.text.includes(name),name)
     assert.match(icon({...check({contract:1}).look,name}),/^<svg /)
   }
   assert.match(hello({name:'Olive',voice:true}).say,/^Hello\. I’m Olive\./)
@@ -143,7 +143,7 @@ test('the page may name it and pick a wallpaper, and only a paired one',async t 
   assert.equal((await b.ask('/look/icon/phone?v=old',{})).status,409)
   await b.ask('/onboarding/models')
   assert.equal((await b.ask('/onboarding/finish',{model:'faux/preview'})).status,200)
-  assert.match(readFileSync(join(b.home,'threads/one/log.jsonl'),'utf8'),/Olive\. (Write|Say) what’s on your mind/)
+  assert.match(readFileSync(join(b.home,'threads/one/log.jsonl'),'utf8'),/Olive\.\*\*\\n\\n(Write|Say or write) what’s on your mind/)
 })
 test('the agent changes parts, themes keep the name, a wrong change changes nothing',async t => {
   const {home,dir} = place(t)

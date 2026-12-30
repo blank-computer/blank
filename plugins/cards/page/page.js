@@ -116,7 +116,7 @@ function draw(latest) {
   shape();
   homeView.show(view, { fresh, visible: home, looking: looking && home, holds: stack.findLast(p => depth[p.view] < 2) });
   const shown = stack.findLastIndex(p => depth[p.view] === 2), scope = stack[shown]?.project ?? null, feed = inFeed(stack);
-  deckView.show(s, { ...mine(), stack: stack.slice(0, shown + 1) }, { rise: moved && !held && !swiped, opened: place.view === 'stage' ? place : null, feed });
+  deckView.show(s, { ...mine(), stack: stack.slice(0, shown + 1) }, { rise: moved && !held && !swiped, opened: place.view === 'stage' ? place : null, feed, speaks: Boolean(view.speaks), voicePending: Boolean(view.voicePending) });
 
   for (const [name, on] of [['home', home], ['deck', !home]]) {
     part(name).classList.toggle('on', on);
@@ -128,11 +128,15 @@ function draw(latest) {
   belongs.hidden = !inProject;
   if (inProject) { belongs.firstChild.textContent = inProject.name; belongs.onclick = () => act({ type: 'list', project: scope }); }
   deckView.stir(!home);
-  dockView.show({ home, voice:view.voice });
+  if (view.look) wear(view.look);
+  const openReply = place.view === 'card' && place.key === 'hello'
+    && !s.cards.some(c => !c.retired && !asks(c.key) && c.key !== 'hello' && c.key !== 'understood')
+    && !line.sending() && !view.work.some(w => w.id === 'one');
+  const placeholder = openReply ? (called() === 'blank' ? 'Type a name for me…' : `Type to ${called()}…`) : '';
+  dockView.show({ home, voice: view.voice, open: openReply, placeholder });
   page.classList.toggle('first', !s.cards.length);
   page.classList.toggle('preview', Boolean(view.preview));
   page.classList.toggle('practice', view.speaks === 'practice');
-  if (view.look) wear(view.look);
   document.title = view.preview ? `${called()} · preview` : called();
 
   was = place;

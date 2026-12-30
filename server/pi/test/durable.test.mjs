@@ -242,6 +242,94 @@ test('modes: ask asks before a command and obeys the answer; guarded asks only b
   } finally { base.done(); }
 });
 
+test('modes: an unrecognised mode asks like ask at startup and after runtime settings, alongside valid modes', async () => {
+  const base = home(), { faux, models, model } = scripted();
+  try {
+    let seen;
+    const t = session(base, { models, model, mode: 'aks', kernel: kernel() });
+    const askedFrom = from => t.events.slice(from).filter(e => e.type === 'permission.asked');
+    writeFileSync(join(base.root, 'note.txt'), 'NOTE');
+
+    // Typo at startup behaves like ask: plain reads pass, a command asks and obeys Deny.
+    faux.setResponses([
+      call('read', { path: join(base.root, 'note.txt') }),
+      call('bash', { command: `printf ran > ${base.root}/startup-typo` }),
+      c => { seen = lastResult(c); return fauxAssistantMessage('DONE'); },
+    ]);
+    let from = t.events.length;
+    t.s.prompt([{ type: 'text', text: 'startup typo' }]);
+    const startupAsked = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= from);
+    assert.equal(startupAsked.wants, 'run a command');
+    assert.equal(await t.s.respond(startupAsked.id, false), true);
+    await t.until(e => e.type === 'turn.ended' && t.events.indexOf(e) >= from);
+    assert.equal(askedFrom(from).length, 1);
+    assert.equal(existsSync(join(base.root, 'startup-typo')), false);
+    assert.match(seen, /Denied by user/);
+
+    // Valid guarded via runtime settings: everyday command runs, indirect tool asks.
+    assert.deepEqual(await t.s.set({ mode: 'guarded' }), {});
+    faux.setResponses([
+      call('bash', { command: `printf ran > ${base.root}/guarded-ok` }),
+      call('mcp__blank__mcp_call', { server: 'x', tool: 'y' }),
+      c => { seen = lastResult(c); return fauxAssistantMessage('DONE'); },
+    ]);
+    from = t.events.length;
+    t.s.prompt([{ type: 'text', text: 'guarded' }]);
+    const guardedAsked = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= from);
+    assert.equal(guardedAsked.wants, 'use mcp call');
+    assert.equal(await t.s.respond(guardedAsked.id, true), true);
+    await t.until(e => e.type === 'turn.ended' && t.events.indexOf(e) >= from);
+    assert.equal(askedFrom(from).length, 1);
+    assert.equal(existsSync(join(base.root, 'guarded-ok')), true);
+    assert.match(seen, /^mcp_call: /);
+
+    // Valid auto via runtime settings: command and indirect tool run without asking.
+    assert.deepEqual(await t.s.set({ mode: 'auto' }), {});
+    faux.setResponses([
+      call('bash', { command: `printf ran > ${base.root}/auto-ok` }),
+      call('mcp__blank__mcp_call', { server: 'x', tool: 'y' }),
+      c => { seen = lastResult(c); return fauxAssistantMessage('DONE'); },
+    ]);
+    const autoEvents = await t.turn('auto');
+    assert.equal(autoEvents.filter(e => e.type === 'permission.asked').length, 0);
+    assert.equal(existsSync(join(base.root, 'auto-ok')), true);
+    assert.match(seen, /^mcp_call: /);
+
+    // Typo via runtime settings (leaving auto) fails closed to ask.
+    assert.deepEqual(await t.s.set({ mode: 'auot' }), {});
+    faux.setResponses([
+      call('bash', { command: `printf ran > ${base.root}/runtime-typo` }),
+      c => { seen = lastResult(c); return fauxAssistantMessage('DONE'); },
+    ]);
+    from = t.events.length;
+    t.s.prompt([{ type: 'text', text: 'runtime typo' }]);
+    const runtimeAsked = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= from);
+    assert.equal(runtimeAsked.wants, 'run a command');
+    assert.equal(await t.s.respond(runtimeAsked.id, false), true);
+    await t.until(e => e.type === 'turn.ended' && t.events.indexOf(e) >= from);
+    assert.equal(askedFrom(from).length, 1);
+    assert.equal(existsSync(join(base.root, 'runtime-typo')), false);
+    assert.match(seen, /Denied by user/);
+
+    // Valid ask via runtime settings still asks and obeys Allow.
+    assert.deepEqual(await t.s.set({ mode: 'ask' }), {});
+    faux.setResponses([
+      call('bash', { command: `printf ran > ${base.root}/ask-ok` }),
+      fauxAssistantMessage('DONE'),
+    ]);
+    from = t.events.length;
+    t.s.prompt([{ type: 'text', text: 'ask' }]);
+    const askAsked = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= from);
+    assert.equal(askAsked.wants, 'run a command');
+    assert.equal(await t.s.respond(askAsked.id, true), true);
+    await t.until(e => e.type === 'turn.ended' && t.events.indexOf(e) >= from);
+    assert.equal(askedFrom(from).length, 1);
+    assert.equal(existsSync(join(base.root, 'ask-ok')), true);
+
+    await t.close();
+  } finally { base.done(); }
+});
+
 function twoModels() { // two providers, as two sign-ins
   const a = fauxProvider({ provider: 'fauxa', models: [{ id: 'a-1', name: 'Model A' }] });
   const b = fauxProvider({ provider: 'fauxb', models: [{ id: 'b-1', name: 'Model B' }] });

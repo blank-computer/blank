@@ -9,7 +9,7 @@ import { available as canHear } from '../../server/voice/transcribe.mjs'
 export const START_STEPS = ['name', 'look', 'connect', 'first']
 
 export const GUIDE = {
-  name: '1. Name (`name`): the hello card already asked what they want to call this place. If they give a name, set it at once with `look({name})`. If they want to keep blank or skip, move on.',
+  name: '1. Name (`name`): the opening already asked what they want to call you — their personal AI, not their own name. Do not ask for a name for yourself again. If they give a name for you, set it at once with `look({name})` (never save it as the person’s own name). If they want to keep blank or skip, mark `name` done and move on.',
   look: '2. Look (`look`): offer the five looks by their plain colours — light yellow (`lemon`), light pink (`blush`), light green (`mint`), dark plum (`plum`), dark grey (`graphite`) — or keeping it plain light grey. Draw the five colours side by side, each with a thin #5E5A59 outline, so that it still shows on a background of its own colour, and its name under it: lemon #E8E695, blush #FFCFDF, mint #C6E9C4, plum #492A30, graphite #353537. When they pick one, change it at once with `look({theme})`.',
   connect: '3. What it may read (`connect`): ask if they want to connect mail (Gmail), past AI chats, or the folders they work in. It only reads and never sends or changes anything. Only after a yes, open the page with `setup` (`step`: `connect`, `chats`, or `work`).',
   first: '4. First task (`first`): ask what they want help with first, and begin on that.',

@@ -570,6 +570,12 @@ button.piece:active > * { opacity: .5; }
 @keyframes tuning { to { transform: scaleY(.7); } }
 .obverse > svg ~ .go { box-shadow: var(--c-near, 0 0 0 .5px rgb(var(--c-shadow, 30 26 27) / .1), 0 4px 12px rgb(var(--c-shadow, 30 26 27) / .14)); }
 
+/* The first question is asked, not dealt: no card, only the words and the open field under them. */
+.first-day .card[data-card-key="hello"] { background: none; box-shadow: none; }
+.first-day .card[data-card-key="hello"] .words { justify-content: center; text-align: center; padding: 0; }
+.first-day .card[data-card-key="hello"] footer { display: none; }
+.first-day .card[data-card-key="hello"] .text { flex: 0 1 auto; margin: 0; }
+.first-day .card[data-card-key="hello"] .text p { color: var(--soft); max-width: 34ch; margin-inline: auto; }
 /* The first day: the card that is still blank, with his words on it. */
 .making { z-index: 15; }
 .making .words { --x: 30px; padding: 34px 0 22px; height: 100%; }
@@ -649,6 +655,18 @@ button.piece:active > * { opacity: .5; }
 /* A computer without local dictation still has a primary action. */
 .keys[data-mode="rest"] .mic { display: none; }
 .keys[data-mode="rest"] .aa { grid-column: 2; justify-self: center; border-radius: 20px; background: var(--c-mic, var(--accent)); color: var(--c-on-mic, var(--c-on-accent, #121212)); height: 54px; }
+/* Open reply field on the opening prompt: type straight in, or speak if voice input is enabled. */
+.open-reply[data-mode="rest"] .speak { align-self: flex-end; height: auto; min-height: 100%; align-items: end; grid-template-columns: 48px 1fr auto; column-gap: 8px; }
+.open-reply[data-mode="rest"] .aa { display: none; }
+.open-reply[data-mode="rest"] .plus { justify-self: stretch; width: auto; height: var(--dock); }
+.open-reply[data-mode="rest"] .mic { display: grid; grid-column: 3; margin-bottom: 4px; }
+.open-reply[data-mode="rest"] textarea { display: block; grid-column: 2; width: 100%; height: 54px; margin-bottom: 4px; padding: calc((54px - 1.5em) / 2) 20px; border: 0; border-radius: 27px; outline: 0; resize: none; font: inherit; color: inherit; background: var(--white); box-shadow: var(--lift); user-select: text; -webkit-user-select: text; }
+.open-reply textarea::placeholder { color: var(--soft); opacity: 1; }
+.open-reply textarea:focus { box-shadow: 0 0 0 2px var(--ink), var(--lift); }
+.open-reply.keys[data-mode="rest"] .mic .icon { opacity: 0; transform: translateY(-6px); }
+.open-reply.keys[data-mode="rest"] .mic .icon + .icon { opacity: 1; transform: none; }
+.open-reply.empty .mic { opacity: .4; box-shadow: none; }
+@media (min-height: 501px) { .wide #dock.open-reply[data-mode="rest"] { width: var(--w); } }
 
 /* A look of the person's (server/look.mjs) can also change the edges, how the pieces stand apart, and whether they are drawn.
    Without one none of this counts. A browser that cannot ask for a style keeps the lines and drawings. */

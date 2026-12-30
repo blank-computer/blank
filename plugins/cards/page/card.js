@@ -19,6 +19,7 @@ export function deck({ el, about, act, say, open, beneath, live, answers, back, 
   el.append(pile);
   // `last` is the card he was on before, there only while it comes in. `before` is its key, and null when there is none.
   let front = null, next = null, last = null, before = null, seen = null, scope = null, hold = null, leaving = [], feedDir = 0;
+  let voiceState = { speaks: true, pending: false };
   const inFeed = () => Boolean(front?.opened && front.el.hasAttribute('data-feed'));
   function stepFeed(dir) {
     if (!inFeed() || !dir) return false;
@@ -61,7 +62,7 @@ export function deck({ el, about, act, say, open, beneath, live, answers, back, 
     for (const one of it.el.querySelectorAll('[data-name]')) one.classList.toggle('picked', one.dataset.name === name);
   }
 
-  function words(card, v, { own, named, asks, shown }) {
+  function words(card, v, { own, named, asks, shown }, canVoice) {
     const now = about.now(), old = [], said = [when(v.at, now)];
     // On its face a card has its words and its time. The things it names and the last few versions it was before, each by
     // its time, come when he asks for them. A day is said once, and so is its half.
@@ -85,7 +86,7 @@ export function deck({ el, about, act, say, open, beneath, live, answers, back, 
         asks.map(a => bare ? h('button', { 'data-name': a.name, onclick: () => answer(front, a) }, a.name) : ask(a)),
         bare && asks.length > 5 && h('button.more', { onclick: e => all(e.target) }, 'More')),
       h(more ? 'footer.some' : 'footer', null,
-        v.say && !own && !v.drawing && !shown.length && voiceButton(v.v),
+        canVoice && !own && !v.drawing && !shown.length && voiceButton(v.v),
         own && !shown.length && link(own),
         own?.name && shown.length > 0 && !`${v.words?.title} ${v.words?.body}`.includes(own.name) && h('b', null, own.name),
         h('time', null, v === current(card) ? when(v.at, now) : `As it was at ${when(v.at, now)}`),
@@ -122,9 +123,10 @@ export function deck({ el, about, act, say, open, beneath, live, answers, back, 
     it.el.classList.toggle('open', it.opened = Boolean(opened));
     if (!opened) enlarge(it);
     it.el.classList.toggle('few', (v.words?.title ?? '').length + (v.words?.body ?? '').length + (v.exact ?? '').length < FEW);
-    const text = JSON.stringify([v.v, v.words, v === current(card), card.versions.length, shows.asks, shows.shown.length, [shows.own, ...shows.named].map(t => t && [t.name, t.failed, t.picture?.src])]);
+    const canVoice = Boolean(v.say && (card.key === 'hello' ? voiceState.speaks : (voiceState.speaks || !voiceState.pending)));
+    const text = JSON.stringify([v.v, v.words, canVoice, v === current(card), card.versions.length, shows.asks, shows.shown.length, [shows.own, ...shows.named].map(t => t && [t.name, t.failed, t.picture?.src])]);
     if (it.text !== text) {
-      const old = it.el.querySelector('.words'), made = words(card, v, shows);
+      const old = it.el.querySelector('.words'), made = words(card, v, shows, canVoice);
       changed = true;
       it.text = text;
       if (!old) (it.leaf?.back ?? it.el).prepend(made);
@@ -401,9 +403,10 @@ export function deck({ el, about, act, say, open, beneath, live, answers, back, 
     held: () => Boolean(hold?.going),
     // Draw the card in front with what is open in it, and lay under it the one that comes next, or the card he came from.
     // It rises into place unless its picture is being carried in.
-    show(s, w, { rise, opened, feed = false }) {
+    show(s, w, { rise, opened, feed = false, speaks = true, voicePending = false }) {
       const old = front, place = w.stack.at(-1), deals = place?.view === 'card';
       seen = s;
+      voiceState = { speaks: Boolean(speaks), pending: Boolean(voicePending) };
       before = deals ? behind(s, w) : null;
       if (!opened) running.show(null);
       // A voice belongs to the card in front.

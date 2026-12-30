@@ -142,6 +142,8 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
     for (let i = ids.length; i < parts.length; i++) {
       const name = parts[i];
       const raw = pieces.get(ref)?.blobs[i] ?? await store.get(`${ref}|${i}`);
+      // The piece is no longer on this device, and arrived before: that copy is the one to go on with.
+      if (!raw && it.sent?.[i]) { ids.push(it.sent[i]); it.ids = [...ids]; keep(); continue; }
       const body = raw && voice && i === 0 ? await toWav16k(raw) : raw;
       const uploadName = (voice && i === 0 && body?.name) || name;
       const got = body && await far.fetch('/upload', { method: 'POST', headers: { 'x-filename': encodeURIComponent(uploadName) }, body });
@@ -181,7 +183,7 @@ export async function openLine({ kind, far, draw, sending, late, notify, go }) {
       { name: 'Send it', go() { say({ type: 'say', text: '', visit: it.meta.visit, top: it.meta.top ?? null, seen: it.meta.seen, spoke: it.meta.device }, { voice: it.file, clear: it.clear }); taken(it); } },
       { name: 'Throw it away', go() { it.clear(); taken(it); } }] })),
     ...said.filter(it => it.refused).map(it => ({ id: it.ref, at: it.at, text: it.refused, detail: it.message.text, choices: [
-      { name: 'Try again', go() { clearRetry(); it.refused = it.wire = it.ids = it.tries = undefined; heard = it.message.text ?? ''; keep(); show(); speak(); } },
+      { name: 'Try again', go() { clearRetry(); it.sent = it.ids ?? it.sent; it.refused = it.wire = it.ids = it.tries = undefined; heard = it.message.text ?? ''; keep(); show(); speak(); } },
       { name: 'Throw it away', go: () => { forget(it); speak(); } }] })),
     ...(view.waiting ?? []).map(({ id, since, text, detail, choices }) => ({ id, at: since, detail, text: [...new Set([his(id)?.error, text])].join(' ').trim(),
       picked: his(id) && !his(id).error && choices.find(c => c.id === his(id).choice)?.name, choices: choices.map(c => ({ name: c.name, go: () => choose(id, c.id) })) }))]

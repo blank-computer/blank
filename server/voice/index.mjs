@@ -73,6 +73,7 @@ export function speaker(home, { local: localOpts, download: downloadOpts, hearin
   const hears = () => localHears() || (kind() === 'elevenlabs' && eleven.connected())
 
   const practice = () => kind() === 'elevenlabs' && eleven.practice()
+  const pending = () => Boolean(pendingLocal && download.running())
 
   function state() {
     const dl = download.status()
@@ -160,6 +161,7 @@ export function speaker(home, { local: localOpts, download: downloadOpts, hearin
     connected,
     hears,
     practice,
+    pending,
     state,
     licence: LICENCE,
     download,

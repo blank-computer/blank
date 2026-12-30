@@ -106,6 +106,7 @@ export function views(store, files, picture, { work = new Map(), waiting = new M
       projects,kept,work:[...work.values()],usage:usage(store.events,left),model:model(),weather:weather(),inbox:inbox(),look:files.look?.(),
       voice:files.voice?.hears ? Boolean(files.voice.hears()) : (available() || Boolean(files.voice?.connected())),
       speaks:files.voice?.practice?.() ? 'practice' : Boolean(files.voice?.connected()),
+      voicePending:Boolean(files.voice?.pending?.()),
       waiting:[...waiting.values()].map(({id,kind,text,detail,until,since,choices}) => ({id,kind,text:mask(text),detail:detail && mask(detail),until,since,choices}))}
     if (sent) for (const part of ['projects','kept','work','waiting','usage','model','weather','inbox','look']) {
       const json = JSON.stringify(view[part])

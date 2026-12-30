@@ -9,13 +9,12 @@ let now = null, frame = 0, ended = () => {};
 // A browser lets a page speak after a touch, and some want this very sound to have begun in one. So the first touch plays nothing on it.
 let open = false;
 export function unlock() {
-  if (open) return;
+  if (open || now) return;
   open = true;
   const n = 400, wav = new DataView(new ArrayBuffer(44 + n)), put = (at, text) => [...text].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
   put(0, 'RIFF'); wav.setUint32(4, 36 + n, true); put(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
   wav.setUint32(24, 8000, true); wav.setUint32(28, 8000, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true); put(36, 'data'); wav.setUint32(40, n, true);
   for (let i = 0; i < n; i++) wav.setUint8(44 + i, 128);
-  if (now) return;
   audio.src = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
   audio.play().catch(() => { open = false; });
 }
@@ -81,7 +80,8 @@ export async function speak(v) {
     return true;
   } catch (error) {
     if (now !== mine) return false;
-    if (error.name === 'NotAllowedError') { now = null; paint(); } else set('failed', error.message in SAYS ? error.message : 'down');
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') { now = null; paint(); }
+    else { sounds.delete(v); set('failed', error.message in SAYS ? error.message : 'down'); }
     return false;
   }
 }

@@ -57,9 +57,10 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       const status = (code, data = {}) => { json(res,data,code); return true }
       const { voice } = this, get = req.method === 'GET'
       const words = () => {
+        const pending = Boolean(voice.pending?.() ?? voice.state?.()?.local?.pending)
         const kind = voice.kind?.() ?? (voice.connected() ? 'elevenlabs' : 'none')
         const localHears = kind === 'elevenlabs' ? hears() : Boolean(voice.hears ? voice.hears() : hears())
-        return { voice: voice.connected(), hears: localHears, kind }
+        return { voice: voice.connected(), pending, hears: localHears, kind: pending ? 'local' : kind }
       }
       if (get && (AGAIN.includes(route) || !this.ready && (route === '/' || route === '/index.html'))) {
         html(res,readFileSync(new URL('./index.html',import.meta.url),'utf8'))
@@ -91,7 +92,7 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') return status(415)
       const given = JSON.parse(await body(req,1 << 20))
       if (route === '/onboarding/voice') {
-        try { await voice.connect(given.key,hello({voice:true}).say) } catch (error) { return status(422,{error:error.code ?? 'down'}) }
+        try { await voice.connect(given.key,hello({voice:true,name:this.look?.name()}).say) } catch (error) { return status(422,{error:error.code ?? 'down'}) }
         return status(200)
       }
       if (route === '/onboarding/sign-in' && signIn) {

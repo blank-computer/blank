@@ -74,11 +74,11 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   const state = stateExtension(core, () => ({ conversation, model: active, models: catalog, queued }), { without: bare ? ['switch_model'] : [], record: !!kernel?.tools().some(t => t.name === 'record') });
 
   // blank's modes: `ask` asks before anything but plain reads and answering on a card, `guarded` only before what guard.mjs calls dangerous;
-  // both always ask before tools that dispatch other actions, and before a handoff. The call sleeps in the store until
-  // his answer reaches it, so a restart loses neither: it asks again under the same id. A helper's calls ask the same way.
+  // both always ask before tools that dispatch other actions, and before a handoff. Any unrecognised mode behaves like `ask`.
+  // The call sleeps in the store until his answer reaches it, so a restart loses neither: it asks again under the same id. A helper's calls ask the same way.
   const gate = defineExtension({ name: 'blank-approvals', hooks: [hook(ToolTask, {
     async beforeTool(call, api) {
-      if (mode !== 'ask' && mode !== 'guarded') return undefined;
+      if (mode === 'auto') return undefined;
       const name = call.name.replace(/^mcp__blank__/, ''), input = call.arguments ?? {};
       const check = needsApproval(call.name, input);
       const indirect = { browser: 'It works in your browser.', mcp_call: 'It uses a tool outside blank.', codemode: 'It is a small program that can use the other tools.' }[name];
@@ -606,7 +606,7 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
             effort = patch.effort;
           } catch (e) { rejected.effort = e.message; }
         }
-        if (patch.mode) mode = patch.mode; // read at each tool call
+        if ('mode' in patch && patch.mode !== undefined) mode = patch.mode; // read at each tool call
         return rejected;
       });
     },

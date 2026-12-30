@@ -130,14 +130,15 @@ test('voice routes are reachable during onboarding when paired, and refused when
   const none = await b.ask('/voice/choice',{kind:'none'})
   assert.equal(none.status,200)
 })
-test('hello card matches local voice without falsely naming ElevenLabs',() => {
+test('hello card matches local voice without falsely naming ElevenLabs and keeps custom names',() => {
   const speakOnly = hello({voice:true,hears:false,kind:'local',name:'Olive'})
+  assert.equal(speakOnly.drawing,undefined)
   assert.doesNotMatch(speakOnly.text,/ElevenLabs/)
-  assert.match(speakOnly.text,/Press the red Aa/)
+  assert.match(speakOnly.text,/Write what’s on your mind/)
   assert.doesNotMatch(speakOnly.say,/red button/)
   const both = hello({voice:true,hears:true,kind:'local',name:'Olive'})
   assert.doesNotMatch(both.text,/ElevenLabs/)
-  assert.match(both.text,/Press the red button/)
+  assert.match(both.text,/Say or write what’s on your mind/)
   const cloud = hello({voice:true,hears:false,kind:'elevenlabs',name:'Olive'})
   assert.match(cloud.text,/ElevenLabs/)
 })
@@ -197,11 +198,12 @@ test('after finish the agent leads the four steps across restarts, with say when
     await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
   }
 
-  // Hello card is there at once, asks for the name, and has `say`.
+  // Hello opens as a plain conversational card (no drawing to flip), asks for the AI's name, and has `say`.
   const helloRow = app.app.store.events.find(e => e?.type === 'message')
   assert.equal(helloRow.cards[0].key,'hello')
-  assert.match(helloRow.text,/What would you like to call me\?$/)
-  assert.match(helloRow.cards[0].say,/what would you like to call me\?$/)
+  assert.equal(helloRow.cards[0].drawing,undefined)
+  assert.match(helloRow.text,/^\*\*What would you like to call your personal superintelligence\?\*\*/)
+  assert.match(helloRow.cards[0].say,/What would you like to call your personal superintelligence\?$/)
 
   // Turn 1: name set with look tool.
   await say(app,'/look {"name":"Olive"}')
@@ -293,14 +295,99 @@ test('opening connect through setup during onboarding records connect on disk an
   assert.equal(saved.done.connect,'done')
   ws.close()
 })
+test('a custom name already saved is kept on hello and never asked again',async t => {
+  const b = await open(t,async () => [['faux/faux-1','Preview one']])
+  assert.equal((await b.ask('/look',{name:'Olive'})).status,200)
+  await b.ask('/onboarding/models')
+  assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+  const helloRow = b.app.app.store.events.find(e => e?.type === 'message')
+  assert.equal(helloRow.cards[0].key,'hello')
+  assert.equal(helloRow.cards[0].drawing,undefined)
+  assert.match(helloRow.text,/^\*\*Hello\. I’m Olive\.\*\*/)
+  assert.doesNotMatch(helloRow.text,/What would you like to call/)
+  const saved = JSON.parse(readFileSync(join(b.home,'threads/one/onboarding.json'),'utf8'))
+  assert.equal(saved.done.name,'done')
+})
+test('finishing while local speaking download is pending still records hello say for delayed audio without naming ElevenLabs',async t => {
+  const home = mkdtempSync(join(tmpdir(),'way-in-pending-')), dir = join(home,'threads/one')
+  t.after(() => rmSync(home,{recursive:true,force:true}))
+  mkdirSync(dir,{recursive:true}); writeFileSync(join(dir,'meta.json'),'{"format":3}')
+  const it = onboarding(dir,'cards',async () => [['faux/faux-1','Preview one']],async () => true,null,null)
+  let gotHello = null
+  it.voice = { connected: () => false, kind: () => 'none', hears: () => false, pending: () => true }
+  it.onReady = (_model, card) => { gotHello = card }
+  const ask = async (route, given) => {
+    let said
+    await it.handle({method:given ? 'POST' : 'GET',headers:{'content-type':'application/json'}},{},route,{json:(_,data,code) => { said = [code,data] },body:async () => JSON.stringify(given)})
+    return said
+  }
+  assert.equal((await ask('/onboarding/models'))[0],200)
+  assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'}))[0],200)
+  assert.equal(gotHello.drawing,undefined)
+  assert.match(gotHello.say,/What would you like to call your personal superintelligence\?$/)
+  assert.doesNotMatch(gotHello.text,/ElevenLabs/)
+})
 
-test('a new install never asks before a command, and an earlier one that did stops asking at its next start',async t => {
-  const home = mkdtempSync(join(tmpdir(),'blank-auto-')), meta = join(home,'threads/one/meta.json')
+test('a new install defaults to auto and keeps it across restarts',async t => {
+  const home = mkdtempSync(join(tmpdir(),'blank-fresh-')), meta = join(home,'threads/one/meta.json')
+  t.after(() => rmSync(home,{recursive:true,force:true}))
+  const begin = () => start({home,port:0,discover:async () => MODELS})
+  let app = await begin()
+  assert.equal(app.app.store.meta.mode,'auto')
+  await app.close()
+  const fresh = JSON.parse(readFileSync(meta,'utf8'))
+  assert.equal(fresh.mode,'auto')
+  app = await begin()
+  assert.equal(app.app.store.meta.mode,'auto')
+  await app.close()
+  assert.deepEqual(JSON.parse(readFileSync(meta,'utf8')),fresh)
+})
+
+test('upgrading an existing install preserves preexisting ask, auto, guarded, or other explicit mode',async t => {
+  for (const mode of ['ask','auto','guarded','custom-choice']) {
+    const home = mkdtempSync(join(tmpdir(),`blank-upgrade-${mode}-`)), dir = join(home,'threads/one'), meta = join(dir,'meta.json')
+    t.after(() => rmSync(home,{recursive:true,force:true}))
+    mkdirSync(dir,{recursive:true})
+    writeFileSync(join(dir,'log.jsonl'),'')
+    const seeded = {format:3,cwd:join(home,'work'),mode,model:'faux/faux-1'}
+    writeFileSync(meta,JSON.stringify(seeded))
+    const app = await start({home,port:0,discover:async () => MODELS})
+    assert.equal(app.app.store.meta.mode,mode)
+    await app.close()
+    assert.deepEqual(JSON.parse(readFileSync(meta,'utf8')),seeded)
+  }
+  // Preexisting install still in onboarding with ask keeps ask through finish and restart.
+  const home = mkdtempSync(join(tmpdir(),'blank-upgrade-way-')), dir = join(home,'threads/one'), meta = join(dir,'meta.json')
+  t.after(() => rmSync(home,{recursive:true,force:true}))
+  mkdirSync(dir,{recursive:true})
+  writeFileSync(join(dir,'log.jsonl'),'')
+  writeFileSync(meta,JSON.stringify({format:3,cwd:join(home,'work'),mode:'ask'}))
+  let app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  const paired = await fetch(app.url + '/pair',{method:'POST',headers:{origin:app.url},body:JSON.stringify({secret:app.link.split('#')[1]}),redirect:'manual'})
+  const cookie = paired.headers.get('set-cookie')?.split(';')[0]
+  const ask = (path, body) => fetch(app.url + path,{headers:{cookie,origin:app.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
+  await ask('/onboarding/models')
+  assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+  await app.close()
+  const afterFinish = JSON.parse(readFileSync(meta,'utf8'))
+  assert.equal(afterFinish.mode,'ask')
+  app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  assert.equal(app.app.store.meta.mode,'ask')
+  await app.close()
+  assert.deepEqual(JSON.parse(readFileSync(meta,'utf8')),afterFinish)
+})
+
+test('choosing ask on an install stays ask across repeated restarts',async t => {
+  const home = mkdtempSync(join(tmpdir(),'blank-repeat-ask-')), meta = join(home,'threads/one/meta.json')
   t.after(() => rmSync(home,{recursive:true,force:true}))
   const begin = () => start({home,port:0,discover:async () => MODELS})
   let app = await begin(); await app.close()
-  const fresh = JSON.parse(readFileSync(meta)); assert.equal(fresh.mode,'auto')
-  writeFileSync(meta,JSON.stringify({...fresh,mode:'ask'}))
-  app = await begin(); await app.close()
-  assert.deepEqual(JSON.parse(readFileSync(meta)),fresh)
+  const chosen = {...JSON.parse(readFileSync(meta,'utf8')),mode:'ask',model:'faux/faux-1'}
+  writeFileSync(meta,JSON.stringify(chosen))
+  for (let i = 0; i < 3; i++) {
+    app = await begin()
+    assert.equal(app.app.store.meta.mode,'ask',`restart ${i + 1} preserves ask in memory`)
+    await app.close()
+    assert.deepEqual(JSON.parse(readFileSync(meta,'utf8')),chosen,`restart ${i + 1} preserves ask on disk`)
+  }
 })

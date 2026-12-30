@@ -18,15 +18,24 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
   const field = h('textarea', { rows: 1, 'aria-label': `Type to ${called()}` }), told = h('div.told', { role: 'status', hidden: true });
   el.append(told, back, h('div.speak', null, wave, cancel, plus, mic, aa, field, file));
   let mode, files = [], late = false, trouble = '', passing = 0, loud = 0, take = null, line = null;
+  let open = false, canSpeak = true, autoFocused = false;
+  const hasDraft = () => Boolean(field.value.trim() || files.length);
 
+  function syncAction() {
+    mic.setAttribute('aria-label', mode === 'rest' && !(open && !canSpeak) ? 'Speak' : 'Send');
+    el.classList.toggle('empty', open && !canSpeak && mode === 'rest' && !hasDraft());
+  }
   function go(to) {
     mode = el.dataset.mode = to;
     page.classList.toggle('speaking', to === 'speaking');
-    mic.setAttribute('aria-label', to === 'rest' ? 'Speak' : 'Send');
-    if (to === 'rest') { field.value = ''; field.style.height = ''; room(0); rest(); }
+    if (to === 'rest') {
+      if (!open || !hasDraft()) { field.value = ''; field.style.height = ''; room(0); }
+      if (!open || document.activeElement !== field) rest();
+    }
+    syncAction();
     paint();
   }
-  const quit = () => { stopRecording(true); files = []; gone(false); };
+  const quit = () => { stopRecording(true); files = []; field.value = ''; gone(false); if (open && document.activeElement === field) field.blur(); };
   function type() { go('typing'); field.focus(); }
   function speak() {
     hush(); // else the microphone hears blank
@@ -49,7 +58,8 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
   function send() {
     const text = field.value.trim(), speaking = mode === 'speaking';
     let going = false;
-    if (speaking) { const was = files; Object.assign(take, { sent: here(), files: was }); files = []; if (!(going = stopRecording(false))) files = was; } else if (text || files.length) { say({ text, ...here() }, { files }); files = []; }
+    if (speaking) { const was = files; Object.assign(take, { sent: here(), files: was }); files = []; if (!(going = stopRecording(false))) files = was; }
+    else if (text || files.length) { hush(); say({ text, ...here() }, { files }); files = []; field.value = ''; }
     // Pressed again before the microphone was open, or with nothing written: there is nothing to send.
     gone(speaking ? going : text || plus.dataset.n);
   }
@@ -61,10 +71,30 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
     tick(6);
     if (!calm.matches) pulse.animate([{ opacity: .5, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.5, 1.75)' }], { duration: 360, easing: ease });
   }
-  function add(more) { files.push(...more); if (files.length) plus.dataset.n = files.length; }
-  mic.onclick = () => mode === 'rest' ? speak() : send();
-  field.oninput = () => { field.style.height = ''; if (page.classList.contains('wide')) return room(0); field.style.height = 'auto'; field.style.height = `${Math.min(field.scrollHeight, 150)}px`; room(field.offsetHeight - 54); };
-  field.onblur = () => !field.value.trim() && mode === 'typing' && go('rest');
+  function add(more) {
+    files.push(...more);
+    if (files.length) {
+      plus.dataset.n = files.length;
+      if (open && mode === 'rest') go('typing');
+    }
+  }
+  mic.onclick = () => {
+    if (mode !== 'rest') return send();
+    if (open && !canSpeak) return hasDraft() ? send() : field.focus();
+    speak();
+  };
+  field.oninput = () => {
+    if (open) {
+      if (hasDraft() && mode === 'rest') go('typing');
+      else if (!hasDraft() && mode === 'typing') go('rest');
+    }
+    field.style.height = '';
+    if (page.classList.contains('wide')) return room(0);
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 150)}px`;
+    room(field.offsetHeight - 54);
+  };
+  field.onblur = () => !open && !hasDraft() && mode === 'typing' && go('rest');
   field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } if (e.key === 'Escape') quit(); };
   // On the laptop a picture can also be pasted or dropped anywhere.
   addEventListener('paste', e => add(e.clipboardData.files));
@@ -111,6 +141,23 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
     late(how) { late = how; paint(); },
     // A short answer to a tap, and then it is quiet again.
     tell(text, ms = 3200) { trouble = text; paint(); clearTimeout(passing); passing = setTimeout(() => { if (trouble === text) { trouble = ''; paint(); } }, ms); },
-    show({ home, voice }) { el.classList.toggle('keys', !voice); back.classList.toggle('none', home); },
+    show({ home, voice, open: isOpen = false, placeholder = '' }) {
+      canSpeak = Boolean(voice);
+      const wasOpen = open;
+      open = Boolean(isOpen);
+      el.classList.toggle('keys', !voice);
+      el.classList.toggle('open-reply', open);
+      back.classList.toggle('none', home);
+      field.placeholder = placeholder;
+      field.setAttribute('aria-label', placeholder || `Type to ${called()}`);
+      if (!open) {
+        autoFocused = false;
+        if (mode === 'typing' && !hasDraft() && document.activeElement !== field) go('rest');
+      } else if (!wasOpen && !autoFocused && mode === 'rest' && !matchMedia('(pointer: coarse)').matches) {
+        autoFocused = true;
+        queueMicrotask(() => { if (open && mode === 'rest' && (!document.activeElement || document.activeElement === document.body)) field.focus({ preventScroll: true }); });
+      }
+      syncAction();
+    },
   };
 }

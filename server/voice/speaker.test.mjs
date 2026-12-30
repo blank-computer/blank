@@ -552,12 +552,14 @@ test('free speaking download becomes the voice when ready even if the page left,
   const mid = await (await fetch(base + '/voice/state', { headers: auth })).json()
   assert.equal(mid.kind, 'none')
   assert.equal(mid.local.pending, true)
+  assert.equal(voice.pending(), true)
 
   // Release download -> server activates local voice on its own and persists voice.json
   release()
   for (let i = 0; i < 100 && voice.kind() !== 'local'; i++) await new Promise(r => setTimeout(r, 20))
   assert.equal(voice.kind(), 'local')
   assert.equal(voice.connected(), true)
+  assert.equal(voice.pending(), false)
   assert.equal(JSON.parse(readFileSync(join(home, 'voice.json'), 'utf8')).kind, 'local')
   assert.ok(changes > 0, 'onChange fired when local voice became active')
   const done = await (await fetch(base + '/voice/state', { headers: auth })).json()

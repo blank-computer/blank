@@ -27,7 +27,11 @@ npm start
 
 Open the private link it prints, paste your ElevenLabs key, and say what is on your mind. The newest model you are signed in to is already picked; tap its name to take another. You can go on without a voice, and give or change the key later at `/voice`. The link works once, for an hour. Start blank again for a new one.
 
-The assistant runs commands on your computer as you, without asking before each one. Your messages go to the model provider you choose. What a card says aloud goes to ElevenLabs and is paid from your account; so are your recordings, when there is no speech model on this computer. The key is kept in `~/.blank/credentials/elevenlabs`, which only you can read.
+On a new install, the assistant and any helper it starts run commands on your computer as you without asking first (`"mode": "auto"` in `~/.blank/threads/one/meta.json`). Any paired browser or window can trigger them.
+
+Upgrading or restarting keeps the `"mode"` already saved there. The supported modes are `"auto"`, `"guarded"`, and `"ask"`. To change modes, or to restore `"ask"` if a prior release already switched it, edit `"mode"` in `~/.blank/threads/one/meta.json` and restart blank.
+
+Your messages go to the model provider you choose. What a card says aloud goes to ElevenLabs and is paid from your account; so are your recordings, when there is no speech model on this computer. The key is kept in `~/.blank/credentials/elevenlabs`, which only you can read.
 
 ## On a Mac or Linux, as an app
 

@@ -1,7 +1,8 @@
 // The name in blank's own letters: squares, as the wordmark is made of. The page, the hello card and the icon all write it from here.
-const BLANK = [[162,303,39,215],[201,352,147,34],[348,386,37,99],[201,485,147,33],[424,303,38,215],[535,352,150,34],[685,386,38,132],[535,419,150,33],[500,452,36,33],[535,485,150,33],[762,352,38,166],[800,352,148,34],[948,386,37,132],[1024,303,38,215],[1062,419,101,33],[1163,386,37,33],[1200,352,37,34],[1163,452,37,33],[1200,485,37,33]];
+// blank itself: 29 by 7 squares, every edge on a whole one.
+const BLANK = [[162,303,37,259],[421,303,37,259],[1013,303,37,259],[199,377,148,37],[532,377,148,37],[754,377,185,37],[1198,377,37,37],[347,414,37,111],[680,414,37,148],[754,414,37,148],[939,414,37,148],[1161,414,37,37],[532,451,148,37],[1050,451,111,37],[495,488,37,37],[1161,488,37,37],[199,525,148,37],[532,525,148,37],[1198,525,37,37]];
 // Eight rows: one for what stands up, five for the letter, two for what hangs below.
-const ROWS = [303, 352, 386, 419, 452, 485, 518, 551, 584], CELL = 37;
+const CELL = 37, ROWS = Array.from({ length: 9 }, (_, i) => 303 + i * CELL);
 const LETTERS = Object.fromEntries(`
 a ......|.####.|.....#|.#####|#....#|.#####
 b #.....|#####.|#....#|#....#|#....#|#####.
@@ -48,7 +49,7 @@ z .....|#####|...#.|..#..|.#...|#####
 
 // The squares of a name, [x, y, width, height] each, with its box. Nothing where a letter is not one of these.
 export function letters(name) {
-  if (name === 'blank') return { rects: BLANK, x: 162, y: 303, w: 1075, h: 215 };
+  if (name === 'blank') return { rects: BLANK, x: 162, y: 303, w: 1073, h: 259 };
   const rects = [];
   let x = 162, low = 6;
   for (const c of name.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('’', "'").toLowerCase()) {

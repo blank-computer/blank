@@ -1,6 +1,6 @@
 // Installed beside program/, with no imports from the replaceable part. launchd always
 // starts this same file and Node. Only this process moves anything, between children.
-import { fork } from 'node:child_process'
+import { execFile, fork } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -132,6 +132,12 @@ async function healthy(child, port) {
   })
 }
 
+function syncApp(base) {
+  if (process.platform !== 'darwin' && !process.env.BLANK_MAC_BIN) return
+  const cli = join(base,'program/blank/mac/blank')
+  if (existsSync(cli)) execFile(cli,['app'],{timeout:60000},() => {})
+}
+
 export async function supervise(base,home) {
   process.umask(0o077)
   let child, stopping = false
@@ -153,6 +159,7 @@ export async function supervise(base,home) {
             if (!ok || !child.connected) { child.kill('SIGKILL'); return }
             clearTimeout(timeout)
             pair.finish(true)
+            syncApp(base)
           } else {
             clearTimeout(timeout)
           }

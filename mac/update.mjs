@@ -182,6 +182,9 @@ export async function prepare(base,home,source,release,help,step = () => {}) {
   const provider = 'server/pi/claude-code/src/provider.ts'
   if (existsSync(join(base,'program/blank',provider)) && !existsSync(join(root,provider)))
     throw Error('Release is missing the bundled Claude provider')
+  const macApp = 'mac/app/main.mjs'
+  if (existsSync(join(base,'program/blank',macApp)) && !existsSync(join(root,macApp)))
+    throw Error('Release is missing the Mac app')
   step('unpacked')
   mkdirSync(build)
   const env = {HOME:build,PATH:dirname(process.execPath) + ':/usr/bin:/bin',TMPDIR:build,

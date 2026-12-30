@@ -45,7 +45,8 @@ fi
 # Only what the installer made: another blank app may be there, and keep its own things in the same folder.
 app="$HOME/Applications/blank.app"
 [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null)" = computer.blank.app ] && rm -rf "$app"
-rm -rf "$base"/{program,program.new,program.old,program.next,boot.mjs,boot.mjs.new,versions,claude,claude.new,sign-ins,logs,port,port.new,phone,phone.new}
-rmdir "$base" 2>/dev/null
+rm -rf "$HOME/Applications/.blank.app.new"
+rm -rf "$base"/{program,program.new,program.old,program.next,boot.mjs,boot.mjs.new,versions,claude,claude.new,sign-ins,logs,window,port,port.new,phone,phone.new}
+rmdir "$base" 2>/dev/null || true
 if [ $too = yes ]; then rm -rf "$home"; echo "blank and its conversation are gone."
 else echo "blank is gone. Your conversation and plugins are still in $home, with your ElevenLabs key if you gave one."; fi

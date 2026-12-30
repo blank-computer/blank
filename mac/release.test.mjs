@@ -94,5 +94,6 @@ test('unpack requires an executable mac/blank and distribution builds require th
   const good = build(src,out,'early',notes,privateKey,{requireProvider:true})
   await unpack(out,good,dir)
   assert.ok(lstatSync(join(dir,'mac/blank')).mode & 0o100)
+  assert.ok(existsSync(join(dir,'mac/app/main.mjs')))
   assert.ok(existsSync(join(dir,'server/pi/claude-code/src/provider.ts')))
 })

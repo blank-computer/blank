@@ -1,0 +1,8 @@
+{
+  "name": "blank",
+  "version": "0.1.0",
+  "description": "blank's Mac app: one window around the page",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs"
+}

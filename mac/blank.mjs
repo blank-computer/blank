@@ -1,14 +1,14 @@
-// blank as an app on a Mac: it runs under launchd as the person who installed it, on a port of its own, and is opened
-// with a link that works once. Everything it keeps is in the home folder:
-//   ~/Library/Application Support/blank    program/, claude/, sign-ins/, logs/, port, phone
+// blank as an app on a Mac: it runs under launchd as the person who installed it, on a port of its own, and opens
+// in its own Electron window with a link that works once. Everything it keeps is in the home folder:
+//   ~/Library/Application Support/blank    program/, claude/, sign-ins/, logs/, window/, port, phone
 //   ~/Library/LaunchAgents/<LABEL>.plist   starts it at login
-//   ~/Applications/blank.app               what is clicked
+//   ~/Applications/blank.app               the native app (or browser launcher if Electron could not be fetched)
 //   ~/.blank                               the conversation
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { homedir, userInfo } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -19,18 +19,23 @@ import { forApp, name, page, point, show, unpoint } from './phone.mjs'
 process.umask(0o077)
 const LABEL = process.env.BLANK_LABEL || 'computer.blank.local'
 const own = homedir(), base = join(own,'Library/Application Support/blank'), program = join(base,'program'), mac = join(program,'blank/mac')
-const home = join(own,'.blank'), agents = join(own,'Library/LaunchAgents'), plist = join(agents,LABEL + '.plist'), app = join(own,'Applications/blank.app')
+const home = process.env.BLANK_HOME || join(own,'.blank'), agents = join(own,'Library/LaunchAgents'), plist = join(agents,LABEL + '.plist'), app = join(own,'Applications/blank.app')
 const uid = userInfo().uid, domain = `gui/${uid}`, service = `${domain}/${LABEL}`
 const node = join(program,'node/bin/node'), boot = join(base,'boot.mjs')
+const sys = (dir, name) => process.env.BLANK_MAC_BIN ? join(process.env.BLANK_MAC_BIN, name) : join(dir, name)
+const lsregister = () => process.env.BLANK_MAC_BIN
+  ? join(process.env.BLANK_MAC_BIN, 'lsregister')
+  : '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 
 export const env = {
   HOME:own, BLANK_HOME:home, BLANK_APP:mac, BLANK_PI_AGENT_DIR:join(base,'sign-ins'), PI_CODING_AGENT_DIR:join(base,'sign-ins'),
   PI_CLAUDE_CODE_COMMAND:join(base,'claude/claude'), PI_CLAUDE_CODE_CONFIG_DIR:join(base,'sign-ins/claude'),
   DISABLE_AUTOUPDATER:'1', LANG:'en_US.UTF-8',
+  ...(process.env.BLANK_MAC_BIN && { BLANK_MAC_BIN: process.env.BLANK_MAC_BIN }),
   // The shims stand before /usr/bin, where git and python3 only ask to install Apple's developer tools until somebody has.
   PATH:[join(mac,'bin'),join(program,'node/bin'),join(own,'.local/bin'),'/opt/homebrew/bin','/usr/local/bin',join(mac,'shims'),'/usr/bin','/bin','/usr/sbin','/sbin'].join(':'),
 }
-const launchctl = (...args) => spawnSync('/bin/launchctl',args,{encoding:'utf8'})
+const launchctl = (...args) => spawnSync(sys('/bin','launchctl'),args,{encoding:'utf8'})
 const running = () => launchctl('print',service).status === 0
 
 // Two people signed in on one Mac share the ports of 127.0.0.1. Each begins to look at another place.
@@ -117,47 +122,162 @@ async function noPhone() {
 const link = async () => { await start(); return `http://127.0.0.1:${port()}${invite(home)}` }
 
 // What it is called and drawn as is the person's own. The file stays blank.app, and macOS shows its name for it.
+const quoted = s => '"' + s.replaceAll('\\','\\\\').replaceAll('"','\\"') + '"'
+function bundleId(dir) {
+  const res = spawnSync(sys('/usr/bin','plutil'),['-extract','CFBundleIdentifier','raw',join(dir,'Contents/Info.plist')],{encoding:'utf8'})
+  return res.status === 0 ? res.stdout.trim() : ''
+}
+const isNativeApp = dir => existsSync(join(dir,'Contents/MacOS/blank')) && existsSync(join(dir,'Contents/Resources/app/main.mjs')) && bundleId(dir) === 'computer.blank.app'
+function register() {
+  spawnSync(sys('/usr/bin','touch'),[app],{stdio:'pipe'})
+  const lsr = lsregister()
+  if (existsSync(lsr)) spawnSync(lsr,['-f',app],{stdio:'pipe'})
+}
 function icns(png, aside) {
   const chunk = (type,data) => { const head = Buffer.alloc(8); head.write(type,'latin1'); head.writeUInt32BE(data.length + 8,4); return Buffer.concat([head,data]) }
-  const at = size => { const to = join(aside,size + '.png'); execFileSync('/usr/bin/sips',['-z',size,size,png,'--out',to],{stdio:'pipe'}); return readFileSync(to) }
+  const at = size => { const to = join(aside,size + '.png'); execFileSync(sys('/usr/bin','sips'),['-z',String(size),String(size),png,'--out',to],{stdio:'pipe'}); return readFileSync(to) }
   return chunk('icns',Buffer.concat([['ic07',128],['ic08',256],['ic09',512],['ic10',1024]].map(([type,size]) => chunk(type,at(size)))))
 }
-function clickable() {
-  const {look} = readLook(home), called = look.name, drawn = picture(home,look,'mac')
-  mkdirSync(join(own,'Applications'),{recursive:true})
+function lookStamp(called, drawn) {
+  const custom = Boolean(drawn) && existsSync(drawn)
+  const sum = createHash('sha256').update(readFileSync(custom ? drawn : join(mac,'blank.icns'))).digest('hex')
+  return createHash('sha256').update(JSON.stringify([called,custom ? 'png' : 'icns',sum])).digest('hex')
+}
+function appHash(dir) {
+  const hash = createHash('sha256')
+  const walk = rel => {
+    for (const entry of readdirSync(rel ? join(dir,rel) : dir).sort()) {
+      const sub = rel ? rel + '/' + entry : entry, full = join(dir,sub)
+      if (statSync(full).isDirectory()) walk(sub)
+      else hash.update(sub + '\0').update(readFileSync(full)).update('\0')
+    }
+  }
+  walk('')
+  return hash.digest('hex')
+}
+function writeLook(targetApp, called, drawn, stamp) {
+  const res = join(targetApp,'Contents/Resources')
+  mkdirSync(join(res,'en.lproj'),{recursive:true})
+  writeFileSync(join(res,'en.lproj/InfoPlist.strings'),`CFBundleDisplayName = ${quoted(called)};\nCFBundleName = ${quoted(called)};\n`)
+  rmSync(join(res,'Assets.car'),{force:true})
+  let icon = readFileSync(join(mac,'blank.icns')), applied = stamp
+  if (existsSync(drawn)) {
+    const aside = mkdtempSync(join(tmpdir(),'blank-icon-'))
+    try { icon = icns(drawn,aside) }
+    catch (error) { console.error('The icon stays as it came. ' + error.message); applied = lookStamp(called,'') }
+    finally { rmSync(aside,{recursive:true,force:true}) }
+  }
+  writeFileSync(join(res,'blank.icns'),icon)
+  writeFileSync(join(res,'look-stamp'),applied + '\n')
+}
+function buildNative(electronDir, called, drawn, stamp) {
+  const apps = join(own,'Applications'), stage = join(apps,'.blank.app.new')
+  mkdirSync(apps,{recursive:true})
+  rmSync(stage,{recursive:true,force:true})
+  try {
+    const src = join(electronDir,'Electron.app')
+    try { renameSync(src,stage) }
+    catch (e) { if (e.code !== 'EXDEV') throw e; cpSync(src,stage,{recursive:true,verbatimSymlinks:true}); rmSync(src,{recursive:true,force:true}) }
+    const contents = join(stage,'Contents'), res = join(contents,'Resources')
+    if (existsSync(join(contents,'MacOS/Electron'))) renameSync(join(contents,'MacOS/Electron'),join(contents,'MacOS/blank'))
+    rmSync(join(res,'default_app.asar'),{force:true})
+    rmSync(join(res,'electron.icns'),{force:true})
+    rmSync(join(res,'app'),{recursive:true,force:true})
+    cpSync(join(mac,'app'),join(res,'app'),{recursive:true})
+    const ver = existsSync(join(electronDir,'version')) ? readFileSync(join(electronDir,'version'),'utf8').trim() : ''
+    if (ver) writeFileSync(join(res,'electron-version'),ver + '\n')
+    const info = join(contents,'Info.plist'), plutil = sys('/usr/bin','plutil')
+    const set = (k,v) => execFileSync(plutil,['-replace',k,'-string',v,info],{stdio:'pipe'})
+    const pkgVersion = JSON.parse(readFileSync(join(mac,'../package.json'),'utf8')).version || '0.1.0'
+    set('CFBundleIdentifier','computer.blank.app'); set('CFBundleName','blank'); set('CFBundleDisplayName','blank')
+    set('CFBundleExecutable','blank'); set('CFBundleIconFile','blank.icns')
+    set('CFBundleShortVersionString',pkgVersion); set('CFBundleVersion',pkgVersion)
+    set('NSMicrophoneUsageDescription','So you can talk to blank.')
+    set('NSCameraUsageDescription','For websites you open in blank that you allow to use the camera.')
+    execFileSync(plutil,['-replace','LSHasLocalizedDisplayName','-bool','YES',info],{stdio:'pipe'})
+    spawnSync(plutil,['-remove','ElectronAsarIntegrity',info],{stdio:'pipe'})
+    spawnSync(plutil,['-remove','CFBundleIconName',info],{stdio:'pipe'})
+    writeLook(stage,called,drawn,stamp)
+    spawnSync(sys('/usr/bin','xattr'),['-cr',stage],{stdio:'pipe'})
+    const codesign = sys('/usr/bin','codesign')
+    execFileSync(codesign,['--force','--deep','--sign','-',stage],{stdio:'pipe'})
+    execFileSync(codesign,['--verify','--deep','--strict',stage],{stdio:'pipe'})
+    if (existsSync(app) && bundleId(app) !== 'computer.blank.app') throw Error(`There is another blank app in ${apps}, which this did not make.`)
+    rmSync(app,{recursive:true,force:true})
+    renameSync(stage,app)
+    rmSync(electronDir,{recursive:true,force:true})
+    register()
+  } catch (error) {
+    rmSync(stage,{recursive:true,force:true})
+    throw error
+  }
+}
+function updateNative(called, drawn, stamp, {syncApp = false} = {}) {
+  const res = join(app,'Contents/Resources'), appDir = join(res,'app')
+  const currentStamp = existsSync(join(res,'look-stamp')) ? readFileSync(join(res,'look-stamp'),'utf8').trim() : ''
+  const lookChanged = currentStamp !== stamp
+  const appChanged = syncApp && (!existsSync(appDir) || appHash(appDir) !== appHash(join(mac,'app')))
+  const codesign = sys('/usr/bin','codesign')
+  const signed = spawnSync(codesign,['--verify','--deep','--strict',app],{stdio:'pipe'}).status === 0
+  // Avoid re-signing when nothing in the app changed so macOS keeps its microphone permission.
+  if (!lookChanged && !appChanged && signed) return
+  if (appChanged) { rmSync(appDir,{recursive:true,force:true}); cpSync(join(mac,'app'),appDir,{recursive:true}) }
+  if (lookChanged) writeLook(app,called,drawn,stamp)
+  spawnSync(sys('/usr/bin','xattr'),['-cr',app],{stdio:'pipe'})
+  execFileSync(codesign,['--force','--sign','-',app],{stdio:'pipe'})
+  if (spawnSync(codesign,['--verify','--deep','--strict',app],{stdio:'pipe'}).status !== 0) {
+    execFileSync(codesign,['--force','--deep','--sign','-',app],{stdio:'pipe'})
+    execFileSync(codesign,['--verify','--deep','--strict',app],{stdio:'pipe'})
+  }
+  register()
+}
+function buildFallback(called, drawn, stamp) {
+  const res = join(app,'Contents/Resources'), codesign = sys('/usr/bin','codesign')
+  const currentStamp = existsSync(join(res,'look-stamp')) ? readFileSync(join(res,'look-stamp'),'utf8').trim() : ''
+  if (existsSync(app) && bundleId(app) === 'computer.blank.app' && !isNativeApp(app) && currentStamp === stamp &&
+    spawnSync(codesign,['--verify',app],{stdio:'pipe'}).status === 0) return
+  const apps = join(own,'Applications')
+  mkdirSync(apps,{recursive:true})
+  if (existsSync(app) && bundleId(app) !== 'computer.blank.app') throw Error(`There is another blank app in ${apps}, which this did not make.`)
   rmSync(app,{recursive:true,force:true})
-  const quoted = s => '"' + s.replaceAll('\\','\\\\').replaceAll('"','\\"') + '"'
-  execFileSync('/usr/bin/osacompile',['-o',app],{input:`try
+  execFileSync(sys('/usr/bin','osacompile'),['-o',app],{input:`try
 	set theLink to do shell script quoted form of ${quoted(join(mac,'blank'))} & " link"
 	open location theLink
 on error why
 	display dialog ${quoted(called + ' did not open.')} & return & return & why buttons {"OK"} default button 1 with title ${quoted(called)}
 end try
 `})
-  const info = join(app,'Contents/Info.plist'), set = (k,v) => execFileSync('/usr/bin/plutil',['-replace',k,'-string',v,info])
+  const info = join(app,'Contents/Info.plist'), plutil = sys('/usr/bin','plutil')
+  const set = (k,v) => execFileSync(plutil,['-replace',k,'-string',v,info],{stdio:'pipe'})
   set('CFBundleIdentifier','computer.blank.app'); set('CFBundleName','blank'); set('CFBundleIconFile','blank')
   set('CFBundleDisplayName','blank')
-  execFileSync('/usr/bin/plutil',['-replace','LSHasLocalizedDisplayName','-bool','YES',info])
-  mkdirSync(join(app,'Contents/Resources/en.lproj'),{recursive:true})
-  writeFileSync(join(app,'Contents/Resources/en.lproj/InfoPlist.strings'),`CFBundleDisplayName = ${quoted(called)};\nCFBundleName = ${quoted(called)};\n`)
-  spawnSync('/usr/bin/plutil',['-remove','CFBundleIconName',info])
-  rmSync(join(app,'Contents/Resources/Assets.car'),{force:true})
-  let icon = readFileSync(join(mac,'blank.icns'))
-  const aside = join(app,'Contents/Resources/aside')
-  if (existsSync(drawn)) try { mkdirSync(aside); icon = icns(drawn,aside) } catch (error) { console.error('The icon stays as it came. ' + error.message) } finally { rmSync(aside,{recursive:true,force:true}) }
-  writeFileSync(join(app,'Contents/Resources/blank.icns'),icon)
-  execFileSync('/usr/bin/codesign',['--force','--sign','-',app],{stdio:'pipe'})
+  execFileSync(plutil,['-replace','LSHasLocalizedDisplayName','-bool','YES',info],{stdio:'pipe'})
+  spawnSync(plutil,['-remove','CFBundleIconName',info],{stdio:'pipe'})
+  writeLook(app,called,drawn,stamp)
+  execFileSync(codesign,['--force','--sign','-',app],{stdio:'pipe'})
+  register()
+}
+function clickable({syncApp = false} = {}) {
+  const {look} = readLook(home), called = look.name, drawn = picture(home,look,'mac'), stamp = lookStamp(called,drawn)
+  const electronDir = join(program,'electron')
+  if (existsSync(join(electronDir,'Electron.app'))) return buildNative(electronDir,called,drawn,stamp)
+  if (isNativeApp(app)) return updateNative(called,drawn,stamp,{syncApp})
+  return buildFallback(called,drawn,stamp)
 }
 
 const commands = {
-  async setup() { put(boot,readFileSync(join(mac,'boot.mjs'),'utf8')); clickable(); await start(); console.log('ready on port ' + port()) },
-  async look() { clickable(); spawnSync('/usr/bin/touch',[app]) },
+  async setup() { put(boot,readFileSync(join(mac,'boot.mjs'),'utf8')); await start(); clickable({syncApp:true}); console.log('ready on port ' + port()) },
+  async look() { clickable() },
+  async app() { if (isNativeApp(app)) clickable({syncApp:true}) },
   async start() { await start(); console.log('blank is running.') },
   async stop() { await stop(); console.log('blank is stopped. It starts again when you open it or log in.') },
   async status() { console.log(!running() ? 'stopped' : await who(port()) === 'mine' ? `running on port ${port()}` : 'started, but it does not answer') },
   async link() { console.log(await link()) },
-  // Handed over on stdin: what stands on a command line can be read by everybody on this Mac.
-  async open() { execFileSync('/usr/bin/osascript',['-'],{input:`open location "${await link()}"`}) },
+  // Open the native app (which fetches its own link); in browser fallback, hand the link over on stdin so it never stands on a command line.
+  async open() {
+    if (isNativeApp(app)) execFileSync(sys('/usr/bin','open'),[app])
+    else execFileSync(sys('/usr/bin','osascript'),['-'],{input:`open location "${await link()}"`})
+  },
   // One private https address, and a code for the phone's camera. `phone off` takes the address away again.
   async phone() {
     if (process.argv[3] === 'off') { await noPhone(); await fresh(); return console.log('The address for phones is gone. No phone reaches this blank any more.') }
@@ -181,7 +301,7 @@ const commands = {
     const shown = await show(page(forApp(links[0]),links[1],readLook(home).look.name),used)
     try {
       if (process.env.BLANK_NO_OPEN) console.log(shown.url)
-      else execFileSync('/usr/bin/osascript',['-'],{input:`open location "${shown.url}"`})
+      else execFileSync(sys('/usr/bin','osascript'),['-'],{input:`open location "${shown.url}"`})
       console.log('\nThe code is in your browser. Point the iPhone’s camera at it. Leave this window open until the phone is connected.\nTo take the address for phones away instead, type off and press Return.')
       let off = false
       const keys = createInterface({input:process.stdin}).on('line',line => { off ||= line.trim().toLowerCase() === 'off' })

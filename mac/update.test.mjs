@@ -454,6 +454,11 @@ test('rehearsal rejects non-executable mac/blank and releases that drop a bundle
   await assert.rejects(prepare(base,home,out,make()),/bundled Claude provider/)
   mkdirSync(join(src,'server/pi/claude-code/src'),{recursive:true})
   writeFileSync(join(src,'server/pi/claude-code/src/provider.ts'),'// updated provider\n')
+  rmSync(join(src,'mac/app/main.mjs'))
+  mkdirSync(join(base,'program/blank/mac/app'),{recursive:true})
+  writeFileSync(join(base,'program/blank/mac/app/main.mjs'),'// installed app\n')
+  await assert.rejects(prepare(base,home,out,make()),/Mac app/)
+  writeFileSync(join(src,'mac/app/main.mjs'),'// updated app\n')
   assert.ok(await prepare(base,home,out,make()))
 })
 

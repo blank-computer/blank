@@ -10,7 +10,7 @@ On a Mac with Apple silicon (M or A chip), or 64-bit Linux (x86_64 or arm64, gli
 curl -fsSL blank.computer/install | bash
 ```
 
-A minute or so later blank opens in your browser (or prints a private link if there is no screen). It needs no admin rights, no Homebrew, and no sudo. Choose Claude or ChatGPT there (or something else, such as Grok) and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
+A minute or so later blank opens — in its own window on a Mac, or in your browser on Linux (printing a private link if there is no screen). It needs no admin rights, no Homebrew, and no sudo. Choose Claude or ChatGPT there (or something else, such as Grok) and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
 
 This is 0.1, an alpha.
 
@@ -31,7 +31,7 @@ The assistant can run commands on your computer as you. Your messages go to the 
 
 ## On a Mac or Linux, as an app
 
-`mac/` holds an installer for a Mac with Apple silicon. It needs no admin rights, Homebrew or compilers: it brings its own Node and Pi, starts blank at login, picks a free port and puts `blank.app` in the Applications folder of your home. Everything is in `~/Library/Application Support/blank`, and the conversation in `~/.blank`.
+`mac/` holds an installer for a Mac with Apple silicon. It needs no admin rights, Homebrew or compilers: it brings its own Node, Pi and native app window (Electron), starts blank at login, picks a free port and puts `blank.app` in the Applications folder of your home. Everything is in `~/Library/Application Support/blank`, and the conversation in `~/.blank`.
 
 `linux/` holds the matching installer for 64-bit Linux (x86_64 and arm64, glibc). It needs no sudo or compilers: it brings its own Node and Pi, puts everything in `~/.local/share/blank`, installs `~/.local/bin/blank`, and runs under `systemd --user` where available (or directly in the background without systemd). Run `blank uninstall` (or `linux/uninstall.sh`) to remove it.
 

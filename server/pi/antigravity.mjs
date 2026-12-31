@@ -27,7 +27,7 @@ const ACP_LIMIT = new RegExp(`${LIMIT.source}|resource.?exhausted|insufficient.?
 const THIRD_PARTY = /\b(?:claude|anthropic|gpt|openai|o[134]|llama|mistral|deepseek)\b/i;
 const READ_KINDS = new Set(['read', 'search', 'think']);
 const GUARDED_KINDS = new Set(['read', 'search', 'think', 'edit', 'execute', 'move', 'delete']);
-const SAFE_BLANK_TOOLS = new Set(['card', 'keep', 'record', 'look', 'known', 'setup']);
+const SAFE_BLANK_TOOLS = new Set(['card', 'keep', 'record', 'look', 'known', 'setup', 'mcp']);
 const SELF_PATH = fileURLToPath(import.meta.url);
 
 export const ANTIGRAVITY_URL = 'https://antigravity.google/download';
@@ -145,7 +145,7 @@ export function recordAccount(events, { afterSeq = 0, excludeSeqs = new Set(), m
 }
 
 // Local 0600 Unix domain socket server forwarding MCP JSON-RPC calls from the stdio bridge to blank's kernel.
-export async function startMcpSocket({ kernel, isShareEnabled = () => false, onToolStart, onToolEnd }) {
+export async function startMcpSocket({ kernel, isShareEnabled = () => false, getMcpTools = () => [], onToolStart, onToolEnd }) {
   // Keep socket path well under macOS's 104-byte sun_path limit.
   const baseTmp = Buffer.byteLength(join(tmpdir(), 'bagy-xxxxxx', 'mcp.sock')) < 100 ? tmpdir() : '/tmp';
   const sockDir = mkdtempSync(join(baseTmp, 'bagy-'));
@@ -174,12 +174,20 @@ export async function startMcpSocket({ kernel, isShareEnabled = () => false, onT
     }
     if (method === 'ping') return ok({});
     if (method === 'tools/list') {
+      const extTools = (getMcpTools() ?? []).map(d => ({
+        name: d.fullName,
+        description: d.description ?? d.toolName,
+        inputSchema: d.inputSchema?.type === 'object' ? d.inputSchema : { type: 'object', properties: {} },
+      }));
       return ok({
-        tools: offeredTools().map(t => ({
-          name: t.name,
-          description: t.description ?? t.name,
-          inputSchema: t.inputSchema?.type === 'object' ? t.inputSchema : { type: 'object', properties: {} },
-        })),
+        tools: [
+          ...offeredTools().map(t => ({
+            name: t.name,
+            description: t.description ?? t.name,
+            inputSchema: t.inputSchema?.type === 'object' ? t.inputSchema : { type: 'object', properties: {} },
+          })),
+          ...extTools,
+        ],
       });
     }
     if (method === 'tools/call') {
@@ -187,6 +195,19 @@ export async function startMcpSocket({ kernel, isShareEnabled = () => false, onT
       if (typeof name !== 'string' || !name) return fail(-32602, 'Missing tool name');
       if (name === 'record' && !isShareEnabled()) {
         return ok({ content: [{ type: 'text', text: 'The record tool is not enabled.' }], isError: true });
+      }
+      const ext = (getMcpTools() ?? []).find(d => d.fullName === name);
+      if (ext) {
+        const toolArgs = params?.arguments ?? {};
+        const mark = onToolStart?.(name, toolArgs);
+        try {
+          const r = await ext.execute(toolArgs);
+          onToolEnd?.(mark, name, !r?.isError);
+          return ok({ content: [{ type: 'text', text: String(r?.text ?? '') }], ...(r?.isError ? { isError: true } : {}) });
+        } catch (e) {
+          onToolEnd?.(mark, name, false);
+          return ok({ content: [{ type: 'text', text: String(e?.message || e) }], isError: true });
+        }
       }
       const toolArgs = params?.arguments ?? {};
       const mark = onToolStart?.(name, toolArgs);
@@ -379,7 +400,9 @@ export async function probeAntigravity({ command, args, cwd = homedir(), timeout
   if (!force && discoveryPending.has(key)) return discoveryPending.get(key);
 
   const probe = (async () => {
-    let acp = null;
+    let mcpDefs = [];
+  let mcpByName = new Map();
+  let acp = null;
     try {
       acp = spawnAcp({ bin, args, cwd });
       await acp.ask('initialize', {
@@ -541,6 +564,8 @@ export function withAntigravity(pi, {
   let activeModelId = onAgy ? stripPrefix(model) : null;
   let currentMode = mode;
   let currentEffort = effort ?? null;
+  let mcpDefs = [];
+  let mcpByName = new Map();
   let acp = null;
   let mcp = null;
   let sessionId = null;
@@ -658,9 +683,28 @@ export function withAntigravity(pi, {
     const { toolCall: tc, options } = msg.params ?? {};
     const share = shareEnabled();
     const effectiveMode = currentMode === 'auto' || currentMode === 'guarded' ? currentMode : 'ask';
-    if (rawBlankTool(tc)?.name === 'record' && !share) {
+    const rawBt = rawBlankTool(tc);
+    if (rawBt?.name === 'record' && !share) {
       const deny = pickOption(options, false);
       return { outcome: deny ? { outcome: 'selected', optionId: deny.optionId } : { outcome: 'cancelled' } };
+    }
+    const extMcp = rawBt ? mcpByName.get(rawBt.name) : null;
+    if (extMcp) {
+      if (effectiveMode === 'auto' || extMcp.readOnly) {
+        const allow = pickOption(options, true);
+        return { outcome: allow ? { outcome: 'selected', optionId: allow.optionId } : { outcome: 'cancelled' } };
+      }
+      const id = `agy-allow-${++permSeq}`;
+      return new Promise(resolve => {
+        pendingPerms.set(id, { options, resolve });
+        emit({
+          type: 'permission.asked',
+          id,
+          wants: `use ${extMcp.toolName} on ${extMcp.serverName}`,
+          why: `It acts outside blank through ${extMcp.serverName}.`,
+          detail: detailOf({ name: extMcp.fullName, args: rawBt.args, title: tc?.title }),
+        });
+      });
     }
     const bt = blankToolOf(tc, kernel, share);
     if (bt) {
@@ -833,10 +877,11 @@ export function withAntigravity(pi, {
       const bin = findAgy(command);
       if (!bin) throw new Error(`Antigravity (agy) is not installed. Get it from ${ANTIGRAVITY_URL}.`);
       let createdMcp = false;
-      if (!mcp && kernel?.tools().length) {
+      if (!mcp && (kernel?.tools().length || mcpDefs.length)) {
         mcp = await startMcpSocket({
           kernel,
           isShareEnabled: shareEnabled,
+          getMcpTools: () => mcpDefs,
           onToolStart: (name) => recordToolStart(`mcp:${++mcpToolSeq}`, `mcp__blank__${name}`, name),
           onToolEnd: (mark, name, ok) => recordToolEnd(mark, `mcp__blank__${name}`, ok),
         });
@@ -1368,6 +1413,16 @@ export function withAntigravity(pi, {
         }
         return rejected;
       });
+    },
+    setMcpTools(defs = []) {
+      mcpDefs = Array.isArray(defs) ? defs : [];
+      mcpByName = new Map(mcpDefs.map(d => [d.fullName, d]));
+      pi.setMcpTools?.(mcpDefs);
+      if (acp && !agyBusy()) {
+        enqueue(async () => {
+          if (acp && !agyBusy()) await closeAgy({ keepState: true });
+        }).catch(() => {});
+      }
     },
     async close() {
       closed = true;

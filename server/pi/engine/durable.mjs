@@ -11,6 +11,7 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import { CodingTools } from '@earendil-works/pi-durable/tools';
 import { bool, obj } from '@earendil-works/pi-schema';
 import { needsApproval } from '../tools/guard.mjs';
+import { mask } from '../mask.mjs';
 import { piCredentials } from './credentials.mjs';
 import { available, defaultAgent, modelKey, openModels } from './models.mjs';
 import { missing } from './found.mjs';
@@ -54,7 +55,8 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   if (inUse.has(file)) throw new Error('This conversation is already open.');
   inUse.add(file);
   const credentials = givenModels ? null : piCredentials(agentDir);
-  let shared = null, store = null, catalog = null, listed = null; // store: the last one opened, for the gate
+  let shared = null, store = null, catalog = null, listed = null, registry = null; // store: the last one opened, for the gate
+  let mcpDefs = [], mcpMeta = new Map();
   const rooms = openRooms(subscriptions, { auth: provider => catalog.getAuth(provider) });
   let harness = null, conversation = null, watch = null, active = null, list = [];
   let run = null, pending = 0, epoch = 0, closed = false, lastId = 0, preview = 0, lastError = null, marked = null, toldLimits = '', toldLow = '';
@@ -79,11 +81,23 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   const gate = defineExtension({ name: 'blank-approvals', hooks: [hook(ToolTask, {
     async beforeTool(call, api) {
       if (mode === 'auto') return undefined;
+      const mcpInfo = mcpMeta.get(call.name);
+      if (mcpInfo) {
+        if (mcpInfo.readOnly) return undefined;
+        const said = await api.readSignal(Allow, 'answer', ctx);
+        if (said) return said.value?.yes ? undefined : { block: 'Denied by user' };
+        const helper = await helperOf(store, api.conversationId, ctx);
+        emit({ type: 'permission.asked', id: `allow-${api.taskId}`, ...(helper ? { helper } : {}),
+          wants: `use ${mcpInfo.toolName} on ${mcpInfo.serverName}`,
+          why: 'It can send, buy, delete or change something outside blank.',
+          detail: mask(JSON.stringify(call.arguments ?? {})).slice(0, 4000) });
+        return { sleep: { signals: [Allow.key('answer')] } };
+      }
       const name = call.name.replace(/^mcp__blank__/, ''), input = call.arguments ?? {};
       const check = needsApproval(call.name, input);
       const indirect = { browser: 'It works in your browser.', mcp_call: 'It uses a tool outside blank.', codemode: 'It is a small program that can use the other tools.' }[name];
       const switching = name === 'switch_model' && input.target;
-      if (!check.dangerous && !indirect && !switching && (mode === 'guarded' || /^(read|ls|find|grep|mcp__blank__(card|keep|record|look|known|setup))$/.test(call.name))) return undefined;
+      if (!check.dangerous && !indirect && !switching && (mode === 'guarded' || /^(read|ls|find|grep|mcp__blank__(card|keep|record|look|known|setup|mcp))$/.test(call.name))) return undefined;
       const said = await api.readSignal(Allow, 'answer', ctx);
       if (said) return said.value?.yes ? undefined : { block: 'Denied by user' };
       const helper = await helperOf(store, api.conversationId, ctx);
@@ -94,6 +108,24 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
       return { sleep: { signals: [Allow.key('answer')] } };
     },
   })] });
+
+  function buildMcpExtension(defs = []) {
+    const nextMeta = new Map();
+    const tools = defs.map(d => {
+      nextMeta.set(d.fullName, { serverName: d.serverName, toolName: d.toolName, readOnly: Boolean(d.readOnly) });
+      return defineTool({
+        name: d.fullName,
+        description: d.description ?? d.toolName,
+        parameters: d.inputSchema?.type === 'object' ? d.inputSchema : { type: 'object', properties: {} },
+        async execute(args) {
+          const r = await d.execute(args ?? {});
+          return { output: [{ type: 'text', text: String(r.text ?? '') }], ...(r.isError ? { isError: true } : {}) };
+        },
+      });
+    });
+    mcpMeta = nextMeta;
+    return defineExtension({ name: 'blank-mcp', tools });
+  }
 
   // blank's tools, under the names the transcript has always had them by: mcp__blank__<tool>.
   const kernelExtension = defineExtension({ name: 'blank-kernel', tools: (kernel?.tools() ?? []).map(t => defineTool({
@@ -119,8 +151,8 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
     const promise = (async () => {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       await models();
-      const registry = createRegistry();
-      for (const ext of [...working, state, gate, kernelExtension, defineExtension({ name: 'blank-helpers', tasks: [Helper] })]) registry.install(ext);
+      registry = createRegistry();
+      for (const ext of [...working, state, gate, kernelExtension, buildMcpExtension(mcpDefs), defineExtension({ name: 'blank-helpers', tasks: [Helper] })]) registry.install(ext);
       const known = helperModels(catalog);
       const harness = store = await openStore(file, {
         models: known, registry, settings: { ...settings, compaction: { ...compaction(known), ...settings.compaction } },
@@ -486,6 +518,11 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
 
   return {
     busy, models,
+    setMcpTools(defs = []) {
+      mcpDefs = Array.isArray(defs) ? defs : [];
+      const ext = buildMcpExtension(mcpDefs);
+      if (registry) registry.install(ext);
+    },
     model: () => active && modelKey(active),
     // Every signed-in model; `no` is why one cannot take this conversation now.
     async look() {

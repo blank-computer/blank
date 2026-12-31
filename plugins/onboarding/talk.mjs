@@ -10,9 +10,10 @@ import { available as canHear } from '../../server/voice/transcribe.mjs'
 
 export const START_STEPS = ['name', 'connect', 'phone']
 
-// External sources blank can connect during `connect`. Extend this list when MCP servers arrive.
+// External sources blank can connect during `connect`.
 export const CONNECTORS = [
   { id: 'gmail', name: 'Gmail', available: true, step: 'connect', summary: 'Reads your mail (never sends or changes anything).' },
+  { id: 'mcp', name: 'MCP servers', available: true, step: 'connect', summary: 'Connects tools from an MCP server (local command or web address, one yes per server).' },
 ]
 
 const COUNT_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
@@ -48,14 +49,15 @@ export function formatFound({ apps = [], folders = [] } = {}) {
 }
 
 // Fixed wording for Card 2 of `connect` after a yes: lists what is there, nothing read yet, names the model, asks one yes.
-export function connectScanFixed({ name = 'blank', apps = [], folders = [], readerName = 'your chosen model' } = {}) {
+export function connectScanFixed({ name = 'blank', apps = [], folders = [], readerName = 'your chosen model', mcpFound = [] } = {}) {
   const who = name || 'blank'
   const reader = readerName || 'your chosen model'
   const summary = formatFound({ apps, folders })
   if (!summary) {
+    const foundLine = mcpFound.length ? ` Already set up on this computer: ${mcpFound.join(', ')} (each is its own yes).` : ''
     return {
       empty: true,
-      text: `**Nothing found in the usual places.**\n\n${scopeNote(who)}\n\n${CONNECT_ELSE_QUESTION} Gmail works today; tell me anything else and I’ll note it.`,
+      text: `**Nothing found in the usual places.**\n\n${scopeNote(who)}\n\n${CONNECT_ELSE_QUESTION} Gmail and MCP servers work today.${foundLine} Tell me anything else and I’ll note it.`,
       say: `I didn’t find any past AI chats or work folders in the usual places. ${CONNECT_ELSE_QUESTION}`,
     }
   }
@@ -70,7 +72,7 @@ export function connectScanFixed({ name = 'blank', apps = [], folders = [], read
 }
 
 // Fixed wording for Card 3 of `connect` after yes: copies word for word beside memory file, originals untouched, progress shown, asks what else.
-export function connectGatherFixed({ name = 'blank', chatsCount = 0, folders = [], readerName = 'your chosen model', copied = 0, total = chatsCount } = {}) {
+export function connectGatherFixed({ name = 'blank', chatsCount = 0, folders = [], readerName = 'your chosen model', copied = 0, total = chatsCount, mcpFound = [] } = {}) {
   const who = name || 'blank'
   const reader = readerName || 'your chosen model'
   const bits = []
@@ -84,8 +86,9 @@ export function connectGatherFixed({ name = 'blank', chatsCount = 0, folders = [
   const title = chatsCount > 0
     ? `Copying ${chatsCount} ${chatsCount === 1 ? 'chat' : 'chats'} in the background.`
     : folders.length > 0 ? 'Work folders connected.' : 'Nothing copied.'
-  const available = CONNECTORS.filter(c => c.available).map(c => c.name).join(', ')
-  const extra = `${CONNECT_ELSE_QUESTION} ${available ? `${available} works today. ` : ''}Anything ${who} cannot connect yet, say so and I’ll note it plainly.`
+  const available = CONNECTORS.filter(c => c.available).map(c => c.name).join(' and ')
+  const foundLine = mcpFound.length ? `Already set up on this computer: ${mcpFound.join(', ')} (say which ones you want — each is its own yes). ` : ''
+  const extra = `${CONNECT_ELSE_QUESTION} ${available ? `${available} work today. ` : ''}${foundLine}Anything ${who} cannot connect yet, say so and I’ll note it plainly.`
   return {
     text: `**${title}**\n\n${bits.join(' ')} We can go on meanwhile.\n\n${extra}`,
     say: `${chatsCount > 0 ? `Copying ${chatsCount} ${chatsCount === 1 ? 'chat' : 'chats'} beside your memory file, originals untouched, and we can go on meanwhile.` : folders.length > 0 ? 'Your work folders are connected, read only.' : 'Okay, nothing copied.'} ${CONNECT_ELSE_QUESTION}`,
@@ -134,7 +137,7 @@ function connectGuide(who, stage) {
     : stage === 'scan'
       ? 'Stage now: what is on this computer has already been listed and nothing has been read yet. After a yes (all of it, or leaving some out), call `setup({step: "connect", action: "gather", excludeApps, excludeFolders, intro, drawing})`. After a no, ask "What else do you want connected?" (or skip `connect`).'
       : stage === 'else'
-        ? 'Stage now: waiting for their answer to "What else do you want connected?". If they want Gmail, call `setup({step: "connect"})`. If they name something blank cannot connect yet, say so plainly, call `setup({step: "connect", note: "..."})`, never pretend it is connected, then mark `connect` done. If nothing else, mark `connect` done and move to `phone`.'
+        ? 'Stage now: waiting for their answer to "What else do you want connected?". If they want Gmail, call `setup({step: "connect"})`. If they want an MCP server (a found one by name via `mcp({action: "connect", found: "..."})`, a local command, or an HTTP address), use the `mcp` tool — each server puts up its own yes card, and you can list found ones by name with `mcp({action: "found"})`. If they name something blank cannot connect yet, say so plainly, call `setup({step: "connect", note: "..."})`, never pretend it is connected, then mark `connect` done. If nothing else, mark `connect` done and move to `phone`.'
         : `Stage now: start with Card 1 by calling \`setup({step: "connect", action: "explain", intro, drawing})\` (pass a short reaction to their last answer as \`intro\`).`
   return [
     `2. Connect (\`connect\`, call yourself ${who}):`,
@@ -142,7 +145,7 @@ function connectGuide(who, stage) {
     `- Card must show (fixed words via \`setup\` — never reword or replace them; you may pass \`intro\` and \`drawing\` on the same card):`,
     `  1) \`setup({step: "connect", action: "explain", intro, drawing})\`: fixed words "${MEMORY_EXPLAINER}" + "${MEMORY_QUESTION}" + scope note behind the card (only known places: Claude Code, Codex, Antigravity, Pi, work folders; no whole-disk walk, no browser data, passwords, keys, messages or photos).`,
     `  2) After yes -> \`setup({step: "connect", action: "scan", intro, drawing})\`: lists by name and number only, states nothing has been read by a model yet, names which model would read them, states it is only read, and asks for one yes to all or what to leave out.`,
-    `  3) After yes -> \`setup({step: "connect", action: "gather", excludeApps, excludeFolders, intro, drawing})\`: copies word for word beside the memory file (originals untouched), shows progress, goes on meanwhile, and asks "${CONNECT_ELSE_QUESTION}" (Gmail works today via \`setup({step: "connect"})\`; anything not supported yet: say so plainly and call \`setup({step: "connect", note: "..."})\`, never pretend).`,
+    `  3) After yes -> \`setup({step: "connect", action: "gather", excludeApps, excludeFolders, intro, drawing})\`: copies word for word beside the memory file (originals untouched), shows progress, goes on meanwhile, and asks "${CONNECT_ELSE_QUESTION}" (Gmail via \`setup({step: "connect"})\` and MCP servers via \`mcp\` work today; offer found MCP servers by name only, one yes each; anything not supported yet: say so plainly and call \`setup({step: "connect", note: "..."})\`, never pretend).`,
     `- Counts as an answer: they answered "${CONNECT_ELSE_QUESTION}" (connecting Gmail, noting something unsupported, or saying nothing else) -> \`setup({done: ["connect"]})\`, or skipped -> \`setup({skipped: ["connect"]})\`.`,
     `- ${stageHint}`,
   ].join(' ')

@@ -150,10 +150,12 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
       if (route === '/pair') return html(res,looks.dress(door()))
       // Google sends the browser back without the cookie. The word it brings was made here, works once, and is proof enough.
       if (await setup.back?.(req,res,route,text => html(res,looks.dress(text)))) return
+      if (await widgets.mcp?.handleCallback?.(req,res,route,text => html(res,looks.dress(text)))) return
       if (!paired(req)) {
         if (route === '/' || route === '/plain') return html(res,looks.dress(door()))
         return json(res,{error:'pair first'},401)
       }
+      if (await widgets.mcp?.handleBegin?.(req,res,route)) return
       if (await voice?.handle?.(req,res,route,{body,json})) return
       if (await setup.handle(req,res,route,{body,json,html:(res,text) => html(res,looks.dress(text))})) return
       if (req.method === 'POST' && route === '/upload') {

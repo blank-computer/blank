@@ -93,7 +93,7 @@ test('turn: exact start args, Google-only models in look(), system prompt, delta
   const base = home(), fake = makeFakeState(), { faux, models, model } = scripted();
   const t = makeWrapped(base, fake, { models, piModel: model, initialModel: 'antigravity/gemini-3-pro-high', prompt: 'CUSTOM-SYSTEM-PROMPT' });
   try {
-    assert.deepEqual(Object.keys(t.s).sort(), ['busy', 'carryOn', 'close', 'help', 'interrupt', 'left', 'letGo', 'look', 'model', 'models', 'prompt', 'ready', 'respond', 'set', 'stop']);
+    assert.deepEqual(Object.keys(t.s).sort(), ['busy', 'carryOn', 'close', 'help', 'interrupt', 'left', 'letGo', 'look', 'model', 'models', 'prompt', 'ready', 'respond', 'set', 'setMcpTools', 'stop']);
     faux.setResponses([fauxAssistantMessage('PI-NEVER-CALLED')]);
     const looked = await t.s.look();
     const agyIds = looked.models.filter(m => m.id.startsWith('antigravity/')).map(m => m.id);

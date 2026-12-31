@@ -11,6 +11,7 @@ import { inbox } from './inbox.mjs'
 import { looks } from './look.mjs'
 import { record } from './log.mjs'
 import { mind } from './mind.mjs'
+import { mcpManager } from './mcp/index.mjs'
 import { speaker } from './voice/index.mjs'
 import { understanding } from './understand.mjs'
 import { nothingSent, views } from './view.mjs'
@@ -96,6 +97,13 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
   const clients = new Map(), choosing = new Map(), presence = new Map() // choices still being taken; last known per-device speech/playback
   const voice = speaker(home,{onChange:() => publish()}), look = looks(home,() => publish())
   const knows = setup.knows ??= understanding(home,{onChange:() => publish(),...opts.understand})
+  const mcp = mcpManager(home,{
+    ...opts.mcp,
+    appName:() => look.name(),
+    onToolsChanged:() => brain?.syncMcp?.(),
+    onPendingUpdated:(id,card) => brain?.updateWaiting?.(id,card),
+    onExternalData:() => brain?.markExternalData?.(),
+  })
   const sky = weather(home,{open:() => clients.size > 0,changed:() => publish(),...opts.weather})
   const mailBox = inbox(knows.mail,{onChange:() => publish()})
   const clearPairFile = pair => { if (pair && !pair.used) rmSync(join(home,'pairing',pair.hash),{force:true}) }
@@ -167,12 +175,14 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
       : `Point your iPhone camera at this code. It opens in Safari, then tap Share and Add to Home Screen.`
     return { ok:true, supported:true, phone:android ? 'android' : 'iphone', origin:now.origin, hash, qrSvg, fallbackSvg, text, say }
   }
-  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{weather:sky,inbox:mailBox,brain:() => brain,onPair})
+  const localBase = () => { const port = http.address()?.port; return port ? 'http://127.0.0.1:' + port : '' }
+  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{weather:sky,inbox:mailBox,mcp,brain:() => brain,onPair})
   const HOLD = 600_000 // a permanently closed device clears a busy hold after 10 minutes without reconnecting
   const touch = () => { activity++ }
   function begin(model) {
     if (model) store.meta.model = model
-    brain = mind(home,store,device => clients.has(device),publish,[look.tool],undefined,knows.folders,() => knows.so(),{connect:connectPhone,showPair,knows},opts.antigravity ? {antigravity:opts.antigravity} : {})
+    brain = mind(home,store,device => clients.has(device),publish,[look.tool],undefined,knows.folders,() => knows.so(),{connect:connectPhone,showPair,knows,mcp,localBase},opts.antigravity ? {antigravity:opts.antigravity} : {})
+    mcp.start()
     const extraWork = () => {
       const cp = knows.progress?.()
       return cp?.active ? [{id:'copy-chats',what:`Copying past chats (${cp.copied} of ${cp.total})`,since:cp.since,project:null}] : []
@@ -336,7 +346,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     return false
   }
   const quiet = () => brain?.quiet() && !receiving && !choosing.size && !deviceBusy()
-  return {http,store,voice,setOrigin,get origin(){return currentOrigin},get view(){return view},get brain(){return brain},get activity(){return activity + (brain?.activity ?? 0)},quiet,async close() {
+  return {http,store,voice,mcp,setOrigin,get origin(){return currentOrigin},get view(){return view},get brain(){return brain},get activity(){return activity + (brain?.activity ?? 0)},quiet,async close() {
     clearInterval(timer)
     clearTimeout(soon)
     clearPairFile(phonePair)
@@ -344,6 +354,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     sky.stop()
     look.close()
     const read = knows.close()
+    const mcpClosed = mcp.close()
     media.picture.close()
     clients.clear()
     presence.clear()
@@ -353,6 +364,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     voice.close()
     stopVoice()
     await stopped
+    await mcpClosed
     await read
     store.close()
   }}

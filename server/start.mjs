@@ -29,7 +29,7 @@ export function invite(home) {
   return '/pair#' + code
 }
 export async function start({home = process.env.BLANK_HOME || join(homedir(),'.blank'), port = Number(process.env.BLANK_PORT || 5070),
-  ui = process.env.BLANK_UI || 'cards', origin = process.env.BLANK_ORIGIN || undefined, discover, probe = false, managed = false, phone, antigravity} = {}) {
+  ui = process.env.BLANK_UI || 'cards', origin = process.env.BLANK_ORIGIN || undefined, discover, probe = false, managed = false, phone, antigravity, mcp} = {}) {
   if (ui !== 'plain' && !/^[a-z][a-z0-9-]*$/.test(ui)) throw Error('Unknown interface')
   const page = ui === 'plain' ? null : join(root,'plugins',ui,'page')
   if (page && !existsSync(join(page,'index.html'))) throw Error(`Missing interface: ${ui}`)
@@ -50,7 +50,7 @@ export async function start({home = process.env.BLANK_HOME || join(homedir(),'.b
     const agyProbe = typeof antigravity === 'function' ? antigravity : antigravity ? () => probeAntigravity({cwd:join(home,'work'),...antigravity}) : undefined
     const setup = onboarding(dir,ui,discover,undefined,undefined,undefined,agyProbe)
     setup.managed = managed
-    const app = serve(home,() => ({state:empty,words:new Map(),targets:new Map()}),resolvedOrigin,setup,page,{phone,...(antigravity && typeof antigravity === 'object' ? {antigravity} : {})})
+    const app = serve(home,() => ({state:empty,words:new Map(),targets:new Map()}),resolvedOrigin,setup,page,{phone,mcp,...(antigravity && typeof antigravity === 'object' ? {antigravity} : {})})
     try { app.http.listen({host:'127.0.0.1',port}); await once(app.http,'listening') }
     catch (e) { await app.close(); throw e }
     const url = 'http://127.0.0.1:' + app.http.address().port

@@ -13,13 +13,14 @@ const DANGEROUS_CMD = [
   [/^\s*sudo\b/, null, 'It runs with full rights over this computer.'],
 ];
 
-const SENSITIVE_SHELL = /(?:\.blank\/(?:secret|threads|record|credentials)\b|\.ssh\/|\.gnupg\/)/;
+const SENSITIVE_SHELL = /(?:\.blank\/(?:secret|threads|record|credentials|mcp\.json)\b|\.ssh\/|\.gnupg\/)/;
 
 function isSensitivePath(raw, home) {
   if (!raw || typeof raw !== 'string') return false;
   const full = raw.startsWith('~/') ? join(home, raw.slice(2)) : resolve(raw);
   const blankRoot = process.env.BLANK_HOME || join(home, '.blank');
   if (full === join(blankRoot, 'secret')) return 'the secret that pairs your windows';
+  if (full === join(blankRoot, 'mcp.json')) return 'your MCP servers';
   if (full.startsWith(join(blankRoot, 'threads') + '/') || full.startsWith(join(blankRoot, 'record') + '/')) return 'the record of what was said';
   if (full.startsWith(join(blankRoot, 'credentials') + '/')) return 'your keys';
   if (process.env.BLANK_PI_AGENT_DIR && full.startsWith(process.env.BLANK_PI_AGENT_DIR + '/')) return 'your sign-ins';

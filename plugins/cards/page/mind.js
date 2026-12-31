@@ -3,9 +3,10 @@
 import { day, h, time } from './bits.js';
 import { marks } from './marks.js';
 
+const ANTIGRAVITY_URL = 'https://antigravity.google/download';
 const svg = (it, inside) => { it.innerHTML = inside; return it; };
 export const weekday = at => new Date(at).toLocaleDateString('en-GB', { weekday: 'short' });
-export const markOf = id => marks[id] ?? marks[/google|gemini/.test(id) ? 'google' : /openai|codex/.test(id) ? 'openai-codex' : /claude|anthropic/.test(id) ? 'claude-code' : ''] ?? '';
+export const markOf = id => marks[id] ?? marks[/google|gemini|antigravity/.test(id) ? 'google' : /openai|codex/.test(id) ? 'openai-codex' : /claude|anthropic/.test(id) ? 'claude-code' : ''] ?? '';
 
 export function modelLabel(id) {
   if (!id) return 'Model';
@@ -36,7 +37,7 @@ export function allowance({ name, left, resets }, t) {
 
 export function mind({ el, about, leave, fetch: load, onModels }) {
   el.classList.add('mind-view');
-  let now = {}, it = null, failed = false, asked = 0, key = '', opened = new Set(), going = null, refused = null, shown = '';
+  let now = {}, it = null, failed = false, asked = 0, key = '', opened = new Set(), going = null, refused = null, shown = '', askingShare = null, sharingBusy = false;
 
   function row(m) {
     const on = m.id === it.model, next = m.id === (going ?? it.next);
@@ -51,15 +52,41 @@ export function mind({ el, about, leave, fetch: load, onModels }) {
     const here = it?.models?.find(m => m.id === it.model)?.provider ?? (now.model?.includes('/') ? now.model.slice(0, now.model.indexOf('/')) : null);
     const providers = [...byProvider.keys()].sort((a, b) => (b === here) - (a === here));
     for (const p of plans) if (!byProvider.has(p.id)) providers.push(p.id);
+    if (it?.antigravity && !providers.includes('google')) providers.push('google');
     return providers.map(provider => {
       const all = byProvider.get(provider) ?? [], plan = planMap.get(provider), rawUsage = usageMap.get(provider);
       const main = all.filter(m => m.usual || m.id === it?.model || m.id === it?.next), first = main.length ? main : all.slice(0, 1), rest = all.filter(m => !first.includes(m)), open = opened.has(provider);
-      const icon = markOf(provider), title = all[0]?.service ?? plan?.name ?? rawUsage?.name ?? provider;
+      const icon = markOf(provider), title = all[0]?.service ?? plan?.name ?? rawUsage?.name ?? (provider === 'google' ? 'Gemini' : provider);
+      const agy = provider === 'google' ? it?.antigravity : null;
+      const setupNote = agy && !all.length
+        ? agy.status === 'signed-out'
+          ? h('p.setup-note', null, 'Antigravity is on this computer, but not signed in yet. Open Antigravity (or run ', h('code', null, 'agy'), ') and sign in with Google in its own window. blank never reads, copies or stores your Google sign-in.')
+          : h('p.setup-note', null, 'Gemini uses your own Antigravity app, signed in by you in Google’s own window. Install it from ', h('a', { href: ANTIGRAVITY_URL, target: '_blank', rel: 'noopener' }, 'antigravity.google/download'), '. blank never installs it for you, and never reads, copies or stores your Google sign-in.')
+        : null;
+      const consentNote = provider === 'google' && all.length ? h('small.consent-note', null, 'What you say to Gemini goes to Google.') : null;
+      const shareAsk = provider === 'google' && askingShare
+        ? h('div.share-ask', { role: 'group', 'aria-label': 'Share earlier conversation with Google' },
+          h('p', null, 'What you say to Gemini goes to Google. Earlier conversation is not sent unless you say yes.'),
+          h('div.share-actions', null,
+            h('button.share-btn.primary', { onclick: () => doPick(askingShare, false) }, 'Switch without earlier conversation'),
+            h('button.share-btn', { onclick: () => doPick(askingShare, true) }, 'Yes, share earlier conversation with Google'),
+            h('button.share-cancel', { onclick: () => { askingShare = null; draw(); } }, 'Cancel')))
+        : null;
+      const shareRow = agy && all.length && !askingShare && typeof agy.share === 'boolean'
+        ? h('div.share-row', null,
+          h('small', null, agy.share ? 'Earlier conversation is shared with Google.' : 'Earlier conversation is not shared with Google.'),
+          h('button.share-toggle', { disabled: sharingBusy, onclick: () => setShare(!agy.share) },
+            agy.share ? 'Stop sharing earlier conversation' : 'Share earlier conversation with Google'))
+        : null;
       return h('div.plate.service', { 'data-service': provider },
         h('h3', null, icon && svg(h('span'), icon), title),
         ...(plan ? plan.spans.map(w => allowance(w, t)) : rawUsage ? [h('small', null, 'No numbers yet')] : []),
+        setupNote,
+        consentNote,
+        shareAsk,
         ...[...first, ...(open ? rest : [])].map(row),
-        rest.length > 0 && h('button.more', { 'aria-expanded': String(open), onclick() { open ? opened.delete(provider) : opened.add(provider); draw(); } }, open ? 'Fewer' : `${rest.length} more`));
+        rest.length > 0 && h('button.more', { 'aria-expanded': String(open), onclick() { open ? opened.delete(provider) : opened.add(provider); draw(); } }, open ? 'Fewer' : `${rest.length} more`),
+        shareRow);
     });
   }
   function draw() {
@@ -89,24 +116,43 @@ export function mind({ el, about, leave, fetch: load, onModels }) {
     } catch { if (mine === asked && !it) failed = true; return null; }
   }
   async function read() { failed = false; draw(); await ask('/window'); draw(); }
-  async function pick(m) {
-    if (going || m.no && m.id !== it.model || m.id === it.model && !it.next) return;
+  async function setShare(yes) {
+    if (sharingBusy || going) return;
+    sharingBusy = true;
+    draw();
+    await ask('/model/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ share: yes }) });
+    sharingBusy = false;
+    draw();
+  }
+  async function doPick(m, shareChoice) {
+    askingShare = null;
     going = m.id; refused = null;
     draw();
-    const r = await ask('/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id }) });
+    const payload = typeof shareChoice === 'boolean' ? { model: m.id, share: shareChoice } : { model: m.id };
+    const r = await ask('/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     going = null;
     if (!r?.ok) refused = { id: m.id, why: r?.said?.error ?? 'It did not go through. Tap to try again.' };
     draw();
+  }
+  async function pick(m) {
+    if (going || m.no && m.id !== it.model || m.id === it.model && !it.next) return;
+    const toGemini = m.id.startsWith('antigravity/') && !it.model?.startsWith('antigravity/');
+    if (toGemini && it.antigravity?.hasHistory && !it.antigravity?.share) {
+      askingShare = m; refused = null;
+      draw();
+      return;
+    }
+    await doPick(m);
   }
   return {
     show(view, anew) {
       now = view ?? {};
       const says = `${now.model ?? ''}|${now.work?.some(w => w.id === 'one')}`;
-      if (anew) { it = null; failed = false; shown = ''; opened = new Set(); refused = null; key = says; read(); return; }
+      if (anew) { it = null; failed = false; shown = ''; opened = new Set(); refused = null; askingShare = null; sharingBusy = false; key = says; read(); return; }
       if (says === key || going) { draw(); return; }
       key = says;
       read();
     },
-    close() { asked++; it = null; going = null; shown = ''; },
+    close() { asked++; it = null; going = null; askingShare = null; sharingBusy = false; shown = ''; },
   };
 }

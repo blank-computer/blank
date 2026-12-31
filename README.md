@@ -10,7 +10,9 @@ On a Mac with Apple silicon (M or A chip), or 64-bit Linux (x86_64 or arm64, gli
 curl -fsSL blank.computer/install | bash
 ```
 
-A minute or so later blank opens — in its own window on a Mac, or in your browser on Linux (printing a private link if there is no screen). It needs no admin rights, no Homebrew, and no sudo. Choose Claude or ChatGPT there (or something else, such as Grok) and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
+A minute or so later blank opens — in its own window on a Mac, or in your browser on Linux (printing a private link if there is no screen). It needs no admin rights, no Homebrew, and no sudo. Choose Claude, ChatGPT or Gemini there (or something else, such as Grok) and sign in with the plan you have. The Claude provider ships with blank; Claude Code itself (about 340 MB) is fetched when you choose Claude.
+
+Gemini works through Google’s Antigravity (`agy`), installed and signed in by you in Google’s own window with your own Google plan. Google’s terms apply, and blank is not made or endorsed by Google.
 
 This is 0.1, an alpha.
 
@@ -48,7 +50,7 @@ Started by hand on a Mac without `ffmpeg`, blank makes its small pictures with w
 - `plugins/cards/`: the interface.
 - `plugins/onboarding/`: the way in: a model, its name, what it may read, a voice. Afterwards `/connect` and `/voice` show their step again, and the tool `setup` brings it up when it is asked for.
 - `server/connect/`: what it may read, each behind one small interface: `gmail.mjs`, `chats.mjs` (past chats with other AIs), `places.mjs` (folders). `stand-in.mjs` is an invented Google and an invented person, for tests. `server/understand.mjs` has it read by a helper without tools and makes the card `understood`.
-- `plugins/looks/`: finished looks, and `LOOK.md`, what a look may change. The person’s own is `<BLANK_HOME>/plugins/look/look.json`: name, icon, wallpaper, colours, letters. They ask for it, and it changes.
+- `plugins/looks/`: fonts and `LOOK.md`, what a look may change. blank ships plain light grey; the person’s own is `<BLANK_HOME>/plugins/look/look.json`: name, icon, wallpaper, colours, letters. They ask for it, and it changes.
 
 Everything said is kept in `~/.blank/threads/one/log.jsonl`, one event a line. It is only ever added to. Long conversations are summarised for the model, and the assistant can search the original words.
 

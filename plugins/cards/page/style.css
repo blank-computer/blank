@@ -186,6 +186,18 @@ button.piece:active > * { opacity: .5; }
 .mind-view small { display: block; font: 400 12px/1.4 var(--f-words, Inter), sans-serif; color: var(--soft); }
 .mind-view .service { padding-bottom: 6px; }
 .mind-view .service h3 { margin-bottom: 6px; }
+.mind-view .setup-note { font-size: 13px; line-height: 1.45; color: var(--soft); padding: 4px 0 8px; }
+.mind-view .setup-note a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.mind-view .setup-note code { font: 500 13px/1.4 ui-monospace, "SF Mono", "Roboto Mono", monospace; color: var(--ink); }
+.mind-view .consent-note { padding-bottom: 4px; }
+.mind-view .share-ask { margin: 8px 0; padding: 12px; border-radius: 12px; background: var(--c-tray, #ECEAE9); display: grid; gap: 10px; }
+.mind-view .share-ask p { font-size: 13px; line-height: 1.45; color: var(--ink); }
+.mind-view .share-actions { display: grid; gap: 6px; }
+.mind-view .share-btn { min-height: 40px; padding: 8px 12px; border-radius: 10px; background: var(--white); color: var(--ink); font-size: 13px; font-weight: 500; text-align: left; }
+.mind-view .share-btn.primary { background: var(--ink); color: var(--c-sheet, #fff); }
+.mind-view .share-cancel { min-height: 36px; font-size: 13px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
+.mind-view .share-row { margin-top: 4px; padding: 8px 0 4px; border-top: 1px solid var(--c-tray, #ECEAE9); display: grid; gap: 4px; justify-items: start; }
+.mind-view .share-toggle { min-height: 36px; font-size: 13px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .model { width: 100%; min-height: 48px; padding: 6px 0; display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: baseline; gap: 0 10px; text-align: left; font: inherit; font-size: 15px; }
 .model b { font-weight: 500; }
 .model + .model, .model + .more, .allowance + .model, .service > small + .model { border-top: 1px solid var(--c-tray, #ECEAE9); }
@@ -290,13 +302,14 @@ button.piece:active > * { opacity: .5; }
 
 /* The card: one white thing in the middle, the size of a panel on Home, with everything that belongs to it inside. */
 .card {
-  display: flex; flex-direction: column;
-  border-radius: var(--corner); background: var(--white); box-shadow: var(--lift); touch-action: pan-y;
+  --inside: max(0px, var(--corner) - 14px * var(--k));
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 7px solid var(--ink); border-radius: var(--corner); background: var(--white); background-clip: padding-box; box-shadow: var(--lift); touch-action: pan-y;
   will-change: transform;
 }
 .go { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 48px; padding: 0 20px 0 15px; border-radius: var(--pill, 99px); background: var(--white); box-shadow: var(--c-near, 0 6px 18px rgb(0 0 0 / .28)); font-weight: 500; color: var(--ink); transition: transform var(--t-fast) var(--ease); }
 /* Its words: all of them on one side, and the fewer there are the larger they stand. */
-.words { --x: calc(26px * var(--air, 1)); display: flex; flex-direction: column; min-height: 0; padding: 28px 0 12px; }
+.words { --x: calc(26px * var(--air, 1) - 7px); display: flex; flex-direction: column; min-height: 0; padding: 21px 0 5px; }
 .card > .words { flex: 1 1 auto; }
 .words > * { flex: none; padding-inline: var(--x); }
 /* The time and what can be done stand at the foot of the card, however few the words are. */
@@ -352,25 +365,25 @@ button.piece:active > * { opacity: .5; }
 .coming i:first-child { width: 62%; height: 22px; }
 @keyframes breathe { 50% { opacity: .22; } }
 
-.few .words { --x: calc(30px * var(--air, 1)); padding: 34px 0 18px; }
+.few .words { --x: calc(30px * var(--air, 1) - 7px); padding: 27px 0 11px; }
 .few .text { font-size: 19px; }
 .few .text h2 { font-size: calc(34px * var(--f-size, 1)); line-height: 1.08; }
-.wide .words { --x: calc(56px * var(--air, 1)); padding: calc(48px * var(--air, 1)) 0 24px; }
+.wide .words { --x: calc(56px * var(--air, 1) - 7px); padding: calc(48px * var(--air, 1) - 7px) 0 17px; }
 .wide .text { font-size: 18px; }
 .wide .text h2 { font-size: calc(36px * var(--f-size, 1)); }
 .wide .text > * + * { margin-top: calc(15px * var(--air, 1)); }
-.wide .few .words { padding-bottom: 28px; }
+.wide .few .words { padding-bottom: 21px; }
 .wide .few .text { font-size: 21px; }
 .wide .few .text h2 { font-size: calc(46px * var(--f-size, 1)); }
 
 /* A card with something to see has two sides, and a tap spins it from one to the other. The card itself is only the place it turns in:
-   the white and the shadow belong to its sides. */
-.card.turns, .speaking .card.front.turns { background: none; box-shadow: none; perspective: 1400px; }
+   the white, the edge and the shadow belong to its sides. */
+.card.turns, .speaking .card.front.turns { overflow: visible; border: 0; background: none; box-shadow: none; perspective: 1400px; }
 /* The same turn on a card about three times as wide: seen from further off, so its near edge stays in the window. */
 .wide .card.turns, .wide.speaking .card.front.turns, .wide .speaking .card.front.turns { perspective: 4200px; }
 .leaf { position: absolute; inset: 0; border-radius: inherit; transform-style: preserve-3d; transition: transform calc(.52s * var(--tempo, 1)) cubic-bezier(.3, .75, .25, 1); }
 .over > .leaf { transform: rotateY(180deg); }
-.obverse, .reverse { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--white); box-shadow: var(--lift); backface-visibility: hidden; -webkit-backface-visibility: hidden; cursor: pointer; }
+.obverse, .reverse { position: absolute; inset: 0; overflow: hidden; border: 7px solid var(--ink); border-radius: inherit; background: var(--white); background-clip: padding-box; box-shadow: var(--lift); backface-visibility: hidden; -webkit-backface-visibility: hidden; cursor: pointer; }
 .speaking .front :is(.obverse, .reverse) { box-shadow: var(--look); }
 .reverse { display: flex; flex-direction: column; transform: rotateY(180deg); }
 .reverse > .words { flex: 1 1 auto; }
@@ -380,6 +393,7 @@ button.piece:active > * { opacity: .5; }
 .reverse footer { padding-right: 58px; }
 /* What there is to see fills the front. */
 .obverse > :is(.pic, .tiled) { position: absolute; inset: 7px; width: auto; padding: 0; box-shadow: none; }
+.obverse > .tiled { border-radius: var(--inside); overflow: hidden; }
 .obverse > .pic, .obverse > .pic .well { border-radius: var(--inside); }
 .obverse .well::before { display: none; }
 /* It fills it only while no more than about a tenth of it is cut away, so a title across it can be read. Of a picture that would lose more, all of it is seen, on the
@@ -577,13 +591,13 @@ button.piece:active > * { opacity: .5; }
 .first-day .card[data-card-key="hello"] .text p { color: var(--soft); max-width: 34ch; margin-inline: auto; }
 /* The first day: the card that is still blank, with his words on it. */
 .making { z-index: 15; }
-.making .words { --x: 30px; padding: 34px 0 22px; height: 100%; }
+.making .words { --x: 23px; padding: 27px 0 15px; height: 100%; }
 .making h2 { font-size: 30px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .making.long h2 { font-size: 22px; line-height: 1.2; -webkit-line-clamp: 7; }
 .making h2:empty { display: none; }
 .making .coming { padding-block: 22px 0; }
 .making .coming i:nth-child(1) { width: 100%; height: 14px; } .making .coming i:nth-child(2) { width: 88%; animation-delay: .25s; } .making .coming i:nth-child(3) { width: 54%; animation-delay: .5s; }
-.wide .making .words { --x: 56px; padding: 52px 0 30px; } .wide .making h2 { font-size: 42px; } .wide .making.long h2 { font-size: 30px; }
+.wide .making .words { --x: 49px; padding: 45px 0 23px; } .wide .making h2 { font-size: 42px; } .wide .making.long h2 { font-size: 30px; }
 /* A stand-in voice says so, as everything does that he is only trying. */
 #page.practice:not(.wide) { --low: max(calc(var(--shell-bottom, env(safe-area-inset-bottom, 0px)) + 18px), 30px); }
 .practice #dock::after { content: "Practice voice"; position: absolute; inset: calc(50% + 33px) 0 auto; text-align: center; font-size: 12px; line-height: 1; font-weight: 500; color: var(--soft); pointer-events: none; }
@@ -599,7 +613,7 @@ button.piece:active > * { opacity: .5; }
   /* Too low for four rows: the tray lies on its side. */
   .rings { width: 64px; } .piece.feed .drawn { width: 62px; height: 90px; }
   /* Two of six columns are too narrow for the two numbers side by side. */
-  .wide .words { --x: 28px; padding: 22px 0 6px; }
+  .wide .words { --x: 21px; padding: 15px 0 2px; }
   .wide .name { font-size: 15px; bottom: 11px; }
   .wide .text { font-size: 16px; }
   .wide .text h2 { font-size: calc(24px * var(--f-size, 1)); }

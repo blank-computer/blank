@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { qrcode } from './qrcode.mjs'
 
-const dir = process.env.BLANK_TAILSCALE || '/Library/Tailscale', app = '/Applications/Tailscale.app'
+const dir = () => process.env.BLANK_TAILSCALE || '/Library/Tailscale'
+const app = () => process.env.BLANK_TAILSCALE_APP || '/Applications/Tailscale.app'
 const again = ' Then start "Connect a phone" again.'
 const say = {
   absent:'Tailscale is not on this Mac. Get it from tailscale.com/download and sign in.' + again,
@@ -22,18 +23,26 @@ const say = {
   InUseOtherUser:'Tailscale is in use by another account on this Mac. Quit it there, then open it here.' + again,
   https:'Tailscale gives this Mac no https address yet. The person whose network it is switches on MagicDNS and HTTPS Certificates, at login.tailscale.com/admin/dns.' + again,
 }
-const refused = async res => Error(`Tailscale refused: ${(await res.text()).trim().slice(0,300) || res.status}`)
+const fail = (code, msg) => Object.assign(Error(msg), { code })
+const refused = async res => fail('refused', `Tailscale refused: ${(await res.text()).trim().slice(0,300) || res.status}`)
 
 async function call(path, options = {}) {
   let port, token
-  try { port = Number(readlinkSync(join(dir,'ipnport'))) }
-  catch { throw Error(!existsSync(app) ? say.absent : existsSync(join(app,'Contents/_MASReceipt')) ? say.store : say.closed) }
-  try { token = readFileSync(join(dir,'sameuserproof-' + port),'utf8').trim() }
-  catch (error) { throw Error(error.code === 'EACCES' ? say.admin : say.closed) }
+  const tsDir = dir(), tsApp = app()
+  try { port = Number(readlinkSync(join(tsDir,'ipnport'))) }
+  catch {
+    const code = !existsSync(tsApp) ? 'absent' : existsSync(join(tsApp,'Contents/_MASReceipt')) ? 'store' : 'closed'
+    throw fail(code, say[code])
+  }
+  try { token = readFileSync(join(tsDir,'sameuserproof-' + port),'utf8').trim() }
+  catch (error) {
+    const code = error.code === 'EACCES' ? 'admin' : 'closed'
+    throw fail(code, say[code])
+  }
   try {
     return await fetch(`http://127.0.0.1:${port}/localapi/v0/${path}`,{...options,redirect:'error',signal:AbortSignal.timeout(10_000),
       headers:{...options.headers,authorization:'Basic ' + Buffer.from(':' + token).toString('base64')}})
-  } catch { throw Error(say.closed) }
+  } catch { throw fail('closed', say.closed) }
 }
 
 // The https name of this Mac, or in plain words what is missing.
@@ -43,11 +52,11 @@ export async function name(tries = 20) {
     if (!res.ok) throw await refused(res)
     const {BackendState:state,CertDomains:names} = await res.json()
     if (state === 'Running') {
-      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(names?.[0] ?? '')) throw Error(say.https)
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(names?.[0] ?? '')) throw fail('https', say.https)
       return names[0]
     }
-    if (Object.hasOwn(say,state)) throw Error(say[state])
-    if (!tries--) throw Error(say.closed)
+    if (Object.hasOwn(say,state)) throw fail(state, say[state])
+    if (!tries--) throw fail('closed', say.closed)
     await wait(500)
   }
 }
@@ -104,6 +113,52 @@ function drawn(text) {
   const n = code.getModuleCount(), dark = []
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y,x)) dark.push(`M${x + 4} ${y + 4}h1v1h-1z`)
   return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path d="${dark.join('')}"/></svg>`
+}
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+// A QR code for a blank card (viewBox 0 0 360 500): pure black on pure white (#FEFEFE so dark looks never invert it),
+// run-length merged by row so it stays compact and always fits drawing.mjs limits.
+export function qrCard(text, { title = 'Scan with your phone', caption = 'Works once' } = {}) {
+  const code = qrcode(0,'M'); code.addData(text); code.make()
+  const n = code.getModuleCount(), runs = []
+  for (let y = 0; y < n; y++) {
+    let x = 0
+    while (x < n) {
+      if (!code.isDark(y,x)) { x++; continue }
+      let run = 1
+      while (x + run < n && code.isDark(y,x + run)) run++
+      runs.push(`M${x} ${y}h${run}v1h-${run}z`)
+      x += run
+    }
+  }
+  const s = (240 / n).toFixed(4)
+  return `<svg viewBox="0 0 360 500" aria-label="QR code to connect your phone">` +
+    `<text x="180" y="66" text-anchor="middle" font-size="22" font-weight="600" fill="#121212">${esc(title)}</text>` +
+    `<rect x="36" y="101" width="288" height="288" rx="16" fill="#FEFEFE" stroke="#D8D5D3" stroke-width="1"/>` +
+    `<g transform="translate(60 125) scale(${s})"><path fill="#000000" d="${runs.join('')}"/></g>` +
+    `<text x="180" y="434" text-anchor="middle" font-size="16" fill="#5E5A59">${esc(caption)}</text></svg>`
+}
+// Safe placeholder or connected status drawing for the phone-pair card (never holds a secret).
+export function phoneStatusSvg(title, caption, ok = false) {
+  const mark = ok
+    ? `<circle cx="180" cy="215" r="46" fill="none" stroke="#FB0248" stroke-width="4"/><path d="M160 216 L174 230 L202 200" fill="none" stroke="#121212" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<rect x="132" y="167" width="96" height="96" rx="16" fill="#ECEAE9" stroke="#D8D5D3" stroke-width="2"/><line x1="158" y1="215" x2="202" y2="215" stroke="#5E5A59" stroke-width="3" stroke-linecap="round"/>`
+  return `<svg viewBox="0 0 360 500" aria-label="${esc(title)}">${mark}` +
+    `<text x="180" y="315" text-anchor="middle" font-size="22" font-weight="600" fill="#121212">${esc(title)}</text>` +
+    `<text x="180" y="352" text-anchor="middle" font-size="16" fill="#5E5A59">${esc(caption)}</text></svg>`
+}
+export function phoneFileOf(home) {
+  if (process.env.BLANK_PHONE_FILE) return process.env.BLANK_PHONE_FILE
+  if (process.env.BLANK_BASE) return join(process.env.BLANK_BASE,'phone')
+  return join(home,'phone.json')
+}
+export function savedOrigin(home) {
+  const file = phoneFileOf(home)
+  if (!existsSync(file)) return undefined
+  try {
+    const origin = JSON.parse(readFileSync(file,'utf8'))?.origin
+    if (typeof origin === 'string') { const u = new URL(origin); if (u.protocol === 'https:' && u.origin === origin) return origin }
+  } catch {}
+  return undefined
 }
 export const forApp = link => 'blank://pair?link=' + encodeURIComponent(link)
 export const page = (app,safari,called = 'blank') => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a phone · ${called.replaceAll('&','&amp;')}</title><link rel="icon" href="data:,">

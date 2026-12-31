@@ -17,9 +17,11 @@ const name = (said = called(), all = letters(said)) => !all ? h('span.said', nul
 const flat = () => h('div.row-of', { 'aria-hidden': true }, Array.from({ length: 19 }, (_, i) => h('i', { style: `--i:${i};--n:${(.35 + .65 * Math.abs(Math.sin(i * 1.9 + 1))).toFixed(2)}` })));
 
 const INSTALL = 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent';
+const ANTIGRAVITY_URL = 'https://antigravity.google/download';
 const THINKERS = [
   { id: 'claude-code', name: 'Claude', needs: 'With your Claude Pro or Max plan, through Claude Code.', run: 'claude auth login' },
   { id: 'openai-codex', name: 'ChatGPT', needs: 'With your ChatGPT plan.', run: 'pi auth login openai-codex' },
+  { id: 'google', name: 'Gemini', needs: 'With your own Google plan, through Antigravity. What you say to Gemini goes to Google.' },
 ];
 
 const front = h('div.obverse'), back = h('div.reverse', { inert: true }), card = h('article.setup.card', { 'aria-live': 'polite' }, h('div.leaf', null, front, back));
@@ -35,9 +37,20 @@ const post = (path, it) => get(path, { method: 'POST', headers: { 'Content-Type'
 function face(scene, ...ask) {
   const old = front.querySelector('.scene');
   // The name stays where it is while the words beside it change.
-  if (!(old && old.dataset.of === scene.dataset.of)) front.replaceChildren(scene);
+  const keep = old && old.dataset.of === scene.dataset.of;
+  const idx = ask.findIndex(el => el?.classList?.contains('does'));
+  const head = idx >= 0 ? ask.slice(0, idx) : ask;
+  const foot = idx >= 0 ? ask.slice(idx) : [];
   front.querySelector('.ask')?.remove();
-  if (ask.length) front.append(h('div.ask', null, ask));
+  front.querySelector('.actions')?.remove();
+  if (!keep) {
+    if (old) old.replaceWith(scene);
+    else front.append(scene);
+  }
+  const target = keep ? old : scene;
+  if (head.length) target.before(h('div.ask', null, head));
+  if (foot.length) target.after(h('div.actions', null, foot));
+  front.classList.toggle('bare', !head.length && !foot.length);
 }
 const named = () => { const it = h('div.scene', null, name(), flat()); it.dataset.of = 'name'; return it; };
 
@@ -50,6 +63,7 @@ function over(...kids) {
 function turn(on) {
   card.classList.toggle('over', on);
   front.inert = on; back.inert = !on;
+  if (!on) delete back.dataset.of;
   (on ? back.querySelector('h2') : front.querySelector('h1'))?.focus({ preventScroll: true });
 }
 const forth = () => card.classList.contains('over') && history.back();
@@ -60,7 +74,7 @@ page.addEventListener('click', e => { if (e.target === page || e.target === deck
 
 /* Something to think with. */
 const provider = key => key.slice(0, key.indexOf('/')), plain = label => label.replace(/ \([\w-]+\)$/, '').replace(/^[\w-]+\//, '');
-const markOf = key => marks[{ openai: 'openai-codex', anthropic: 'claude-code' }[provider(key)] ?? provider(key)] ?? '';
+const markOf = key => marks[{ openai: 'openai-codex', anthropic: 'claude-code', antigravity: 'google' }[provider(key)] ?? provider(key)] ?? '';
 function thinks() {
   caption?.remove();
   const [key, label] = models.find(([key]) => key === model);
@@ -87,8 +101,14 @@ async function look(first = true) {
     if (card.classList.contains('over')) { history.back(); }
     return go(WAY[state.way?.step] ? state.way.step : 'voice');
   }
-  if (first || step === 'lost') said.ok ? thinkers(said.pi) : lost(said.status);
-  if (step === 'thinkers') { thinkers.pi = said.pi ?? thinkers.pi; later(); }
+  if (first || step === 'lost') said.ok ? thinkers(said.pi, said.antigravity) : lost(said.status);
+  if (step === 'thinkers') {
+    const prevAgy = thinkers.antigravity;
+    thinkers.pi = said.pi ?? thinkers.pi;
+    thinkers.antigravity = said.antigravity ?? thinkers.antigravity;
+    if (back.dataset.of === 'google' && prevAgy !== thinkers.antigravity) geminiSignIn(THINKERS.find(t => t.id === 'google').needs);
+    later();
+  }
 }
 // It looks again by itself, and only while somebody looks at it.
 const later = () => setTimeout(() => document.hidden ? document.addEventListener('visibilitychange', () => look(false), { once: true }) : look(false), 4000);
@@ -97,15 +117,34 @@ function lost(status) {
   face(named(), h('h1', { tabindex: -1 }, status ? 'Your models didn’t load.' : `${called()} doesn’t answer.`), h('p', null, status ? 'Pi, which keeps your sign-ins, gave no answer.' : 'Is it still running on your computer, and are you connected?'),
     h('div.does', null, h('button.do', { onclick: e => { e.target.textContent = 'Looking…'; state ? look() : begin(); } }, 'Look again')));
 }
-function thinkers(pi) {
+function thinkers(pi, antigravity) {
   step = 'thinkers';
   thinkers.pi = pi;
+  thinkers.antigravity = antigravity;
   const scene = h('div.scene', null, h('div.thinkers', null, THINKERS.map((it, i) => h('button', { style: `--i:${i}`, onclick: () => signIn(it) }, svg(h('span'), marks[it.id]), h('span', null, it.name)))));
   scene.dataset.of = 'thinkers';
   face(scene, h('h1', { tabindex: -1 }, `What should think for ${called()}?`), h('p', null, 'It uses a plan you already pay for. Tap yours.'),
     h('div.does', null, h('button.quiet', { onclick: () => signIn({ id: 'other', name: 'something else', needs: 'Type /login there, and pick yours — Grok (X), for example.', run: 'pi' }) }, 'Something else')));
 }
+function geminiSignIn(needs) {
+  back.dataset.of = 'google';
+  const signedOut = thinkers.antigravity === 'signed-out';
+  const copy = signedOut && navigator.clipboard && !matchMedia('(pointer: coarse)').matches && h('button.do', { onclick: async e => { try { await navigator.clipboard.writeText('agy'); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(back.querySelector('.command')); } } }, 'Copy');
+  const link = h('a', { href: ANTIGRAVITY_URL, target: '_blank', rel: 'noopener' }, 'antigravity.google/download');
+  over(
+    h('h2', { tabindex: -1 }, 'Sign in to Gemini'),
+    h('div.fill', null,
+      signedOut
+        ? [h('p', null, 'Antigravity is on this computer, but not signed in yet. Open Antigravity and sign in with Google in its own window, or run:'), h('div.command', null, 'agy')]
+        : h('p', null, 'Gemini uses your own Antigravity app, signed in by you in Google’s own window. Install it from ', link, ', then open it and sign in with Google.'),
+      h('p.small', null, needs, signedOut ? ' blank never reads, copies or stores your Google sign-in.' : ' blank never installs Antigravity for you, and never reads, copies or stores your Google sign-in.'),
+      h('p.waits', { role: 'status' }, h('i'), 'This page goes on by itself.')),
+    h('div.foot', null,
+      signedOut ? (copy || h('span')) : h('a.do', { href: ANTIGRAVITY_URL, target: '_blank', rel: 'noopener' }, 'Download Antigravity'),
+      h('button.quiet', { onclick: forth }, 'Back')));
+}
 function signIn({ id, name, needs, run }) {
+  if (id === 'google') return geminiSignIn(needs);
   if (state.quiet && id !== 'other') return inBrowser(id, name, needs);
   if (state.opens) return opened(id, name, needs);
   const text = thinkers.pi === false ? `${INSTALL} && ${run}` : run;
@@ -177,7 +216,7 @@ async function finish() {
   const at = card.getBoundingClientRect(), look = getComputedStyle(page), still = card;
   still.classList.add('leaving');
   still.classList.toggle('wide-one', wide());
-  for (const k of ['--corner', '--inside', '--rim', '--r', '--k', '--m']) still.style.setProperty(k, look.getPropertyValue(k));
+  for (const k of ['--corner', '--rim', '--r', '--k', '--m']) still.style.setProperty(k, look.getPropertyValue(k));
   Object.assign(still.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
   const shelf = h('div', { class: page.className });
   shelf.className = page.className;

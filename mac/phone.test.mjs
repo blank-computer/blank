@@ -9,7 +9,8 @@ import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(),'phone-')), NAME = 'mac.example.ts.net'
 process.env.BLANK_TAILSCALE = dir
-const { forApp, name, page, point, show, unpoint } = await import('./phone.mjs')
+const { forApp, name, page, phoneStatusSvg, point, qrCard, savedOrigin, show, unpoint } = await import('./phone.mjs')
+const { readDrawing } = await import('../core/drawing.mjs')
 let config = null, version = 0, state = {}, before = () => {}, refuse, writes = 0
 const service = createServer(async (req,res) => {
   assert.equal(req.headers.authorization,'Basic ' + Buffer.from(':word').toString('base64'))
@@ -84,4 +85,54 @@ test('the code page is at an address of its own and names no link',async t => {
   assert.equal((await fetch(shown.url)).status,200); assert.equal((await fetch(new URL(shown.url).origin)).status,404)
   assert.deepEqual(await (await fetch(shown.url + '/used')).json(),{used:false}); used = true
   assert.deepEqual(await (await fetch(shown.url + '/used')).json(),{used:true})
+})
+test('qrCard and phoneStatusSvg fit drawing.mjs limits, keep dark-mode-safe QR contrast, and expose no raw secret',() => {
+  const secret = 'cd'.repeat(24), link = `https://${NAME}:17502/pair#${secret}`
+  for (const payload of [link, forApp(link)]) {
+    const svg = qrCard(payload, { title: 'Scan with your phone', caption: 'Works once' })
+    assert.ok(svg.length < 16_000, `qrCard length ${svg.length} under 16000`)
+    assert.doesNotMatch(svg, new RegExp(secret), 'raw secret never appears in SVG text')
+    assert.match(svg, /fill="#FEFEFE"/, 'white quiet zone resists dark-mode dyeing')
+    assert.match(svg, /fill="#000000"/, 'black modules resist dark-mode dyeing')
+    const tree = readDrawing(svg)
+    assert.equal(tree.at.viewBox, '0 0 360 500')
+    assert.match(tree.at['aria-label'], /^QR code/)
+  }
+  for (const ok of [false, true]) {
+    const status = phoneStatusSvg(ok ? 'Phone connected' : 'Code closed', 'Done', ok)
+    assert.equal(readDrawing(status).at.viewBox, '0 0 360 500')
+  }
+})
+test('name() attaches structured error codes for absent, App Store, and closed Tailscale',async t => {
+  const missingDir = mkdtempSync(join(tmpdir(),'phone-missing-'))
+  const fakeApp = mkdtempSync(join(tmpdir(),'phone-app-'))
+  const prevDir = process.env.BLANK_TAILSCALE, prevApp = process.env.BLANK_TAILSCALE_APP
+  t.after(() => {
+    process.env.BLANK_TAILSCALE = prevDir
+    if (prevApp === undefined) delete process.env.BLANK_TAILSCALE_APP; else process.env.BLANK_TAILSCALE_APP = prevApp
+    rmSync(missingDir,{recursive:true,force:true}); rmSync(fakeApp,{recursive:true,force:true})
+  })
+  process.env.BLANK_TAILSCALE = missingDir
+  process.env.BLANK_TAILSCALE_APP = join(fakeApp,'Nope.app')
+  await assert.rejects(name(0), err => err.code === 'absent' && /tailscale\.com\/download/.test(err.message))
+  process.env.BLANK_TAILSCALE_APP = fakeApp
+  await assert.rejects(name(0), err => err.code === 'closed' && /not running/.test(err.message))
+  const contents = join(fakeApp,'Contents')
+  const { mkdirSync } = await import('node:fs')
+  mkdirSync(contents); writeFileSync(join(contents,'_MASReceipt'),'')
+  await assert.rejects(name(0), err => err.code === 'store' && /App Store/.test(err.message))
+})
+test('savedOrigin reads a valid https phone file and ignores missing or invalid files',t => {
+  const h = mkdtempSync(join(tmpdir(),'phone-origin-')), pf = join(h,'phone.json')
+  const prev = process.env.BLANK_PHONE_FILE
+  process.env.BLANK_PHONE_FILE = pf
+  t.after(() => {
+    if (prev === undefined) delete process.env.BLANK_PHONE_FILE; else process.env.BLANK_PHONE_FILE = prev
+    rmSync(h,{recursive:true,force:true})
+  })
+  assert.equal(savedOrigin(h), undefined)
+  writeFileSync(pf, JSON.stringify({ origin: 'http://insecure.local:17502', target: 'http://127.0.0.1:5070' }))
+  assert.equal(savedOrigin(h), undefined)
+  writeFileSync(pf, JSON.stringify({ origin: `https://${NAME}:17502`, target: 'http://127.0.0.1:5070' }))
+  assert.equal(savedOrigin(h), `https://${NAME}:17502`)
 })

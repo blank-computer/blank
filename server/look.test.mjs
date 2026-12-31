@@ -9,7 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import WebSocket from 'ws'
 
 process.env.BLANK_PI_AGENT_DIR = mkdtempSync(join(tmpdir(),'look-pi-'))
-const { CONTRACT, THEMES, WALLS, check, contrast, css, icon, looks, readLook, tones, wall } = await import('./look.mjs')
+const { CONTRACT, WALLS, check, contrast, css, icon, looks, readLook, tones, wall } = await import('./look.mjs')
 const { letters } = await import('../plugins/cards/page/mark.mjs')
 const { hello } = await import('../plugins/onboarding/hello.mjs')
 const { readDrawing } = await import('../core/drawing.mjs')
@@ -54,7 +54,7 @@ test('a broken look falls back, and a wrong part takes only itself along',t => {
   write({contract:CONTRACT,name:'Olive',corners:'round',wallpaper:'sun',motion:99,extra:1,constructor:2})
   const {look,wrong} = readLook(home)
   assert.deepEqual([look.name,look.wallpaper,look.corners,look.motion,wrong.length],['Olive','sun',1,1,4])
-  write({contract:CONTRACT + 1,name:'Olive',theme:'night'})
+  write({contract:CONTRACT + 1,name:'Olive',colours:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'}})
   assert.deepEqual([readLook(home).look.name,readLook(home).look.colours],['Olive',plain.colours],'a name outlives a contract')
 })
 test('nothing from the internet, no script and no css gets in',() => {
@@ -73,17 +73,54 @@ test('what cannot be read is refused, on what is made from the colours too',() =
   assert.match(check({contract:1,wallpaper:drawing('<rect width="1000" height="1000" fill="#333333"/>')}).wrong[0],/words cannot be read/)
   assert.deepEqual(check({contract:1,wallpaper:drawing('<rect width="1000" height="1000" fill="#EFE9E9"/>')}).wrong,[])
 })
-test('every theme with every wallpaper is whole and can be read',() => {
-  assert.ok(THEMES.length >= 3)
-  for (const theme of [undefined,...THEMES]) for (const wallpaper of WALLS) {
-    const {look,wrong} = check({contract:1,theme,wallpaper}), t = tones(look.colours)
-    assert.deepEqual(wrong,[],theme)
-    assert.ok(contrast(t.room,t.ground) >= 4.5 && contrast(t['on-mic'],t.mic) >= 4.5 && contrast(t.mic,t.ground) >= 3,theme)
-    const {theme:_,name,icon:__,...parts} = look
-    assert.deepEqual(check({contract:1,...parts}).wrong,[],'a theme is held to what a person is held to')
-    for (const c of (wall(look) ?? '').match(/#[0-9A-F]{6}/g) ?? []) assert.ok(contrast(c,t['room-soft']) >= 4.5,`${theme} ${wallpaper} ${c}`)
-    assert.ok(contrast(t['on-accent'],t.accent) >= 4.5 && contrast(t.low,t.sheet) >= 4.5 && contrast(t['on-full'],t.full) >= 4.5,theme)
+test('no finished colour themes are shipped: blank ships plain light grey, wallpapers stay readable, and custom looks work',t => {
+  const {home} = place(t), it = looks(home)
+  t.after(it.close)
+  assert.equal(it.tool.inputSchema.properties.theme,undefined,'no theme list in the look tool')
+  assert.equal(readLook(home).look.colours.ground,'#F5F4F4','ships plain light grey')
+  const customLooks = [
+    {},
+    {colours:{ground:'#F8F7CF',sheet:'#FCFBE0',tray:'#E8E695',ink:'#25250A',soft:'#4A4A1A',accent:'#D0003A'}},
+    {colours:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'},corners:0.9,motion:1.25},
+  ]
+  for (const base of customLooks) for (const wallpaper of WALLS) {
+    const {look,wrong} = check({contract:1,...base,wallpaper}), t_ = tones(look.colours)
+    assert.deepEqual(wrong,[])
+    assert.ok(contrast(t_.room,t_.ground) >= 4.5 && contrast(t_['on-mic'],t_.mic) >= 4.5 && contrast(t_.mic,t_.ground) >= 3)
+    for (const c of (wall(look) ?? '').match(/#[0-9A-F]{6}/g) ?? []) assert.ok(contrast(c,t_['room-soft']) >= 4.5,`${wallpaper} ${c}`)
+    assert.ok(contrast(t_['on-accent'],t_.accent) >= 4.5 && contrast(t_.low,t_.sheet) >= 4.5 && contrast(t_['on-full'],t_.full) >= 4.5)
   }
+})
+test('someone who already chose a removed theme before updating keeps the exact look they had',async t => {
+  const saved = {
+    lemon:{ground:'#F8F7CF',sheet:'#FCFBE0',tray:'#E8E695',ink:'#25250A',soft:'#4A4A1A',accent:'#D0003A'},
+    blush:{ground:'#FFEDF3',sheet:'#FFF3F7',tray:'#FFCFDF',ink:'#3A0A1E',soft:'#74364E',accent:'#C80038'},
+    mint:{ground:'#E9F8E7',sheet:'#F1FBEF',tray:'#C6E9C4',ink:'#0D2A14',soft:'#365A3E',accent:'#CC0038'},
+    plum:{ground:'#2B171A',sheet:'#61343D',tray:'#492A30',ink:'#FFECEF',soft:'#E9C9CF',accent:'#FF8A78'},
+    graphite:{ground:'#1C1C1D',sheet:'#414143',tray:'#353537',ink:'#F5F4F4',soft:'#C6C3C2',accent:'#FF7A98'},
+    night:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'},
+    library:{ground:'#EFE7D8',sheet:'#FBF7EE',ink:'#1F2A24',soft:'#59594B',accent:'#A63D2A'},
+    playroom:{ground:'#CFEBF5',sheet:'#FFFFFF',ink:'#22264F',soft:'#474C78',accent:'#D1430F'},
+  }
+  for (const [name,colours] of Object.entries(saved)) {
+    const {home} = place(t,{contract:1,name:'Olive',theme:name})
+    const {look,wrong} = readLook(home)
+    assert.deepEqual(wrong,[],`${name} reads with no errors`)
+    assert.equal(look.name,'Olive',`${name} keeps name`)
+    assert.deepEqual(look.colours,colours,`${name} keeps exact colours`)
+    assert.match(css(look),new RegExp(`--ground: ${colours.ground};`),`${name} renders its CSS`)
+  }
+  // Overrides and later edits on top of a saved removed theme keep the rest of the look intact.
+  const {home} = place(t,{contract:1,name:'Olive',theme:'library',colours:{accent:'#1D5B4B'}})
+  const before = readLook(home)
+  assert.deepEqual([before.wrong,before.look.type.titles,before.look.wallpaper,before.look.corners,before.look.depth,before.look.colours.accent],[[],'fraunces','garden',0.12,'flat','#1D5B4B'])
+  const it = looks(home)
+  t.after(it.close)
+  await it.tool.call({name:'Fern'})
+  assert.deepEqual([readLook(home).look.name,readLook(home).look.colours.ground,readLook(home).look.type.titles],['Fern','#EFE7D8','fraunces'])
+  await it.tool.call({colours:{accent:'#7A2E1D'}})
+  assert.deepEqual([readLook(home).look.colours.ground,readLook(home).look.colours.accent,readLook(home).look.type.titles],['#EFE7D8','#7A2E1D','fraunces'])
+  assert.equal(JSON.parse(readFileSync(join(home,'plugins/look/look.json'),'utf8')).theme,undefined)
 })
 test('the parts that came later: taken, refused, and nothing where they are left out',() => {
   const of = part => check({contract:1,...part}), one = part => assert.equal(of(part).wrong.length,1,JSON.stringify(part))
@@ -98,11 +135,12 @@ test('the parts that came later: taken, refused, and nothing where they are left
   const {look,wrong} = of({colours:{...two,room:'#EFE8FF'}}), t = tones(look.colours)
   assert.deepEqual([wrong,t.mic,t.full],[[],'#CDB9FF','#00664A'],'the button has the colour of the cards where the accent would be lost')
   assert.match(css(look),/\.card, [^{]*\{ --ink: #0B2A20;[^}]*\}[^]*:root \{ [^}]*--ink: #EFE8FF;/)
-  assert.deepEqual(of({theme:'mint',colours:{room:null,tray:null}}).look.theme,'mint')
+  assert.deepEqual(of({colours:{ground:'#E9F8E7',sheet:'#F1FBEF',ink:'#0D2A14',soft:'#365A3E',accent:'#CC0038',room:null,tray:null}}).wrong,[])
   assert.equal(css(of({}).look),'')
 })
 test('a look changes no size and no place',() => {
-  for (const theme of THEMES) assert.doesNotMatch(css(check({contract:1,theme}).look),/(?:^|[ ;{])(?:width|height|padding|margin|font-size|top|left|gap)\s*:|@import|https?:/)
+  const sample = {colours:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'},type:{titles:'fraunces',words:'fraunces'},wallpaper:'garden',corners:0.12,depth:'flat',motion:1.1}
+  assert.doesNotMatch(css(check({contract:1,...sample}).look),/(?:^|[ ;{])(?:width|height|padding|margin|font-size|top|left|gap)\s*:|@import|https?:/)
 })
 test('the name in its own letters, and in plain ones where it has none',() => {
   for (const c of 'abcdefghijklmnopqrstuvwxyz0123456789') assert.ok(letters(c),c)
@@ -126,7 +164,7 @@ test('its name is on every page, and a change shows without a restart',async t =
   assert.deepEqual([manifest.name,manifest.short_name,manifest.icons[0].src],['Olive & Co','Olive & Co','/look/icon.png'])
   assert.equal((await fetch(b.app.url + '/look/icon.png')).headers.get('content-type'),'image/png')
   assert.equal(await b.text('/look/look.css'),'')
-  b.write({contract:1,name:'Fern',theme:'night'})
+  b.write({contract:1,name:'Fern',colours:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'}})
   assert.match(await b.text('/look/look.css'),/--ground: #/); assert.match(await b.text('/'),/<title>Fern<\/title>/)
   b.write('{ broken')
   assert.equal(await b.text('/look/look.css'),''); assert.match(await b.text('/'),/<title>blank<\/title>/)
@@ -145,7 +183,7 @@ test('the page may name it and pick a wallpaper, and only a paired one',async t 
   assert.equal((await b.ask('/onboarding/finish',{model:'faux/preview'})).status,200)
   assert.match(readFileSync(join(b.home,'threads/one/log.jsonl'),'utf8'),/Olive\.\*\*\\n\\n(Write|Say or write) what’s on your mind/)
 })
-test('the agent changes parts, themes keep the name, a wrong change changes nothing',async t => {
+test('the agent makes a custom look, reset keeps the name, a wrong change changes nothing',async t => {
   const {home,dir} = place(t)
   let told = 0
   const it = looks(home,() => told++), read = () => JSON.parse(readFileSync(join(dir,'look.json')))
@@ -153,12 +191,13 @@ test('the agent changes parts, themes keep the name, a wrong change changes noth
   await it.tool.call({name:'Olive',colours:{accent:'#0A6B4F'}})
   await it.tool.call({colours:{ink:'#0A0A0A'}})
   assert.deepEqual(read(),{contract:1,name:'Olive',colours:{accent:'#0A6B4F',ink:'#0A0A0A'}})
-  const got = await it.tool.call({theme:'night',wallpaper:'dots'})
-  assert.deepEqual(read(),{contract:1,name:'Olive',theme:'night',wallpaper:'dots'})
+  const yellow = {ground:'#F8F7CF',sheet:'#FCFBE0',ink:'#25250A',soft:'#4A4A1A',accent:'#D0003A'}
+  const got = await it.tool.call({colours:yellow,wallpaper:'dots'})
+  assert.deepEqual(read(),{contract:1,name:'Olive',colours:yellow,wallpaper:'dots'})
   assert.equal(got.before.colours.accent,'#0A6B4F')
-  await assert.rejects(it.tool.call({colours:{ink:'#10141C'}}),/Nothing was changed/)
-  assert.deepEqual([read().colours,told,(await it.tool.call({})).theme],[undefined,3,'night'])
-  await it.tool.call({theme:'plain'})
+  await assert.rejects(it.tool.call({colours:{ink:'#FAF9D8'}}),/Nothing was changed/)
+  assert.deepEqual([read().colours.ground,told,(await it.tool.call({})).wallpaper],['#F8F7CF',3,'dots'])
+  await it.tool.call({reset:true})
   assert.deepEqual(read(),{contract:1,name:'Olive'})
   assert.deepEqual(readdirSync(dir),['look.json'],'it writes nothing else')
   writeFileSync(join(dir,'look.json'),'{ broken')
@@ -178,9 +217,10 @@ test('asked for in the conversation, it is made through the engine and told to a
   const until = async check => { for (let i = 0; i < 500; i++) { const hit = check(); if (hit) return hit; await wait(10) } throw Error('timeout ' + check) }
   await until(() => heard.some(m => m.look?.name === 'blank'))
   const visit = app.store.state.devices.find(d => d.device === 'phone').visit
-  ws.send(JSON.stringify({type:'say',ref:'r1',visit,text:'/look {"name":"Olive","theme":"night"}',top:null}))
+  const dark = {ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'}
+  ws.send(JSON.stringify({type:'say',ref:'r1',visit,text:'/look ' + JSON.stringify({name:'Olive',colours:dark}),top:null}))
   await until(() => heard.some(m => m.look?.name === 'Olive'))
-  assert.deepEqual(JSON.parse(readFileSync(join(home,'plugins/look/look.json'))),{contract:1,name:'Olive',theme:'night'})
+  assert.deepEqual(JSON.parse(readFileSync(join(home,'plugins/look/look.json'))),{contract:1,name:'Olive',colours:dark})
   await until(() => app.store.events.some(e => e?.type === 'turn.ended'))
   assert.deepEqual(readdirSync(join(home,'plugins')),['look'])
 })
@@ -197,4 +237,32 @@ test('no colour is written straight into the core again',() => {
   for (const f of ['plugins/cards/page/style.css','plugins/cards/page/browser.css','plugins/onboarding/setup.css'])
     for (const line of readFileSync(join(ROOT,f),'utf8').replace(/\/\*[^]*?\*\//g,'').split('\n'))
       if (!ON_PICTURES.test(line)) assert.doesNotMatch(line.replace(/var\(--[a-z-]+, [^)]*\)/g,''),/#[0-9a-f]{3,8}\b(?![^{]*\{)/i,`${f}: ${line.slice(0,160)}`)
+})
+test('every open card and setup screen wears the 7px ink border, with matching inner corners and untouched Home/rows',() => {
+  const style = readFileSync(join(ROOT,'plugins/cards/page/style.css'),'utf8')
+  const setupCss = readFileSync(join(ROOT,'plugins/onboarding/setup.css'),'utf8')
+  const setupJs = readFileSync(join(ROOT,'plugins/onboarding/setup.js'),'utf8')
+  // Single-sided cards (.card, hello, .making) and both faces (.obverse, .reverse) get 7px solid var(--ink).
+  assert.match(style,/\.card \{[^}]*border:\s*7px solid var\(--ink\);/)
+  assert.match(style,/\.card \{[^}]*--inside:\s*max\(0px,\s*var\(--corner\) - 14px \* var\(--k\)\);/)
+  assert.match(style,/\.card\.turns,\s*\.speaking \.card\.front\.turns \{[^}]*border:\s*0;/)
+  assert.match(style,/\.obverse,\s*\.reverse \{[^}]*border:\s*7px solid var\(--ink\);/)
+  // Setup cards share .card geometry and border on .obverse/.reverse without doubling on .setup.card.
+  assert.match(setupCss,/\.setup\.card \{[^}]*border:\s*0;/)
+  assert.match(setupCss,/\.setup \.obverse,\s*\.setup \.reverse \{[^}]*border:\s*7px solid var\(--ink\);/)
+  assert.doesNotMatch(setupJs,/--inside/, 'leaving setup card keeps .card inner corner measure')
+  // Home (.tray), thumbnails (.pic), rows (.row), and lists (.rows) do not wear the 7px card border.
+  for (const sel of [/\.tray \{[^}]*\}/, /\.pic \{[^}]*\}/, /\.row \{[^}]*\}/, /\.rows \{[^}]*\}/]) {
+    const rule = style.match(sel)?.[0] ?? ''
+    assert.doesNotMatch(rule,/border:\s*7px/,`must not border ${sel}`)
+  }
+  // Dark looks provide light --ink so the border follows the look.
+  for (const colours of [
+    {ground:'#2B171A',sheet:'#61343D',tray:'#492A30',ink:'#FFECEF',soft:'#E9C9CF',accent:'#FF8A78'},
+    {ground:'#1C1C1D',sheet:'#414143',tray:'#353537',ink:'#F5F4F4',soft:'#C6C3C2',accent:'#FF7A98'},
+    {ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'},
+  ]) {
+    const { look } = check({ contract: 1, colours })
+    assert.match(css(look),/--ink:\s*#[A-F0-9]{6};/i,'dark look sets its own --ink')
+  }
 })

@@ -61,8 +61,10 @@ export function leaf() {
       front.replaceChildren(svg);
       const trips = new Map(moves.map(([it, el, d]) => [it, travel(el, d)]));
       flights = [...trips.values()].flatMap(t => t.flights);
+      const qr = says.startsWith('QR code');
       let read = null, was = '';
       lay = fresh => {
+        if (qr) return;
         const w = front.clientWidth, h = front.clientHeight, size = `${w} ${h}`;
         if (!w || !h || !fresh && size === was) return;
         was = size;

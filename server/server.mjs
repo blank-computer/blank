@@ -1,8 +1,10 @@
 import { stopVoice } from './voice/transcribe.mjs'
 import { createServer } from 'node:http'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocketServer } from 'ws'
 import { files, token } from './files.mjs'
 import { inbox } from './inbox.mjs'
@@ -13,6 +15,7 @@ import { speaker } from './voice/index.mjs'
 import { understanding } from './understand.mjs'
 import { nothingSent, views } from './view.mjs'
 import { weather } from './weather.mjs'
+import { forApp, name as tsName, phoneFileOf, phoneStatusSvg, point as tsPoint, qrCard } from '../mac/phone.mjs'
 
 const fields = {
   report:['top'], back:[], play:[], fail:['code'], list:['project'], next:['project','key'],
@@ -73,26 +76,108 @@ const path = seen => !Array.isArray(seen) || seen.length < 2 ? {}
   : {seen:seen.map(it => ({at:Number.isFinite(it?.at) ? it.at : null,top:surface(it?.top ?? null,true)}))}
 
 export function serve(home, load, origin, setup = {ready:true,handle:() => false}, page, opts = {}) {
-  const named = origin && new URL(origin)
-  if (named && (named.protocol !== 'https:' || named.origin !== origin)) throw Error('an https origin and nothing after it')
+  const parseOrigin = value => {
+    if (!value) return null
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.origin !== value) throw Error('an https origin and nothing after it')
+    return url
+  }
+  let currentOrigin = origin || undefined, named = parseOrigin(currentOrigin)
+  function setOrigin(next) {
+    named = parseOrigin(next)
+    currentOrigin = named ? next : undefined
+  }
   const dir = join(home,'threads/one')
   const store = record(dir,load)
   const configured = readProjects(home)
   backfillProjects(store,configured)
   const projectNames = new Map([...configured].filter(([,v]) => v.name).map(([k,v]) => [k,v.name]))
-  let soon, brain, view, receiving = 0, activity = 0
+  let soon, brain, view, receiving = 0, activity = 0, phonePair = null
   const clients = new Map(), choosing = new Map(), presence = new Map() // choices still being taken; last known per-device speech/playback
   const voice = speaker(home,{onChange:() => publish()}), look = looks(home,() => publish())
   const knows = setup.knows ??= understanding(home,{onChange:() => publish(),...opts.understand})
   const sky = weather(home,{open:() => clients.size > 0,changed:() => publish(),...opts.weather})
   const mailBox = inbox(knows.mail,{onChange:() => publish()})
-  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },origin,setup,page,voice,look,{weather:sky,inbox:mailBox,brain:() => brain})
+  const clearPairFile = pair => { if (pair && !pair.used) rmSync(join(home,'pairing',pair.hash),{force:true}) }
+  const liveDrawing = v => {
+    if (!phonePair || phonePair.v !== v) return null
+    if (phonePair.used) return phoneStatusSvg('Phone connected','This code has been used.',true)
+    if (Date.now() > phonePair.expires || !existsSync(join(home,'pairing',phonePair.hash))) { phonePair.drawing = null; return null }
+    return phonePair.drawing
+  }
+  const onPair = hash => {
+    if (phonePair && phonePair.hash === hash) { phonePair.used = true; phonePair.drawing = null; publish() }
+  }
+  const showPair = pair => {
+    if (phonePair && phonePair.hash !== pair?.hash) clearPairFile(phonePair)
+    phonePair = pair
+  }
+  const plainPhone = msg => String(msg).replace(/\s*Then start "Connect a phone" again\.?$/,'').trim()
+  async function connectPhone({ check = false, phone: kind } = {}) {
+    const supported = opts.phone?.supported ?? (process.platform === 'darwin' || Boolean(process.env.BLANK_TAILSCALE))
+    if (!supported) return { ok:false, supported:false, missing:'platform', message:'Connecting a phone is not ready on Linux yet — it comes later.' }
+    const checkTs = opts.phone?.name ?? tsName, pointTs = opts.phone?.point ?? tsPoint
+    let host
+    try { host = await checkTs(check ? 2 : 10) }
+    catch (err) { return { ok:false, supported:true, ready:false, missing:err.code ?? 'closed', message:plainPhone(err.message) } }
+    if (check) return { ok:true, supported:true, ready:true, host }
+    const port = http.address()?.port
+    if (!port) return { ok:false, supported:true, missing:'server', message:'blank is not listening on a local port yet.' }
+    const target = 'http://127.0.0.1:' + port, pFile = opts.phone?.file ?? phoneFileOf(home)
+    let kept = null
+    try { kept = existsSync(pFile) ? JSON.parse(readFileSync(pFile,'utf8')) : null } catch {}
+    const firstPort = 17000 + userInfo().uid % 1000
+    let now
+    try { now = await pointTs(kept,host,target,firstPort) }
+    catch (err) { return { ok:false, supported:true, missing:err.code ?? 'serve', message:plainPhone(err.message) } }
+    mkdirSync(dirname(pFile),{recursive:true,mode:0o700})
+    writeFileSync(pFile + '.new',JSON.stringify(now) + '\n',{mode:0o600})
+    renameSync(pFile + '.new',pFile)
+    setOrigin(now.origin)
+    const verify = opts.phone?.verify ?? (async url => {
+      const asked = randomBytes(16).toString('hex')
+      const res = await fetch(`${url}/health?proof=${asked}`,{signal:AbortSignal.timeout(20_000),redirect:'error'})
+      const said = await res.json()
+      const secret = readFileSync(join(home,'secret'),'utf8').trim()
+      return said.proof === createHmac('sha256',secret).update('health/' + asked).digest('hex').slice(0,32)
+    })
+    let reachable = false
+    for (let i = 0; i < 6; i++) {
+      if (await verify(now.origin).catch(() => false)) { reachable = true; break }
+      if (i < 5) await wait(opts.phone?.retryMs ?? 2000)
+    }
+    if (!reachable) return { ok:false, supported:true, missing:'unreachable', message:`Tailscale took ${now.origin}, but nothing came back through it yet. Open Tailscale in Applications and check that it is connected.` }
+    const pairingDir = join(home,'pairing')
+    mkdirSync(pairingDir,{recursive:true,mode:0o700})
+    for (const old of readdirSync(pairingDir)) if (Date.now() - (statSync(join(pairingDir,old),{throwIfNoEntry:false})?.mtimeMs ?? 0) > 3600_000) rmSync(join(pairingDir,old),{force:true})
+    const code = opts.phone?.code?.() ?? randomBytes(24).toString('hex'), hash = createHash('sha256').update(code).digest('hex')
+    clearPairFile(phonePair)
+    writeFileSync(join(pairingDir,hash),'',{mode:0o600,flag:'wx'})
+    const link = now.origin + '/pair#' + code, android = kind === 'android', appName = look.name()
+    const qrSvg = qrCard(android ? forApp(link) : link,{
+      title:android ? `Scan in the ${appName} app` : 'Scan with your iPhone',
+      caption:android ? 'Tailscale on · works once' : 'Opens in Safari · works once',
+    })
+    const fallbackSvg = phoneStatusSvg('Code closed','Ask for a new code to connect your phone.',false)
+    const text = android
+      ? `**Scan this code in the ${appName} app.**\n\nMake sure Tailscale is signed in and switched on on your phone. Open the ${appName} app and scan the code on the front of this card.\n\nThis code works once.`
+      : `**Scan this code with your iPhone camera.**\n\nThere is no iPhone app yet — it opens in Safari. Make sure Tailscale is signed in and switched on on your iPhone, point the camera at the front of this card, then tap Share and Add to Home Screen.\n\nThis code works once.`
+    const say = android
+      ? `Open the ${appName} app on your phone and scan this code. Make sure Tailscale is switched on.`
+      : `Point your iPhone camera at this code. It opens in Safari, then tap Share and Add to Home Screen.`
+    return { ok:true, supported:true, phone:android ? 'android' : 'iphone', origin:now.origin, hash, qrSvg, fallbackSvg, text, say }
+  }
+  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{weather:sky,inbox:mailBox,brain:() => brain,onPair})
   const HOLD = 600_000 // a permanently closed device clears a busy hold after 10 minutes without reconnecting
   const touch = () => { activity++ }
   function begin(model) {
     if (model) store.meta.model = model
-    brain = mind(home,store,device => clients.has(device),publish,[look.tool],undefined,knows.folders,() => knows.so())
-    view = views(store,media,media.picture.of,{...brain,weather:sky.known,inbox:() => ({connected:mailBox.connected()}),projectNames},false)
+    brain = mind(home,store,device => clients.has(device),publish,[look.tool],undefined,knows.folders,() => knows.so(),{connect:connectPhone,showPair,knows},opts.antigravity ? {antigravity:opts.antigravity} : {})
+    const extraWork = () => {
+      const cp = knows.progress?.()
+      return cp?.active ? [{id:'copy-chats',what:`Copying past chats (${cp.copied} of ${cp.total})`,since:cp.since,project:null}] : []
+    }
+    view = views(store,media,media.picture.of,{...brain,extraWork,weather:sky.known,inbox:() => ({connected:mailBox.connected()}),projectNames,ephemeral:liveDrawing,onboarding:() => Boolean(brain?.onboarding?.())},false)
   }
   if (setup.ready) { begin(); knows.begin(brain) }
   // Its first card is blank's own: a hello, in the record like every other.
@@ -113,7 +198,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     }
   }
   const allowed = ({headers}) => {
-    const own = headers.host === '127.0.0.1:' + http.address()?.port ? 'http://' + headers.host : named && headers.host === named.host && origin
+    const own = headers.host === '127.0.0.1:' + http.address()?.port ? 'http://' + headers.host : named && headers.host === named.host && currentOrigin
     return own && (!headers.origin || headers.origin === own)
   }
   const http = createServer((req,res) => {
@@ -251,9 +336,11 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     return false
   }
   const quiet = () => brain?.quiet() && !receiving && !choosing.size && !deviceBusy()
-  return {http,store,voice,get view(){return view},get brain(){return brain},get activity(){return activity + (brain?.activity ?? 0)},quiet,async close() {
+  return {http,store,voice,setOrigin,get origin(){return currentOrigin},get view(){return view},get brain(){return brain},get activity(){return activity + (brain?.activity ?? 0)},quiet,async close() {
     clearInterval(timer)
     clearTimeout(soon)
+    clearPairFile(phonePair)
+    phonePair = null
     sky.stop()
     look.close()
     const read = knows.close()

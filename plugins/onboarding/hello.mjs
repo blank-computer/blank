@@ -7,11 +7,11 @@ export function hello({ voice = false, pending = false, hears = false, kind = vo
   return {
     text: named
       ? `**Hello. I’m ${name}.**\n\n${speaks ? 'Say or write' : 'Write'} what’s on your mind.\n\n${reading}${privacy}`
-      : `**What would you like to call your exocortex?**\n\n${reading}${privacy}`,
+      : `**What would you like to call your exocortex?**\n\nThe part of your mind that lives outside your head.\n\n${reading}${privacy}`,
     say: wantsVoice
       ? named
         ? `Hello. I’m ${name}. What’s on your mind?`
-        : 'Hello. What would you like to call your exocortex?'
+        : "Hello. What would you like to call your exocortex? It's the part of your mind that lives outside your head."
       : undefined,
   }
 }

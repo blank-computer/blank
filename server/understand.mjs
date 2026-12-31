@@ -85,7 +85,7 @@ export function drawing(front) {
 
 export function understanding(home, {mail = gmail(home), past = chats(home), work = places(home), pause = 2500, again = 60_000, onChange = () => {}} = {}) {
   const file = join(home,'connected.json')
-  let it = {chats:null,folders:[],read:{}}, brain = null, timer = null, busy = null, closed = false, copying = null, problem = null, epoch = 0
+  let it = {chats:null,folders:[],read:{}}, brain = null, timer = null, busy = null, closed = false, copying = null, copyProgress = null, problem = null, epoch = 0
   try { it = {...it,...JSON.parse(readFileSync(file,'utf8'))} } catch {}
   const save = () => { writeFileSync(file + '.new',JSON.stringify(it),{mode:0o600}); renameSync(file + '.new',file) }
   // Looked up after the search, because the yes may have been taken back meanwhile.
@@ -95,12 +95,21 @@ export function understanding(home, {mail = gmail(home), past = chats(home), wor
   // Every chat that was said yes to, newest first and one after the other, beside everything else.
   function copy() {
     return copying ??= (async () => {
-      for (const c of await wanted()) {
+      const list = await wanted()
+      copyProgress = { copied: 0, total: list.length, active: list.length > 0, since: Date.now() }
+      onChange()
+      for (const c of list) {
         if (closed || !it.chats) return
         if (!it.chats.out.includes(c.id)) await past.copy(c).catch(() => {})
+        copyProgress.copied++
+        if (copyProgress.copied === copyProgress.total || copyProgress.copied % 5 === 0) onChange()
         await wait(5)
       }
-    })().catch(() => {}).finally(() => { copying = null })
+    })().catch(() => {}).finally(() => {
+      copying = null
+      if (copyProgress) copyProgress = { ...copyProgress, active: false }
+      onChange()
+    })
   }
   // What has not been read yet, as words, and what to tick off once it has been.
   async function gather() {
@@ -190,6 +199,7 @@ export function understanding(home, {mail = gmail(home), past = chats(home), wor
     mail,
     any:() => mail.state().connected || Boolean(it.chats) || it.folders.length > 0,
     reading:() => Boolean(busy),
+    progress:() => copyProgress ? {...copyProgress} : null,
     // For the mind, when it opens a step: what they already said yes to, and how far the reading is.
     async so() { const {gmail:{connected},chats:c,folders} = await this.state(); return {mail:connected,chats:c.yes ? {allowed:c.count - c.out,read:(it.read.chats ?? []).length} : false,folders:folders.filter(f => f.on).map(f => f.name)} },
     folders:() => it.folders.map(work.name),
@@ -197,7 +207,7 @@ export function understanding(home, {mail = gmail(home), past = chats(home), wor
     reader:() => { const key = brain?.model() ?? null; return brain && {key,name:key ? key.slice(key.indexOf('/') + 1) : null} },
     async state() {
       const all = await past.find().catch(() => []), found = work.found(), apps = Object.entries(APPS).map(([id,name]) => ({id,name,count:all.filter(c => c.app === id).length})).filter(a => a.count)
-      return {gmail:{...mail.state(),problem},chats:{count:all.length,apps,yes:Boolean(allowed()),out:it.chats?.out.length ?? 0},
+      return {gmail:{...mail.state(),problem},chats:{count:all.length,apps,yes:Boolean(allowed()),out:it.chats?.out.length ?? 0,copied:copyProgress?.copied ?? 0,copying:Boolean(copyProgress?.active)},
         folders:[...new Set([...it.folders,...found])].map(path => ({path,name:work.name(path),on:it.folders.includes(path)})),reading:Boolean(busy)}
     },
     list:async () => (await past.find()).map(({id,app,at,title,folder}) => ({id,app:APPS[app],at,title:mask(title),folder,out:Boolean(it.chats?.out.includes(id))})),
@@ -211,11 +221,12 @@ export function understanding(home, {mail = gmail(home), past = chats(home), wor
     // The copies go too. The originals were never touched.
     async no() {
       it.chats = null
+      copyProgress = null
       drop(); save()
       await copying
       for (const c of await past.find()) past.forget(c.id)
       delete it.read.chats
-      save()
+      save(); onChange()
     },
     folder(path, on = true) {
       const real = on ? work.check(path) : path

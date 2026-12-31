@@ -34,16 +34,20 @@ function usage(events, left) {
 }
 
 // Paths, launch addresses, speech and the private event stream stay server-side.
-export function views(store, files, picture, { work = new Map(), waiting = new Map(), left = new Map(), model = () => null, weather = () => null, inbox = () => ({ connected: false }), projectNames = new Map() } = {}, preview = true) {
-  const { catalog } = store, full = new WeakMap(), brief = new WeakMap()
+export function views(store, files, picture, { work = new Map(), extraWork = () => [], waiting = new Map(), left = new Map(), model = () => null, weather = () => null, inbox = () => ({ connected: false }), projectNames = new Map(), ephemeral = () => null, onboarding = () => false } = {}, preview = true) {
+  const { catalog } = store, full = new WeakMap(), brief = new WeakMap(), liveCards = new WeakSet()
   const names = projectNames instanceof Map ? projectNames : new Map()
   function card(c) {
     const it = full.get(c)
-    if (it?.versions.every(v => v.picked === (catalog.words.get(v.v).picked ?? null))) return it
+    if (it && !liveCards.has(c) && it.versions.every(v => v.picked === (catalog.words.get(v.v).picked ?? null) && !ephemeral(v.v))) return it
+    let hasLive = false
     const made = {...c,versions:c.versions.map(v => {
       const { at, text, choices = null, picked = null, drawing = null, say } = catalog.words.get(v.v)
-      return {...v,at,words:words(text),choices,picked,drawing:sketch(drawing),say:Boolean(say)}
+      const live = ephemeral(v.v)
+      if (live) hasLive = true
+      return {...v,at,words:words(text),choices,picked,drawing:sketch(live ?? drawing),say:Boolean(say)}
     })}
+    if (hasLive) liveCards.add(c); else liveCards.delete(c)
     full.set(c,made)
     return made
   }
@@ -103,12 +107,13 @@ export function views(store, files, picture, { work = new Map(), waiting = new M
       now:mask(p.now || ''),picture:p.pic ?? image(p.cover)}))
     const kept = [...catalog.kept?.values() ?? []].reverse().map(k => ({...k,name:mask(k.name)}))
     const view = {type:'view',preview,snapshot:{n:state.n,cards,devices},targets,
-      projects,kept,work:[...work.values()],usage:usage(store.events,left),model:model(),weather:weather(),inbox:inbox(),look:files.look?.(),
+      projects,kept,work:[...work.values(),...extraWork()],usage:usage(store.events,left),model:model(),weather:weather(),inbox:inbox(),look:files.look?.(),
       voice:files.voice?.hears ? Boolean(files.voice.hears()) : (available() || Boolean(files.voice?.connected())),
       speaks:files.voice?.practice?.() ? 'practice' : Boolean(files.voice?.connected()),
       voicePending:Boolean(files.voice?.pending?.()),
+      ...(onboarding() ? {onboarding:true} : {}),
       waiting:[...waiting.values()].map(({id,kind,text,detail,until,since,choices}) => ({id,kind,text:mask(text),detail:detail && mask(detail),until,since,choices}))}
-    if (sent) for (const part of ['projects','kept','work','waiting','usage','model','weather','inbox','look']) {
+    if (sent) for (const part of ['projects','kept','work','waiting','usage','model','weather','inbox','look','onboarding']) {
       const json = JSON.stringify(view[part])
       if (sent[part] === json) delete view[part]
       sent[part] = json

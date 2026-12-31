@@ -28,6 +28,7 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
   function go(to) {
     mode = el.dataset.mode = to;
     page.classList.toggle('speaking', to === 'speaking');
+    if (to !== 'rest' && passing) { clearTimeout(passing); passing = 0; trouble = ''; }
     if (to === 'rest') {
       if (!open || !hasDraft()) { field.value = ''; field.style.height = ''; room(0); }
       if (!open || document.activeElement !== field) rest();
@@ -140,7 +141,7 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
     sending(on) { mic.classList.toggle('sending', on); },
     late(how) { late = how; paint(); },
     // A short answer to a tap, and then it is quiet again.
-    tell(text, ms = 3200) { trouble = text; paint(); clearTimeout(passing); passing = setTimeout(() => { if (trouble === text) { trouble = ''; paint(); } }, ms); },
+    tell(text, ms = 3200) { clearTimeout(passing); passing = 0; trouble = text; paint(); if (text) passing = setTimeout(() => { passing = 0; if (trouble === text) { trouble = ''; paint(); } }, ms); },
     show({ home, voice, open: isOpen = false, placeholder = '' }) {
       canSpeak = Boolean(voice);
       const wasOpen = open;

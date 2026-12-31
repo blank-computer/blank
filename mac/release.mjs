@@ -1,7 +1,7 @@
 // A channel is one small signed description beside a file of regular files.
 // Make one with node mac/release.mjs early FOLDER NOTES.json < PRIVATE.pem
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
-import { constants, createReadStream, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs'
+import { constants, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync, gunzipSync } from 'node:zlib'
@@ -154,7 +154,7 @@ export function build(root, out, channel, notes, key, {requireProvider = false} 
   return release
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [channel,folder,notes,dist] = process.argv.slice(2)
   if (!notes) throw Error('node mac/release.mjs early|steady FOLDER NOTES.json [DIST_DIR] < PRIVATE.pem')
   build(resolve(dist ?? join(import.meta.dirname,'..')),resolve(folder),channel,JSON.parse(readFileSync(notes)),createPrivateKey(readFileSync(0)),{requireProvider:true})

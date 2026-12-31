@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, existsSync, readFileSync, realpathSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { randomBytes, createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -9,8 +9,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { empty } from '../core/state.mjs'
 import { serve } from './server.mjs'
 import { digestTree } from '../mac/boot.mjs'
+import { savedOrigin } from '../mac/phone.mjs'
 import { snapshot, updates } from '../mac/update.mjs'
 import { onboarding } from '../plugins/onboarding/index.mjs'
+import { probeAntigravity } from './pi/antigravity.mjs'
 
 const root = resolve(import.meta.dirname,'..')
 // A transaction is released by the OS even after a crash. No conversation data here.
@@ -27,11 +29,12 @@ export function invite(home) {
   return '/pair#' + code
 }
 export async function start({home = process.env.BLANK_HOME || join(homedir(),'.blank'), port = Number(process.env.BLANK_PORT || 5070),
-  ui = process.env.BLANK_UI || 'cards', origin = process.env.BLANK_ORIGIN || undefined, discover, probe = false, managed = false} = {}) {
+  ui = process.env.BLANK_UI || 'cards', origin = process.env.BLANK_ORIGIN || undefined, discover, probe = false, managed = false, phone, antigravity} = {}) {
   if (ui !== 'plain' && !/^[a-z][a-z0-9-]*$/.test(ui)) throw Error('Unknown interface')
   const page = ui === 'plain' ? null : join(root,'plugins',ui,'page')
   if (page && !existsSync(join(page,'index.html'))) throw Error(`Missing interface: ${ui}`)
   home = resolve(home)
+  const resolvedOrigin = origin ?? savedOrigin(home)
   const dir = join(home,'threads/one'), meta = join(dir,'meta.json'), log = join(dir,'log.jsonl')
   mkdirSync(home,{recursive:true,mode:0o700})
   if (!existsSync(meta) && readdirSync(home).some(x => x !== 'writer.lock' && !(probe && x === 'plugins'))) throw Error('Use an empty BLANK_HOME. Existing installations need a separate migration.')
@@ -44,16 +47,17 @@ export async function start({home = process.env.BLANK_HOME || join(homedir(),'.b
       writeFileSync(meta,JSON.stringify({format:3,cwd:join(home,'work'),mode:'auto'}),{mode:0o600,flag:'wx'})
     }
     for (const folder of [join(home,'work'),join(home,'pairing'),join(dir,'uploads'),join(dir,'shown')]) mkdirSync(folder,{recursive:true,mode:0o700})
-    const setup = onboarding(dir,ui,discover)
+    const agyProbe = typeof antigravity === 'function' ? antigravity : antigravity ? () => probeAntigravity({cwd:join(home,'work'),...antigravity}) : undefined
+    const setup = onboarding(dir,ui,discover,undefined,undefined,undefined,agyProbe)
     setup.managed = managed
-    const app = serve(home,() => ({state:empty,words:new Map(),targets:new Map()}),origin,setup,page)
+    const app = serve(home,() => ({state:empty,words:new Map(),targets:new Map()}),resolvedOrigin,setup,page,{phone,...(antigravity && typeof antigravity === 'object' ? {antigravity} : {})})
     try { app.http.listen({host:'127.0.0.1',port}); await once(app.http,'listening') }
     catch (e) { await app.close(); throw e }
     const url = 'http://127.0.0.1:' + app.http.address().port
-    return {app,url,link:(origin ?? url) + invite(home),async close(){try{await app.close()}finally{lock.close()}}}
+    return {app,url,link:(resolvedOrigin ?? url) + invite(home),async close(){try{await app.close()}finally{lock.close()}}}
   } catch (e) { lock.close(); throw e }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.umask(0o077)
   if (process.argv[2] === '--probe') {
     if (!process.env.BLANK_HOME || existsSync(join(process.env.BLANK_HOME,'threads'))) throw Error('A probe needs a scratch home')

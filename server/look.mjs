@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { readDrawing, writeDrawing } from '../core/drawing.mjs'
 import { letters } from '../plugins/cards/page/mark.mjs'
 
@@ -17,9 +17,19 @@ const MORE = ['tray','room']
 const FONTS = Object.fromEntries(['fraunces','fredoka','newsreader','dmsans','instrument','geistmono'].map(n => [n,n + '.woff2']))
 // A drawing is laid out by the widths of Inter Tight. Wider letters stand a little smaller in it, and so do the widest among words.
 const DRAWN = {newsreader:100,dmsans:94,instrument:95,geistmono:80}, SMALL = {geistmono:' size-adjust: 93%;'}
-export const THEMES = readdirSync(LOOKS).filter(f => f.endsWith('.json')).map(f => basename(f,'.json')).sort()
 export const WALLS = ['plain','hills','tide','sun','dots','garden']
 const DEPTHS = ['soft','flat','thick','none','ink'], PARTS = ['lines','tiles','open'], SIGNS = ['drawn','plain','words']
+// Existing installs whose look.json still names a theme from before they were removed keep the exact look they had.
+const RETIRED = {
+  lemon:{colours:{ground:'#F8F7CF',sheet:'#FCFBE0',tray:'#E8E695',ink:'#25250A',soft:'#4A4A1A',accent:'#D0003A'},type:{weight:600},parts:'lines',signs:'plain',corners:1,depth:'soft'},
+  blush:{colours:{ground:'#FFEDF3',sheet:'#FFF3F7',tray:'#FFCFDF',ink:'#3A0A1E',soft:'#74364E',accent:'#C80038'},type:{weight:600},parts:'lines',signs:'plain',corners:1,depth:'soft'},
+  mint:{colours:{ground:'#E9F8E7',sheet:'#F1FBEF',tray:'#C6E9C4',ink:'#0D2A14',soft:'#365A3E',accent:'#CC0038'},type:{weight:600},parts:'lines',signs:'plain',corners:1,depth:'soft'},
+  plum:{colours:{ground:'#2B171A',sheet:'#61343D',tray:'#492A30',ink:'#FFECEF',soft:'#E9C9CF',accent:'#FF8A78'},type:{weight:600},parts:'lines',signs:'plain',corners:1,depth:'soft'},
+  graphite:{colours:{ground:'#1C1C1D',sheet:'#414143',tray:'#353537',ink:'#F5F4F4',soft:'#C6C3C2',accent:'#FF7A98'},type:{weight:600},parts:'lines',signs:'plain',corners:1,depth:'soft'},
+  night:{colours:{ground:'#10141C',sheet:'#1F2530',ink:'#F1EEE7',soft:'#A9ACB4',accent:'#F2B35B'},wallpaper:'tide',corners:0.9,depth:'soft',motion:1.25},
+  library:{colours:{ground:'#EFE7D8',sheet:'#FBF7EE',ink:'#1F2A24',soft:'#59594B',accent:'#A63D2A'},type:{titles:'fraunces',words:'fraunces'},wallpaper:'garden',corners:0.12,depth:'flat',motion:1.1},
+  playroom:{colours:{ground:'#CFEBF5',sheet:'#FFFFFF',ink:'#22264F',soft:'#474C78',accent:'#D1430F'},type:{titles:'fredoka',words:'fredoka'},wallpaper:'hills',corners:1.2,depth:'thick',motion:0.85},
+}
 
 /* Colour. */
 const rgb = c => [1,3,5].map(i => parseInt(c.slice(i,i + 2),16))
@@ -109,7 +119,6 @@ function fontFile(dir, name) {
   if (data.toString('latin1',0,4) !== 'wOF2') no(`names ${name}, which is no woff2 font`)
   return file
 }
-const theme = name => JSON.parse(readFileSync(join(LOOKS,name + '.json'),'utf8'))
 // {look, wrong}: the whole look, and what in it could not be used, each with its reason.
 export function check(given, dir) {
   const look = structuredClone(PLAIN), wrong = []
@@ -121,8 +130,12 @@ export function check(given, dir) {
   }
   const {contract,theme:base,...parts} = given
   if (base !== undefined) {
-    if (THEMES.includes(base)) { const {about,...of} = theme(base); Object.assign(look,of); look.type = {...PLAIN.type,...of.type}; look.theme = base }
-    else wrong.push(`theme is one of ${THEMES.join(', ')}`)
+    if (Object.hasOwn(RETIRED,base)) {
+      const of = RETIRED[base]
+      Object.assign(look,structuredClone(of))
+      look.colours = {...PLAIN.colours,...of.colours}
+      look.type = {...PLAIN.type,...of.type}
+    } else wrong.push(`unknown theme ${base}`)
   }
   for (const part of Object.keys(parts)) if (!Object.hasOwn(CHECK,part)) wrong.push(`there is no part ${part}`)
   // Colours first: a wallpaper is judged against them.
@@ -235,10 +248,10 @@ export function css(look, mark = '') {
 
 /* Keeping it, and showing it. */
 const drawingWords = 'only g, path, rect, circle, ellipse, line, polyline, polygon and text with plain attributes, no ids, url(), images or styles'
-const TOOL = {name:'look',description:'Read or change how this whole place looks and what it is called. All of it is the person’s own: their name for it, the icon, the wallpaper behind the tray, colours, letters, corners, depth and motion. Use it when they ask, or say what they like. Send only what changes; it shows at once on every screen. Without anything it says how it is now. A wrong part is refused with the reason and nothing is changed. Afterwards say in one line what changed.',
+const TOOL = {name:'look',description:'Read or change how this whole place looks and what it is called. All of it is the person’s own: their name for it, the icon, the wallpaper behind the tray, colours, letters, corners, depth and motion. blank ships plain light grey; make any look they ask for from their own words. Use it when they ask, or say what they like. Send only what changes; it shows at once on every screen. Without anything it says how it is now. A wrong part is refused with the reason and nothing is changed. Afterwards say in one line what changed.',
   inputSchema:{type:'object',properties:{
     name:{type:'string',description:'What they call it, 1 to 24 letters.'},
-    theme:{type:'string',enum:['plain',...THEMES],description:'A finished look to begin from: ' + THEMES.map(n => `${n}: ${theme(n).about}`).join(' ') + ' plain is how it came. It replaces colours, letters and all else, and keeps name and icon.'},
+    reset:{type:'boolean',description:'Set true to return colours, wallpaper, type, corners, depth, parts, signs, air, width and motion to plain light grey, keeping name and icon.'},
     wallpaper:{type:'string',description:`${WALLS.join(', ')}, drawn in the look’s colours. Or inline SVG of your own for viewBox 0 0 1000 1000, ${drawingWords}. A phone shows its middle and a laptop its lower part, the tray covers the centre, and words lie on it: use colours close to the ground.`},
     icon:{type:'string',description:`Inline SVG for viewBox 0 0 100 100, filled to its edges, ${drawingWords}. An empty string: the first letter of the name.`},
     colours:{type:'object',description:'Any of ground (the room), sheet (cards), ink (words), soft (quieter words), accent, and if wanted tray (Home’s sheet) and room (words that stand on the ground, where ink cannot be read), each #RRGGBB, tray and room also null. Dark looks have a dark ground and sheet and a light ink. Words need 4.5 to 1 and the accent 3 to 1.',properties:Object.fromEntries([...Object.keys(PLAIN.colours).map(k => [k,{type:'string'}]),...MORE.map(k => [k,{type:['string','null']}])]),additionalProperties:false},
@@ -277,11 +290,16 @@ export function looks(home, changed = () => {}) {
     read()
     changed()
   }
-  function change({theme:base,...parts}) {
+  function change({reset,...parts}) {
     const {given,wrong} = read(), old = given ?? {}
     if (!given && wrong.length) throw Error(`${wrong[0]}. Mend or remove plugins/look/look.json first.`)
     let next = {...old,contract:CONTRACT}
-    if (base !== undefined) { next = {contract:CONTRACT,...(old.name && {name:old.name}),...(old.icon && {icon:old.icon}),...(base !== 'plain' && {theme:base})} }
+    if (reset) { next = {contract:CONTRACT,...(old.name && {name:old.name}),...(old.icon && {icon:old.icon})} }
+    else if (old.theme && Object.hasOwn(RETIRED,old.theme) && Object.keys(parts).some(k => k !== 'name' && k !== 'icon' && parts[k] !== undefined)) {
+      const base = structuredClone(RETIRED[old.theme])
+      delete next.theme
+      next = {...base,...next,colours:{...base.colours,...(next.colours ?? {})},...(base.type || next.type ? {type:{...(base.type ?? {}),...(next.type ?? {})}} : {})}
+    }
     for (const [k,v] of Object.entries(parts)) {
       if (v === undefined) continue
       if (k === 'icon' && !v) delete next.icon

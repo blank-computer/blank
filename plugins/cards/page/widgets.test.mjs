@@ -44,7 +44,7 @@ globalThis.matchMedia = () => ({ matches: false });
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 
 const { details, glance, weatherView } = await import('./weather.js');
-const { mind, modelLabel, plansOf } = await import('./mind.js');
+const { markOf, mind, modelLabel, plansOf } = await import('./mind.js');
 const { shelves } = await import('./shelf.js');
 
 test('weather glance shows Choose a place when unset, pending place, and forecast when read', () => {
@@ -200,11 +200,84 @@ test('modelLabel and plansOf format active model fallback and non-expired plans 
   assert.equal(modelLabel(null), 'Model');
   assert.equal(modelLabel('claude-code/claude-opus-4-6'), 'Opus 4.6');
   assert.equal(modelLabel('openai-codex/gpt-6.3-astra'), 'GPT 6.3 Astra');
+  assert.ok(markOf('antigravity').includes('<svg'), 'antigravity provider has Google mark');
+  assert.ok(markOf('antigravity/gemini-3-pro-high').includes('<svg'), 'antigravity model id has Google mark');
   const plans = plansOf([
     { id: 'claude-code', name: 'Claude', windows: [{ name: 'Week', used: 0.12, resets: now + 3600_000 }, { name: '5 hours', used: 0.5, resets: now - 1000 }] },
     { id: 'google', name: 'Gemini', windows: [] },
   ], now);
   assert.deepEqual(plans, [{ id: 'claude-code', name: 'Claude', spans: [{ name: 'Week', left: 88, resets: now + 3600_000 }] }]);
+});
+
+test('mind view handles Gemini absent, signed-out, and consent for sharing earlier conversation', async () => {
+  const now = Date.UTC(2026, 5, 10, 4, 0);
+  const claude = { id: 'claude-code/opus-5', name: 'Opus 5', provider: 'claude-code', service: 'Claude', usual: true, no: null };
+  const gemini = { id: 'antigravity/gemini-3-pro-high', name: 'Gemini 3 Pro (High)', provider: 'google', service: 'Gemini', usual: true, no: null };
+
+  // 1. Absent: shows Google download page, never installs silently
+  const elAbs = new El('div');
+  const vAbs = mind({
+    el: elAbs, about: { now: () => now }, leave: () => new El('button'),
+    async fetch() { return { ok: true, status: 200, json: async () => ({ model: claude.id, models: [claude], next: null, stayed: null, busy: false, antigravity: { status: 'absent', share: false, hasHistory: false } }) }; },
+  });
+  vAbs.show({ model: claude.id, work: [] }, true);
+  await new Promise(r => setTimeout(r, 10));
+  assert.match(elAbs.textContent, /Gemini/);
+  assert.match(elAbs.textContent, /antigravity\.google\/download/);
+  assert.match(elAbs.textContent, /never installs it for you/);
+
+  // 2. Signed out: says how to sign in
+  const elOut = new El('div');
+  const vOut = mind({
+    el: elOut, about: { now: () => now }, leave: () => new El('button'),
+    async fetch() { return { ok: true, status: 200, json: async () => ({ model: claude.id, models: [claude], next: null, stayed: null, busy: false, antigravity: { status: 'signed-out', share: false, hasHistory: false } }) }; },
+  });
+  vOut.show({ model: claude.id, work: [] }, true);
+  await new Promise(r => setTimeout(r, 10));
+  assert.match(elOut.textContent, /not signed in yet/);
+  assert.match(elOut.textContent, /agy/);
+
+  // 3. Ready with history & share off: tapping Gemini asks once, says what goes to Google, yes shares, stop revokes
+  const elReady = new El('div');
+  const posts = [];
+  let current = claude.id, share = false;
+  const vReady = mind({
+    el: elReady, about: { now: () => now }, leave: () => new El('button'),
+    async fetch(path, opts) {
+      if (opts?.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        posts.push([path, body]);
+        if (typeof body.share === 'boolean') share = body.share;
+        if (body.model) current = body.model;
+      }
+      return { ok: true, status: 200, json: async () => ({ model: current, models: [claude, gemini], next: null, stayed: null, busy: false, antigravity: { status: 'ready', share, hasHistory: true } }) };
+    },
+  });
+  vReady.show({ model: current, work: [] }, true);
+  await new Promise(r => setTimeout(r, 10));
+  assert.match(elReady.textContent, /What you say to Gemini goes to Google\./);
+  assert.match(elReady.textContent, /Earlier conversation is not shared with Google\./);
+
+  const allBtns = root => {
+    const out = [];
+    const walk = n => { for (const k of n.children) { if (k.name === 'button') out.push(k); walk(k); } };
+    walk(root);
+    return out;
+  };
+  // Tap Gemini -> shows inline consent choice, does NOT switch yet
+  await allBtns(elReady).find(b => b.at['data-model'] === gemini.id).listeners.click[0]();
+  assert.equal(posts.length, 0);
+  assert.match(elReady.textContent, /Earlier conversation is not sent unless you say yes\./);
+
+  // Say yes -> posts { model, share: true }
+  await allBtns(elReady).find(b => b.textContent.includes('Yes, share earlier conversation with Google')).listeners.click[0]();
+  assert.deepEqual(posts[0], ['/model', { model: gemini.id, share: true }]);
+  assert.match(elReady.textContent, /Earlier conversation is shared with Google\./);
+
+  // Take it back with one tap -> posts /model/share { share: false }
+  await allBtns(elReady).find(b => b.textContent.includes('Stop sharing earlier conversation')).listeners.click[0]();
+  assert.deepEqual(posts[1], ['/model/share', { share: false }]);
+  assert.match(elReady.textContent, /Earlier conversation is not shared with Google\./);
 });
 
 test('plain text sizes are at least 12px, no context window UI CSS/text remains, and no home folder or key appears in widget files', () => {

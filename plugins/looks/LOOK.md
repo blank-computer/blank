@@ -3,7 +3,7 @@
 The name, the icon and the whole look are the person's own. They live in `<home>/plugins/look/look.json`. blank never writes over that folder, and an update carries it along. Without the file, everything is as blank came.
 
 ```json
-{ "contract": 1, "name": "Olive", "theme": "night", "wallpaper": "tide", "colours": { "accent": "#7FD1AE" } }
+{ "contract": 1, "name": "Olive", "wallpaper": "tide", "colours": { "ground": "#10141C", "sheet": "#1F2530", "ink": "#F1EEE7", "soft": "#A9ACB4", "accent": "#7FD1AE" } }
 ```
 
 ## What a look may change
@@ -13,7 +13,6 @@ Every part but `contract` can be left out. A part that is wrong is as blank has 
 |---|---|
 | `name` | 1 to 24 letters, numbers, spaces or . ’ & ! + - |
 | `icon` | a drawing for 100 by 100. Without it: the first letter of the name |
-| `theme` | a finished look to begin from: `lemon`, `blush`, `mint`, `plum`, `graphite`, `night`, `library`, `playroom` |
 | `wallpaper` | `plain`, `hills`, `tide`, `sun`, `dots`, `garden`, or a drawing for 1000 by 1000 |
 | `colours` | `ground` `sheet` `ink` `soft` `accent`, each `#RRGGBB`. All other tones are made from these. If wanted also `tray` (Home’s sheet) and `room` (words that stand on the ground, where `ink` cannot be read there) |
 | `type` | `titles` and `words`: `inter`, `fraunces`, `fredoka`, `newsreader`, `dmsans`, `instrument`, `geistmono`, or a `.woff2` file in this folder, at most 600 kB. `weight` of the titles, 300 to 800, and their `size`, 1 to 1.4 |

@@ -5,7 +5,7 @@
 //   the one conversation. With `once` it is not taken up again after he speaks. `events` is the record, only to read.
 //
 // `ref` is written in the record with the words. What has its ref there is never said again, whatever restarted.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import pkg from '../package.json' with { type:'json' }
@@ -30,7 +30,7 @@ async function load(home,dir,file) {
 
 // Run separately with read access to the copy, no writes, commands or sign-ins.
 // Returns only fixed diagnostic codes — never raw plugin exception text or private settings.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const home = process.env.BLANK_HOME, plugins = join(home,'plugins'), failures = []
   const allowed = allowedMethods()
   for (const name of readdirSync(plugins).sort()) {

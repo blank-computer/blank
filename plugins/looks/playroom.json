@@ -1,9 +1,0 @@
-{
-  "about": "Round letters, thick edges and sunny colours, quick to answer. For playful people.",
-  "colours": { "ground": "#CFEBF5", "sheet": "#FFFFFF", "ink": "#22264F", "soft": "#474C78", "accent": "#D1430F" },
-  "type": { "titles": "fredoka", "words": "fredoka" },
-  "wallpaper": "hills",
-  "corners": 1.2,
-  "depth": "thick",
-  "motion": 0.85
-}

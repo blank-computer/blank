@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openModels, available } from '../../server/pi/engine/models.mjs'
+import { probeAntigravity } from '../../server/pi/antigravity.mjs'
 import { available as hears } from '../../server/voice/transcribe.mjs'
 import { hello } from './hello.mjs'
 import { beginStart } from './talk.mjs'
@@ -30,11 +31,25 @@ const opener = id => new Promise((done,fail) => {
   execFile(cmd,args,{timeout:15000},error => error ? fail(error) : done())
 })
 
-export function onboarding(dir, ui = 'cards', discover = async () => available(await openModels()), piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, quiet = process.env.BLANK_APP ? quietSignIn({terminal:opener}) : null) {
+export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, quiet = process.env.BLANK_APP ? quietSignIn({terminal:opener}) : null, agy) {
   const file = join(dir,'meta.json'), meta = JSON.parse(readFileSync(file,'utf8'))
+  const piDiscover = discover ?? (async () => available(await openModels()))
+  const agyProbe = agy ?? (discover === undefined ? () => probeAntigravity() : null)
   let options = new Set(), looking = null, failed = null
   // Looked for as blank starts, so that they are there when the page asks. Two windows that ask share one look.
-  const look = () => looking ??= Promise.resolve().then(discover).finally(() => { looking = null })
+  const look = () => looking ??= Promise.resolve().then(async () => {
+    const [piRes, agyRes] = await Promise.all([
+      Promise.resolve().then(piDiscover).then(list => ({ ok: true, list }), err => ({ ok: false, err })),
+      agyProbe ? Promise.resolve().then(agyProbe).catch(() => ({ status: 'absent', models: [] })) : Promise.resolve(null),
+    ])
+    const agyModels = (agyRes?.models ?? []).map(m => [m.id, `${m.name} (Gemini)`])
+    if (!piRes.ok && !agyModels.length) throw piRes.err
+    const base = piRes.ok ? piRes.list : []
+    const seen = new Set(base.map(([key]) => key))
+    const merged = [...base, ...agyModels.filter(([key]) => !seen.has(key))]
+    const antigravity = agyRes?.status ?? (merged.some(([key]) => key.startsWith('antigravity/')) ? 'ready' : 'absent')
+    return { models: merged, antigravity }
+  }).finally(() => { looking = null })
   let early = meta.model ? null : look()
   early?.catch(() => {})
   // What came of signing in at Google, for the browser it was done in, which may not be the one blank is open in.
@@ -76,11 +91,16 @@ export function onboarding(dir, ui = 'cards', discover = async () => available(a
       if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),quiet:Boolean(quiet),way:this.ready ? null : savedWay()})
       if (get && route === '/onboarding/models') {
         if (this.ready) return status(409)
-        let models
-        try { const first = early; early = null; models = rankModels(await (first ?? look())) } catch { return status(503) }
+        let models, antigravity
+        try {
+          const first = early; early = null
+          const found = await (first ?? look())
+          models = rankModels(found.models)
+          antigravity = found.antigravity
+        } catch { return status(503) }
         if (this.ready) return status(409)
         options = new Set(models.map(([key]) => key))
-        return status(200,{models,pi:models.length > 0 || await piThere()})
+        return status(200,{models,pi:models.length > 0 || await piThere(),antigravity})
       }
       if (get && route === '/onboarding/sign-in') return quiet ? status(200,quiet.state()) : status(404)
       const {knows} = this, on = /^127\.0\.0\.1:\d+$/.test(req.headers.host ?? '') && 'http://' + req.headers.host

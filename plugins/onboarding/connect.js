@@ -4,7 +4,7 @@ import { h, icon } from '/bits.js';
 import { marks } from '/marks.js';
 import { called } from '/look.js';
 
-export const PROVIDERS = { 'claude-code': 'Claude', anthropic: 'Claude', 'openai-codex': 'ChatGPT', openai: 'OpenAI' };
+export const PROVIDERS = { 'claude-code': 'Claude', anthropic: 'Claude', 'openai-codex': 'ChatGPT', openai: 'OpenAI', antigravity: 'Gemini', google: 'Gemini' };
 const PERSONAL = 'https://console.cloud.google.com/auth/overview/personal', API = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
 const draw = (d, more = '') => { const it = h('span.sign'); it.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/>${more}</svg>`; return it; };
 const SIGN = {

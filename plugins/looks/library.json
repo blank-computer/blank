@@ -1,9 +1,0 @@
-{
-  "about": "Paper, ink and a serif. Square corners and thin lines, nothing floats. For readers.",
-  "colours": { "ground": "#EFE7D8", "sheet": "#FBF7EE", "ink": "#1F2A24", "soft": "#59594B", "accent": "#A63D2A" },
-  "type": { "titles": "fraunces", "words": "fraunces" },
-  "wallpaper": "garden",
-  "corners": 0.12,
-  "depth": "flat",
-  "motion": 1.1
-}

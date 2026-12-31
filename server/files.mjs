@@ -81,13 +81,16 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
   const mac = s => createHmac('sha256', secret).update(s).digest('hex').slice(0, 32)
   // A browser keeps cookies by computer and not by port, so each home has a name of its own and two of them on one computer
   // never sign each other out.
+  const getOrigin = typeof origin === 'function' ? origin : () => origin
   const cookie = 'blank-' + mac('cookie').slice(0,8) + '=' + mac('paired-browser')
   const paired = req => equal(req.headers.authorization, 'Bearer ' + secret) ||
     (req.headers.cookie ?? '').split(/; */).some(x => equal(x, cookie))
   function once(code) {
-    const file = join(home,'pairing',createHash('sha256').update(code).digest('hex'))
+    const hash = createHash('sha256').update(code).digest('hex')
+    const file = join(home,'pairing',hash)
     if (Date.now() - (statSync(file,{throwIfNoEntry:false})?.mtimeMs ?? 0) > 3600_000) return false
     unlinkSync(file)
+    widgets.onPair?.(hash)
     return true
   }
   function upload(id) {
@@ -108,7 +111,7 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
   const asked = new Set()
   async function look(a) {
     asked.add(a)
-    const [,frame] = await opens(a,origin) || []
+    const [,frame] = await opens(a,getOrigin()) || []
     if (frame === undefined ? games.delete(a) : games.get(a) !== frame && games.set(a,frame)) changed()
     return frame !== undefined
   }
@@ -194,11 +197,22 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
       if (req.method === 'POST' && route === '/model') {
         const brain = widgets.brain?.()
         if (!brain) return json(res,{error:'not ready'},503)
-        const { model } = JSON.parse(await body(req,4096))
-        try { await brain.pick(String(model)) } catch (error) {
+        const { model, share } = JSON.parse(await body(req,4096))
+        try {
+          if (typeof share === 'boolean') await brain.share(share)
+          await brain.pick(String(model))
+        } catch (error) {
           if (error instanceof RangeError) return json(res,{error:error.message},409)
           throw error
         }
+        return json(res,await brain.look())
+      }
+      if (req.method === 'POST' && route === '/model/share') {
+        const brain = widgets.brain?.()
+        if (!brain) return json(res,{error:'not ready'},503)
+        const { share } = JSON.parse(await body(req,4096))
+        if (typeof share !== 'boolean') return json(res,{error:'share must be true or false'},400)
+        await brain.share(share)
         return json(res,await brain.look())
       }
       if (req.method === 'POST' && route === '/weather/place') {

@@ -1,4 +1,4 @@
-import { constants, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +6,7 @@ import { createModels } from '@earendil-works/pi-ai/models'
 import { fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { execFile } from 'node:child_process'
 import { createEngine } from './pi/engine/durable.mjs'
+import { isAntigravityModel, recordAccount, withAntigravity } from './pi/antigravity.mjs'
 import { BARE, HELPER } from './pi/engine/helper.mjs'
 import { door } from './door.mjs'
 import { observed, current, unread, lately } from '../core/state.mjs'
@@ -20,7 +21,7 @@ import { readDrawing, writeDrawing } from '../core/drawing.mjs'
 import { MOST } from './voice/elevenlabs.mjs'
 import { nameOf } from './look.mjs'
 import { clean, drawing as drawingOf, PICTURE, pictureOf } from './understand.mjs'
-import { talk, voiceNow } from '../plugins/onboarding/talk.mjs'
+import { CONNECTORS, connectGatherFixed, connectMemoryFixed, connectScanFixed, phoneStepsFixed, talk, voiceNow, withIntro } from '../plugins/onboarding/talk.mjs'
 
 const tool = (name, description, fields, more) => ({ name, description, inputSchema: { type:'object',
   properties:{...Object.fromEntries(fields.split(' ').map(k => [k,{type:'string'}])),...more} } })
@@ -36,7 +37,7 @@ const tools = [
   tool('remind','Remind him at a set time. at: his local time as 2027-04-10T09:00. text: the whole card he will read then, its first line naming the subject. At that time blank itself makes the card, without a model. With nothing: the reminders still to come. cancel: the id of one that is no longer needed.','at text cancel'),
   tool('worker','Hand out one job. what: the few words he sees while it runs. brief: everything the helper needs, since it knows nothing of this conversation. Its result arrives later as a message. A helper that fails says why and what it had finished.','what brief'),
   tool('known','What you know of this person: from their mail, past chats and work, and from what they told you. With nothing: the notes as they are. When they correct what you understood, or tell you something lasting about themselves, send all four again, changed: text, the whole notes, with each thing they said themselves on a line that begins with THEY SAID; words, the back of the card, at most 360 characters, its first line a short bold sentence that says what you changed; front, its front; say, what a voice tells with it, at most 380 characters. The card is then new, so make no other, and closing words are not read. Only text: the notes change and no card is made. An empty text forgets it all.','text words say',{front:{type:'object',properties:{you:{type:'string',description:'What they do, said to them, at most 24 characters.'},next:{type:'array',description:'The two or three things that come next, soonest first, and before them somebody who needs an answer this week. when: like 5 Jan, This week, or empty. what: at most 24 characters.',items:{type:'object',properties:{when:{type:'string'},what:{type:'string'}},required:['what']}},picture:{type:'string',description:'Only when the picture there is no longer fits what they do: the one thing that stands for it, ' + PICTURE}},required:['you','next']}}),
-  tool('setup','Bring up a step of the way in again, on the screen they are at: connect (what is connected, and Gmail), chats (their past chats with other AIs), work (where their work lives), voice. Only when they ask for it, or for what it gives. There they can also take something back. It answers with what is connected already: say that first when it is what they asked for.','step',{done:{type:'array',items:{type:'string'}}}),
+  tool('setup','Guide the start or bring up a setup screen: connect (explain memory, scan what is on this computer, gather with yes/exclusions, note an unavailable source, or open /connect for Gmail), chats, work, voice, or phone (check Tailscale, show fixed phone steps/addresses, or put a single-use phone code on a card). For fixed privacy/reading/phone cards, pass an optional short `intro` and `drawing` — blank puts the fixed words on the same card without rewording them.','step',{action:{type:'string',enum:['explain','scan','gather','steps','pair'],description:'With step="connect": explain (memory explainer card), scan (list what is there, nothing read yet), or gather (copy & read after yes). With step="phone": steps (fixed Tailscale/app steps) or pair (single-use QR code).'},intro:{type:'string',description:'Optional short reaction/introduction placed before fixed words on the same card.'},drawing:{type:'string',description:'Optional SVG drawing for the front of a fixed card (same rules as card.drawing).'},excludeApps:{type:'array',items:{type:'string'},description:'With step="connect", action="gather": app ids or names to leave out (e.g. ["codex"]).'},excludeFolders:{type:'array',items:{type:'string'},description:'With step="connect", action="gather": folder names or paths to leave out.'},note:{type:'string',description:'With step="connect": record something the person wants connected that blank cannot connect yet.'},phone:{type:'string',enum:['iphone','android'],description:'With step="phone": which phone they use.'},check:{type:'boolean',description:'With step="phone": check whether Tailscale is ready on this computer without making a code card yet.'},missing:{type:'string',description:'With step="phone", action="steps": missing Tailscale status from check.'},message:{type:'string',description:'With step="phone", action="steps": exact Tailscale message from check.'},done:{type:'array',items:{type:'string'},description:'Start steps completed: name, connect, phone, or all.'},skipped:{type:'array',items:{type:'string'},description:'Start steps skipped: name, connect, phone, or all.'}}),
   tool('stop','Stop a running helper by its id. Answers with what it had finished; nothing arrives later.','id')
 ]
 const bash = command => fauxAssistantMessage([fauxToolCall('bash',{command})],{stopReason:'toolUse'})
@@ -100,7 +101,7 @@ function pretend(all) {
 }
 
 // `more`: the tools his plugins bring.
-export function mind(home, store, online, publish, more = [], times, places = () => [], connected = () => null) {
+export function mind(home, store, online, publish, more = [], times, places = () => [], connected = () => null, phoneTools = null, extras = {}) {
   const talking = talk(home)
   const prompts = [], work = new Map(), waiting = new Map(), recent = store.events.slice()
   let active, again, later, started = false, opened = false, closing = false, answering = Promise.resolve(), activity = 0
@@ -315,16 +316,132 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       return got.status === 'done' ? got.text : null
     } finally { clearTimeout(timeout); work.delete(id); if (!closing) publish() }
   }
-  async function setup({step, done}) {
+  function putFixedCard(key, fixed, { intro, drawing: rawDrawing } = {}) {
+    const joined = withIntro(intro, fixed)
+    let front
+    if (rawDrawing !== undefined && rawDrawing !== null && rawDrawing !== '') {
+      front = writeDrawing(readDrawing(rawDrawing))
+      readDrawing(front)
+    }
+    const old = find(key), v = store.seq + ':0'
+    const speaks = voiceNow(home).speaks
+    const say = speaks ? joined.say : undefined
+    store.commit(
+      { type:'message', role:'assistant', text:joined.text, cards:[{ key, at:[0,joined.text.length], topic:null, drawing:front, say }], previewPrompt:active.seq },
+      [{ type:'put', key, base:old ? current(old).v : null, project:null, v, made:false, target:null, ...newest() }]
+    )
+    publish()
+    return { key, v, text:joined.text }
+  }
+  async function setup({step, action, intro, drawing: rawDrawing, excludeApps, excludeFolders, note, phone, check, missing, message, done, skipped}) {
+    const progressed = () => { if (active) active.onboardProgressed = true }
     if (done !== undefined) {
       const recorded = talking.mark(done)
+      progressed()
+      if (!step && skipped === undefined) return recorded
+    }
+    if (skipped !== undefined) {
+      const recorded = talking.mark(skipped, 'skipped')
+      progressed()
       if (!step) return recorded
     }
     hush()
+    if (step === 'connect' && (action || note !== undefined)) {
+      const appName = nameOf(home), knows = phoneTools?.knows
+      if (talking.active() && talking.currentStep() === 'name') {
+        throw Error('Stay in order: finish or skip name before connect.')
+      }
+      if (note !== undefined) {
+        const res = talking.noteWanted(note)
+        progressed()
+        return { ...res, available: CONNECTORS.filter(c => c.available).map(c => c.name), message: `${appName} cannot connect ${res.noted} yet. It has been noted.` }
+      }
+      if (action === 'explain') {
+        const cardRes = putFixedCard('connect-memory', connectMemoryFixed({ name: appName }), { intro, drawing: rawDrawing })
+        talking.setConnect({ stage: 'explain' })
+        progressed()
+        return { ok:true, card:cardRes.key, stage:'explain', note:'The fixed memory explainer is now on the card. Do not make another card for this turn.' }
+      }
+      if (action === 'scan') {
+        if (!knows) throw Error('connect state unavailable')
+        const st = await knows.state()
+        const reader = knows.reader()
+        const readerName = reader?.name || 'your chosen model'
+        const fixed = connectScanFixed({ name: appName, apps: st.chats.apps, folders: st.folders, readerName })
+        const cardRes = putFixedCard('connect-scan', fixed, { intro, drawing: rawDrawing })
+        talking.setConnect({ stage: fixed.empty ? 'else' : 'scan' })
+        progressed()
+        return { ok:true, card:cardRes.key, stage:fixed.empty ? 'else' : 'scan', found:{ apps:st.chats.apps, folders:st.folders.map(f => f.name) }, reader:readerName, readByModel:false, note:'What was found is now on the card, and nothing has been read by a model yet. Do not make another card for this turn.' }
+      }
+      if (action === 'gather') {
+        if (!knows) throw Error('connect state unavailable')
+        const curStage = talking.state()?.connect?.stage
+        if (talking.active() && curStage !== 'scan' && curStage !== 'else') {
+          throw Error('List what is on this computer with setup({step: "connect", action: "scan"}) and get a yes before gathering.')
+        }
+        const st = await knows.state()
+        const reader = knows.reader()
+        const readerName = reader?.name || 'your chosen model'
+        const dropApps = new Set((Array.isArray(excludeApps) ? excludeApps : []).map(x => String(x).trim().toLowerCase()))
+        const dropFolders = new Set((Array.isArray(excludeFolders) ? excludeFolders : []).map(x => String(x).trim().toLowerCase()))
+        const allChats = await knows.list()
+        const outIds = allChats.filter(c => dropApps.has(c.id.toLowerCase()) || dropApps.has(c.id.split('-')[0].toLowerCase()) || dropApps.has(String(c.app).toLowerCase())).map(c => c.id)
+        const keptChats = allChats.length - outIds.length
+        if (keptChats > 0 && reader?.key) await knows.yes(outIds, reader.key)
+        const keptFolders = []
+        for (const f of st.folders) {
+          const base = basename(f.path).toLowerCase()
+          if (dropFolders.has(f.path.toLowerCase()) || dropFolders.has(f.name.toLowerCase()) || dropFolders.has(base)) continue
+          const added = knows.folder(f.path, true)
+          if (added) keptFolders.push(added)
+        }
+        const prog = knows.progress?.()
+        const fixed = connectGatherFixed({ name: appName, chatsCount: keptChats, folders: keptFolders, readerName, copied: prog?.copied ?? 0, total: prog?.total ?? keptChats })
+        const cardRes = putFixedCard('connect-gather', fixed, { intro, drawing: rawDrawing })
+        talking.setConnect({ stage: 'else' })
+        progressed()
+        return { ok:true, card:cardRes.key, stage:'else', copied:prog?.copied ?? 0, total:prog?.total ?? keptChats, chats:keptChats, folders:keptFolders, reader:readerName, available:CONNECTORS.filter(c => c.available).map(c => c.name), note:'Copying runs in the background while the start goes on. Do not make another card for this turn.' }
+      }
+      throw Error('connect action is explain, scan or gather')
+    }
+    if (step === 'phone') {
+      const appName = nameOf(home)
+      if (action === 'steps') {
+        if (talking.active() && talking.currentStep() !== 'phone') {
+          throw Error(`Stay in order: finish or skip ${talking.currentStep()} before phone.`)
+        }
+        if (!missing && !['android', 'iphone'].includes(phone)) throw Error('phone steps need phone="android"|"iphone" or missing')
+        const fixed = phoneStepsFixed({ name: appName, phone, missing, message })
+        const cardRes = putFixedCard('phone-steps', fixed, { intro, drawing: rawDrawing })
+        talking.setPhone({ stage: 'steps', ...(phone && { kind: phone }) })
+        progressed()
+        return { ok:true, card:cardRes.key, note:'The fixed phone steps are now on the card. Do not make another card for this turn.' }
+      }
+      if (!phoneTools?.connect) return { ok:false, supported:false, missing:'platform', message:'Connecting a phone is not ready on this computer yet — it comes later.' }
+      const res = await phoneTools.connect({ check: Boolean(check), phone })
+      if (check || !res.ok) {
+        if (check) { talking.setPhone({ stage: 'check' }); progressed() }
+        return res
+      }
+      const old = find('phone-pair'), v = store.seq + ':0'
+      const joined = withIntro(intro, { text: res.text, say: res.say })
+      const speaks = voiceNow(home).speaks
+      const say = speaks ? joined.say : undefined
+      store.commit(
+        { type:'message', role:'assistant', text:joined.text, cards:[{ key:'phone-pair', at:[0,joined.text.length], topic:null, drawing:res.fallbackSvg, say }], previewPrompt:active.seq },
+        [{ type:'put', key:'phone-pair', base:old ? current(old).v : null, project:null, v, made:false, target:null, ...newest() }]
+      )
+      phoneTools.showPair?.({ v, hash:res.hash, expires:Date.now() + 3600_000, drawing:res.qrSvg, used:false })
+      talking.setPhone({ stage: 'pair', kind: res.phone })
+      talking.mark('phone', 'done', { strict: false })
+      progressed()
+      publish()
+      return { ok:true, card:'phone-pair', phone:res.phone, origin:res.origin, note:'The single-use code is now on the card. Do not make another card for this turn.' }
+    }
     const to = {connect:'/connect',chats:'/connect/chats',work:'/connect/work',voice:'/voice'}[step]
-    if (!to) throw Error('step is connect, chats, work or voice')
+    if (!to) throw Error('step is connect, chats, work, voice or phone')
     if (!online(active.device)) throw Error('requested window unavailable')
-    if (['connect','chats','work'].includes(step)) talking.mark('connect')
+    if (['connect','chats','work'].includes(step)) { talking.mark('connect', 'done', { strict: false }); progressed() }
     publish({type:'go',to,device:active.device})
     return {opens:to,on:active.device,already:await connected()}
   }
@@ -412,7 +529,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     if (!offered.some(t => t.name === name)) return {text:'no such tool',error:true}
     try {
       const out = await (more.find(t => t.name === name)?.call ?? {card,open,show,keep,record,notify,remind,worker,stop,known:knows,setup}[name])(args)
-      if (name === 'look' && args && typeof args === 'object') talking.sawLook(args)
+      if (name === 'look' && args && typeof args === 'object' && talking.sawLook(args) && active) active.onboardProgressed = true
       return {text:typeof out === 'string' ? out : JSON.stringify(out)}
     }
     catch (err) {
@@ -420,13 +537,27 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       return {text:err.message,error:true}
     }
   }}
-  const engine = createEngine({root:home,...(!live ? {agentDir:home,models,subscriptions:{}} : {}),kernel,emit,mode:live ? live.mode ?? 'guarded' : 'guarded',
+  const selectedModel = recent.findLast(row => row?.type === 'model.selected')?.model
+  const piModel = recent.findLast(row => row?.type === 'model.selected' && !isAntigravityModel(row.model))?.model
+    ?? (live && !isAntigravityModel(live.model) ? live.model : (!live ? model : undefined))
+  const initialModel = selectedModel ?? (live ? live.model : model)
+  const givenPrompt = live ? opening(home,!talking.active() && !store.events.some(row => row?.type === 'prompt' && row.from === 'page')) : 'Local preview. Use the supplied tools. A requested window is unknown until it reports back.'
+  const engineMode = live ? live.mode ?? 'guarded' : 'guarded'
+  const hasPi = existsSync(join(home,'pi-durable','one.sqlite'))
+    || store.events.some(row => row?.type === 'engine.started' && !isAntigravityModel(row.model))
+    || (!isAntigravityModel(initialModel) && !store.events.some(row => row?.type === 'engine.started' && isAntigravityModel(row.model)) && store.events.some(row => row?.type === 'message'))
+  const pi = createEngine({root:home,...(!live ? {agentDir:home,models,subscriptions:{}} : {}),kernel,emit,mode:engineMode,
     ...(live && {cwd:live.cwd,effort:live.effort,onWarn:text => console.error(text)}),
-    model:recent.findLast(row => row?.type === 'model.selected')?.model ?? (live ? live.model : model),
-    resume:!process.env.BLANK_FRESH && store.events.some(row => row?.type === 'message' || row?.type === 'engine.started'),
+    model:piModel,
+    resume:!process.env.BLANK_FRESH && hasPi,
     after:recent.findLast(row => row?.entry !== undefined)?.entry,
-    prompt:live ? opening(home,!talking.active() && !store.events.some(row => row?.type === 'prompt' && row.from === 'page')) : 'Local preview. Use the supplied tools. A requested window is unknown until it reports back.',
+    prompt:givenPrompt,
   })
+  const engine = withAntigravity(pi,{root:home,cwd:live ? live.cwd : home,model:initialModel,effort:live?.effort,mode:engineMode,emit,kernel,prompt:givenPrompt,
+    enabled:Boolean((live && !process.env.BLANK_STANDIN) || extras.antigravity),
+    account:excludeId => recordAccount(store.events,{excludeSeqs:excludeId ? new Set([Number(String(excludeId).replace(/^prompt:/,''))]) : new Set()}),
+    onWarn:live ? text => console.error(text) : () => {},
+    ...(extras.antigravity ?? {})})
   // The model picked on Home. While something is being answered it waits for the end of that turn.
   let next = null, moving = null, stayed = null
   function move(id) {
@@ -460,10 +591,24 @@ export function mind(home, store, online, publish, more = [], times, places = ()
   }
   // The models to move to, and what is on now.
   async function look() {
-    return {...await engine.look(),next,stayed,busy:Boolean(active)}
+    const res = await engine.look()
+    if (res.antigravity) {
+      res.antigravity = {
+        ...res.antigravity,
+        hasHistory: store.events.some(row => row?.type === 'prompt' || (row?.type === 'message' && row.cards?.[0]?.key !== 'hello')),
+      }
+    }
+    return {...res,next,stayed,busy:Boolean(active)}
+  }
+  async function share(yes) {
+    if (typeof yes !== 'boolean') throw new RangeError('Share must be true or false.')
+    await engine.set({share:yes})
+    publish()
   }
   // Only the main conversation. Its last reading survives a restart, for the quiet source.
   let used = recent.findLast(row => row?.context?.used != null && row.type === 'usage')?.context.used ?? null
+  // What is left of his subscriptions, for Home. One that cannot be read keeps what it last said.
+  const left = new Map()
   function emit(e) {
     if (e.type === 'message' && !e.interim) {
       // Told again after a crash that came between the card and the engine's own row.
@@ -497,7 +642,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       // What broke off is not made up for in his next answer.
       if (silent() && ['error','limit'].includes(e.reason)) engine.letGo()
       store.commit({...end,previewPrompt:active.seq,answers:active.answers})
-      if (e.reason === 'done' && active?.lastStep) talking.mark('first')
+      if (active?.onboardStep) talking.recordTurn({ step: active.onboardStep, progressed: Boolean(active.onboardProgressed), error: e.reason !== 'done' })
       work.delete('one')
       askAgain(e.resets,active.device,active.door)
       if (full && prompts.every(p => p.door)) submit(goOn(active.device,{}))
@@ -513,6 +658,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       // Each completed model call gives a fresh estimate. The settled turn corrects it for edits to the window.
       if (e.type === 'usage' && e.context) used = e.context.used
       if (e.type === 'usage' && e.tokens) used = e.tokens.in + e.tokens.cache + e.tokens.out
+      if (e.type === 'usage' && e.limits?.length && e.provider) left.set(e.provider,e.limits)
       if (e.type === 'usage' && e.limits?.length || e.type === 'model.selected') publish()
     }
   }
@@ -595,7 +741,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
     const turn = active = {...p,answers}
     const told = news()
     const guide = !p.door && p.from !== 'agent' ? talking.guide() : null
-    if (guide) turn.lastStep = talking.remaining().length === 1 && talking.remaining()[0] === 'first'
+    if (guide) { turn.onboardStep = talking.currentStep(); turn.onboardProgressed = false }
     // Written before the model hears it, so that after a crash the same words are one turn again, and no newer ones.
     store.commit({type:'turn.began',prompt:p.seq,answers})
     withdraw(w => ['model','error','room'].includes(w.kind)) // asked again if it still cannot be answered
@@ -617,12 +763,10 @@ export function mind(home, store, online, publish, more = [], times, places = ()
 
     if (!carried && !closing && !await engine.prompt([{type:'text',text:JSON.stringify(context)},...p.blocks],
       {id,input:{...inputOf(p),first:1},before:before.map(b => ({id:'prompt:' + b.seq,waited:answers.includes(b.seq),
-        ...(b.at ? {blocks:[{type:'text',text:JSON.stringify({atInput:input(b.at),files:b.files,voice:b.voice})},...b.blocks],input:{...inputOf(b),first:1}} : {blocks:b.blocks,input:inputOf(b)})}))}) && !closing) watcher.takeBack(p)
+        ...(b.at ? {blocks:[{type:'text',text:JSON.stringify({atInput:input(b.at),files:b.files,voice:b.voice})},...b.blocks],input:{...inputOf(b),first:1}} : {blocks:b.blocks,input:inputOf(b)})}))}) && !closing) prompts.unshift(p)
     turn.begun = true
     giveWay()
   }
-  // What is left of his three subscriptions, for Home. One that cannot be read keeps what it last said.
-  const left = new Map()
   async function measure() {
     if (!live || closing) return
     for (const {provider,windows} of await engine.left().catch(() => [])) if (windows.length) left.set(provider,windows)
@@ -694,7 +838,7 @@ export function mind(home, store, online, publish, more = [], times, places = ()
       if (answer.status === 'done') return answer.text
     } finally { clearTimeout(timeout); adapting = false; activity++ }
   }
-  return { submit, known, understood, read, look, pick, model:() => engine.model() ?? store.events.findLast(row => row?.type === 'model.selected')?.model ?? store.meta.model ?? null, work, waiting, left, choose, silent, tell, adapt, get undo(){ return undo }, get activity(){ return activity },
+  return { submit, known, understood, read, look, pick, share, onboarding:() => talking.active(), model:() => engine.model() ?? store.events.findLast(row => row?.type === 'model.selected')?.model ?? store.meta.model ?? null, work, waiting, left, choose, silent, tell, adapt, get undo(){ return undo }, get activity(){ return activity },
     ready:() => started && !closing,
     quiet:() => started && !closing && !active && !prompts.length && !work.size && !waiting.size && !adapting && !engine.busy(),
     async close() {

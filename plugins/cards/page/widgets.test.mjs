@@ -99,7 +99,7 @@ const realSetInterval = globalThis.setInterval;
 globalThis.setInterval = (...args) => { const id = realSetInterval(...args); id.unref?.(); return id; };
 
 const { markOf, plansOf, usage } = await import('./usage.js');
-const { shelves } = await import('./shelf.js');
+const { relativeTime, shelves } = await import('./shelf.js');
 const { home } = await import('./home.js');
 
 test('shelves shows empty hint without private names, deduplicates by name, and opens stage', () => {
@@ -122,6 +122,65 @@ test('shelves shows empty hint without private names, deduplicates by name, and 
   assert.equal(btn.at['data-card-key'], 'k2');
   btn.listeners.click[0]();
   assert.deepEqual(opened, [['k2', null, true]]);
+});
+
+test('shelves renders card projects, discovered work folders, and quiet connect prompt', async () => {
+  const now = Date.UTC(2026, 5, 10, 12, 0);
+  assert.equal(relativeTime(now - 3600_000, now), 'Today');
+  assert.equal(relativeTime(now - 86_400_000, now), 'Yesterday');
+  assert.equal(relativeTime(now - 3 * 86_400_000, now), '3d ago');
+
+  const el = new El('div'), openedProjects = [], composed = [];
+  let payload = {
+    connected: false,
+    groups: [{ slug: 'boat-build', name: 'Boat build', count: 3, updatedAt: now - 1000, latestKey: 'k9', latestTitle: 'Keel plan' }],
+    folders: [],
+  };
+  const shelf = shelves({
+    el,
+    about: { now: () => now, thing: () => null },
+    open: () => {},
+    openProject: slug => openedProjects.push(slug),
+    compose: text => composed.push(text),
+    leave: () => new El('button'),
+    fetch: async () => ({ ok: true, status: 200, json: async () => payload }),
+  });
+
+  // Disconnected: renders card project AND quiet connect prompt plate with link to /connect/work.
+  shelf.open({ kept: [] });
+  await new Promise(r => setTimeout(r, 15));
+  assert.match(el.textContent, /Boat build/);
+  assert.match(el.textContent, /3 cards/);
+  assert.match(el.textContent, /Keel plan/);
+  assert.match(el.textContent, /Connect your work folders so blank sees what you’re working on\./);
+  const link = el.querySelector('.proj-link');
+  assert.equal(link.at.href, '/connect/work');
+
+  // Clicking card project opens its card list.
+  el.querySelector('.proj-row').listeners.click[0]();
+  assert.deepEqual(openedProjects, ['boat-build']);
+
+  // Connected with work folders: renders Working on plates, hides connect prompt, clicking opens composer.
+  payload = {
+    connected: true,
+    groups: payload.groups,
+    folders: [
+      { id: 'f1', name: 'alpha-app', parent: 'Projects', marker: 'git', updatedAt: now - 1800_000 },
+      { id: 'f2', name: 'notes-kit', parent: 'Work', marker: 'node', updatedAt: now - 2 * 86_400_000 },
+    ],
+  };
+  shelf.open({ kept: [] });
+  await new Promise(r => setTimeout(r, 15));
+  assert.match(el.textContent, /Working on/);
+  assert.match(el.textContent, /alpha-app/);
+  assert.match(el.textContent, /Today/);
+  assert.match(el.textContent, /Projects/);
+  assert.match(el.textContent, /2d ago/);
+  assert.equal(el.querySelector('.proj-connect'), null, 'connect prompt hidden once folders are connected');
+
+  el.querySelector('.work-plate').listeners.click[0]();
+  assert.equal(composed.length, 1);
+  assert.match(composed[0], /alpha-app/);
 });
 
 test('combined usage tile shows vertical bars on Home and opens unified allowances + model switcher', async () => {
@@ -353,7 +412,9 @@ test('plain text sizes are at least 12px, no context window UI CSS/text remains,
   }
   const files = [
     'server/inbox.mjs', 'server/inbox.test.mjs', 'server/model.test.mjs', 'server/keep.test.mjs',
+    'server/projects.mjs', 'server/projects.test.mjs',
     'plugins/cards/page/home.js', 'plugins/cards/page/usage.js', 'plugins/cards/page/shelf.js',
+    'plugins/onboarding/setup.js', 'plugins/onboarding/setup.css',
   ];
   for (const f of files) {
     const text = readFileSync(join(codeRoot, f), 'utf8');

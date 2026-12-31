@@ -20,7 +20,7 @@ const ART = {
 };
 const FEED_KINDS = new Set(['page', 'video', 'audio', 'image']);
 
-export function home({ el, about, cards: list, waiting, card, film, turned, back: goBack, fetch: load }) {
+export function home({ el, about, cards: list, waiting, card, film, turned, back: goBack, fetch: load, compose }) {
   const named = (key, name, go) => h(`button.piece.${key}`, { onclick: go }, svg(h('span.art'), ART[key]), h('span', null, name));
   const projects = named('projects', 'Projects', () => into('projects'));
   const inbox = named('inbox', 'Messages', () => into('inbox'));
@@ -45,7 +45,7 @@ export function home({ el, about, cards: list, waiting, card, film, turned, back
   const into = to => { go(to); turned(); };
   const leave = (label = 'Back to Home') => h('button.leave', { onclick: () => goBack() }, label);
   const listed = rows({ el: views.cards, about, open: card, go: list, leave: leave('Back') });
-  const kept = shelves({ el: views.projects, about, open: card, leave });
+  const kept = shelves({ el: views.projects, about, open: card, openProject: slug => list(slug), compose, leave, fetch: load });
   const plans = spending({ el: views.usage, about, leave, open: () => into('usage'), fetch: load }), usage = plans.piece;
   const web = browse({ leave: leave() });
   views.browser = web.el;
@@ -206,10 +206,11 @@ export function home({ el, about, cards: list, waiting, card, film, turned, back
     const from = inside;
     if (from === 'inbox') clearMail();
     if (from === 'usage') plans.close();
+    if (from === 'projects') kept.close();
     inside = to;
     if (to === 'usage') plans.open(now);
     if (to === 'inbox') loadInbox();
-    if (to === 'projects') kept.show(now);
+    if (to === 'projects') kept.open(now);
     if (to) views[to].scrollTop = 0;
     stand({ usage, projects, inbox, browser }[from]);
   }

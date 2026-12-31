@@ -31,6 +31,9 @@ const front = h('div.obverse'), back = h('div.reverse', { inert: true }), card =
 deck.append(card);
 let state = null, models = [], model = null, step = '', busy = false, caption = null, asking = 0;
 let signingIn = null; // { id, at } while actively signing in inside inBrowser()
+let pendingProvider = null; // thinker id while user is signing into a not-yet-signed-in provider
+let thinkersPoll = 0;
+const stopThinkersPoll = () => { clearTimeout(thinkersPoll); thinkersPoll = 0; };
 let phonePoll = 0;
 const stopPhonePoll = () => { clearTimeout(phonePoll); phonePoll = 0; };
 
@@ -72,6 +75,7 @@ function turn(on) {
   if (!on) {
     delete back.dataset.of;
     signingIn = null;
+    pendingProvider = null;
   }
   (on ? back.querySelector('h2') : front.querySelector('h1'))?.focus({ preventScroll: true });
 }
@@ -83,6 +87,14 @@ page.addEventListener('click', e => { if (e.target === page || e.target === deck
 
 /* Step 1: Something to think with. */
 const provider = key => key.slice(0, key.indexOf('/')), plain = label => label.replace(/ \([\w-]+\)$/, '').replace(/^[\w-]+\//, '');
+const thinkerOf = key => {
+  const p = provider(key);
+  if (p === 'claude-code' || p === 'anthropic') return 'claude-code';
+  if (p === 'openai-codex' || p === 'openai') return 'openai-codex';
+  if (p === 'antigravity' || p === 'google' || p === 'google-ai-ultra') return 'google';
+  return p;
+};
+const topModelFor = (id, list = models) => list.find(([key]) => thinkerOf(key) === id) ?? null;
 const markOf = key => marks[{ openai: 'openai-codex', anthropic: 'claude-code', antigravity: 'google' }[provider(key)] ?? provider(key)] ?? '';
 function thinks() {
   caption?.remove();
@@ -97,45 +109,97 @@ function choose() {
     all.map(([key, label]) => h('button', { role: 'radio', 'aria-checked': String(key === model), onclick: () => { model = key; thinks(); forth(); } }, plain(label)))])),
     h('div.foot', null, h('p.small', null, 'You can switch later. The conversation stays.')));
 }
+function pickModel(key, nextStep = 'voice') {
+  stopThinkersPoll();
+  model = key;
+  thinks();
+  if (card.classList.contains('over')) history.back();
+  return go(nextStep);
+}
 async function look(first = true) {
+  stopThinkersPoll();
   const mine = ++asking;
   let said;
   try { said = await get('/onboarding/models'); } catch { said = { status: 0 }; }
   if (mine !== asking) return;
   if (said.status === 409) return location.replace('/');
-  if (said.models?.length) {
-    // Do not silently yank the user away mid-flow while actively fetching or signing in in the browser.
-    if (signingIn && ['fetching', 'browser'].includes(signingIn.at)) {
-      later();
-      return;
-    }
-    models = said.models;
-    model = models.some(([key]) => key === state.way?.model) ? state.way.model : models[0][0];
-    thinks();
-    if (card.classList.contains('over')) { history.back(); }
-    return go(WAY[state.way?.step] ? state.way.step : 'voice');
+  if (!said.ok) {
+    if (first || step === 'lost') lost(said.status);
+    else if (step === 'thinkers') later();
+    return;
   }
-  if (first || step === 'lost') said.ok ? thinkers(said.pi, said.antigravity) : lost(said.status);
-  if (step === 'thinkers') {
-    thinkers.pi = said.pi ?? thinkers.pi;
-    thinkers.antigravity = said.antigravity ?? thinkers.antigravity;
+  const found = Array.isArray(said.models) ? said.models : [];
+  // Do not silently yank the user away mid-flow while actively fetching or signing in in the browser.
+  if (signingIn && ['fetching', 'browser'].includes(signingIn.at)) {
     later();
+    return;
   }
+  models = found;
+  thinkers.pi = said.pi ?? thinkers.pi;
+  thinkers.antigravity = said.antigravity ?? thinkers.antigravity;
+
+  // Resume mid-onboarding if the user already chose who thinks first before a reload.
+  if (state.way?.step && models.length) {
+    const chosen = models.some(([key]) => key === state.way?.model) ? state.way.model : models[0][0];
+    return pickModel(chosen, WAY[state.way.step] ? state.way.step : 'voice');
+  }
+
+  // After completing sign-in for a chosen provider, pick its top-ranked model and advance to voice.
+  if (pendingProvider) {
+    const hit = topModelFor(pendingProvider, models);
+    if (hit) {
+      pendingProvider = null;
+      return pickModel(hit[0], 'voice');
+    }
+  }
+
+  // Always show "What should think first in blank?" until the user picks one.
+  const signedKey = THINKERS.map(it => topModelFor(it.id, models)?.[0] ?? '').join('|');
+  if (first || step !== 'thinkers' || thinkers.signedKey !== signedKey) {
+    thinkers(said.pi, said.antigravity, signedKey);
+  }
+  if (step === 'thinkers') later();
 }
 // It looks again by itself, and only while somebody looks at it.
-const later = () => setTimeout(() => document.hidden ? document.addEventListener('visibilitychange', () => look(false), { once: true }) : look(false), 4000);
+const later = () => {
+  stopThinkersPoll();
+  thinkersPoll = setTimeout(() => {
+    thinkersPoll = 0;
+    if (step !== 'thinkers') return;
+    document.hidden ? document.addEventListener('visibilitychange', () => step === 'thinkers' && look(false), { once: true }) : look(false);
+  }, 4000);
+};
 function lost(status) {
   step = 'lost';
   face(named(), h('h1', { tabindex: -1 }, status ? 'Your models didn’t load.' : `${called()} doesn’t answer.`), h('p', null, status ? 'Pi, which keeps your sign-ins, gave no answer.' : 'Is it still running on your computer, and are you connected?'),
     h('div.does', null, h('button.do', { onclick: e => { e.target.textContent = 'Looking…'; state ? look() : begin(); } }, 'Look again')));
 }
-function thinkers(pi, antigravity) {
+function thinkers(pi, antigravity, signedKey = '') {
   step = 'thinkers';
   thinkers.pi = pi;
   thinkers.antigravity = antigravity;
-  const scene = h('div.scene', null, h('div.thinkers', null, THINKERS.map((it, i) => h('button', { style: `--i:${i}`, onclick: () => signIn(it) }, svg(h('span'), marks[it.id]), h('span', null, it.name)))));
-  scene.dataset.of = 'thinkers';
-  face(scene, h('h1', { tabindex: -1 }, `What should think first in ${called()}?`), h('p', null, 'It uses a plan you already pay for. Tap yours.'));
+  thinkers.signedKey = signedKey;
+  const availableThinkers = THINKERS.map(it => ({ it, top: topModelFor(it.id, models) }));
+  const signedCount = availableThinkers.filter(({ top }) => Boolean(top)).length;
+  const scene = h('div.scene', null, h('div.thinkers', null, availableThinkers.map(({ it, top }, i) => {
+    const signed = Boolean(top);
+    return h(`button${signed ? '.signed-in' : ''}`, {
+      style: `--i:${i}`,
+      'data-provider': it.id,
+      'data-signed-in': signed ? 'true' : 'false',
+      onclick: () => signed ? pickModel(top[0], 'voice') : (pendingProvider = it.id, signIn(it)),
+    },
+      svg(h('span'), marks[it.id]),
+      h('span.thinker-name', null, it.name),
+      signed && h('span.signed-badge', null, h('i', { 'aria-hidden': true }), 'Signed in'));
+  })));
+  scene.dataset.of = 'thinkers:' + signedKey;
+  const subtext = signedCount === THINKERS.length
+    ? 'Already signed in on this computer — tap one to start.'
+    : signedCount > 0
+      ? 'Already signed in on this computer — tap one to start, or sign in to another.'
+      : 'It uses a plan you already pay for. Tap yours.';
+  face(scene, h('h1', { tabindex: -1 }, `What should think first in ${called()}?`), h('p', null, subtext));
 }
 function signIn({ id, name, needs, run }) {
   if (state.quiet) return inBrowser(id, name, needs);
@@ -529,8 +593,10 @@ const WAY = {
 };
 function go(to) {
   stopPhonePoll();
+  stopThinkersPoll();
   clearReveal();
   step = WAY[to] ? to : 'voice';
+  if (state) state.way = { step, model };
   dock.replaceChildren();
   post('/onboarding/way', { step, model }).catch(() => {});
   WAY[step]();

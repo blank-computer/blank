@@ -61,9 +61,12 @@
 /* Three that can think for it. */
 .setup .scene:has(.thinkers) { place-content: center stretch; justify-items: stretch; }
 .thinkers { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.thinkers button { min-height: 120px; padding: 20px 10px; display: grid; place-content: center; justify-items: center; gap: 14px; border-radius: calc(var(--inside) * .7); background: var(--c-tray, #ECEAE9); font-weight: 500; font-size: 16px; animation: come .4s calc(.12s + var(--i) * .06s) var(--ease) backwards; transition: transform var(--t-fast) var(--ease); }
+.thinkers button { min-height: 120px; padding: 18px 10px; display: grid; place-content: center; justify-items: center; gap: 10px; border-radius: calc(var(--inside) * .7); background: var(--c-tray, #ECEAE9); font-weight: 500; font-size: 16px; animation: come .4s calc(.12s + var(--i) * .06s) var(--ease) backwards; transition: transform var(--t-fast) var(--ease); }
+.thinkers button.signed-in { box-shadow: inset 0 0 0 1.5px var(--c-line, #E1DFDD); }
 .thinkers button:active { transform: scale(.98); }
 .thinkers svg { display: block; width: clamp(32px, 11cqw, 48px); height: auto; }
+.thinkers .signed-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; line-height: 1.1; color: var(--soft); white-space: nowrap; }
+.thinkers .signed-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 
 /* The back of the card. */
 .setup .reverse { padding: 23px 21px 10px; gap: 12px; }
@@ -112,8 +115,9 @@
 .wide .setup .scene svg.mark, .wide .row-of { width: min(260px, 34cqw); }
 .wide .row-of { height: 76px; margin-top: 12px; } .wide .row-of i { height: 9px; }
 .wide .thinkers { gap: 14px; }
-.wide .thinkers button { min-height: 144px; font-size: 18px; gap: 16px; }
+.wide .thinkers button { min-height: 144px; font-size: 18px; gap: 12px; }
 .wide .thinkers svg { width: clamp(36px, 5cqw, 56px); }
+.wide .thinkers .signed-badge { font-size: 13px; }
 .wide .setup .reverse { padding: 41px 49px 17px; gap: 18px; }
 .wide .setup .reverse h2 { font-size: calc(36px * var(--f-size, 1)); } .wide .setup .reverse .fill > * { max-width: 640px; } .wide .command { font-size: 17px; padding: 20px 22px; } .wide .waits { font-size: 17px; }
 

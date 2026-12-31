@@ -232,6 +232,11 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
         const got = params.has('text') ? await widgets.inbox.text(params.get('text')) : await widgets.inbox.list()
         return json(res,got.body,got.status)
       }
+      if (route === '/projects') {
+        if (req.method !== 'GET') return json(res,{error:'unsupported method'},405)
+        if (!widgets.projects) return json(res,{connected:false,groups:[],folders:[]})
+        return json(res,await widgets.projects())
+      }
       if (route === '/state') return json(res,view())
       if (route.startsWith('/spoken/')) {
         const { say } = store.catalog.words.get(route.slice(8)) ?? {}

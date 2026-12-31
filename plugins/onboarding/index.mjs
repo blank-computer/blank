@@ -101,7 +101,8 @@ export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn 
         } catch { return status(503) }
         if (this.ready) return status(409)
         options = new Set(models.map(([key]) => key))
-        return status(200,{models,pi:models.length > 0 || await piThere(),antigravity})
+        const hasPiModels = models.some(([key]) => !key.startsWith('antigravity/'))
+        return status(200,{models,pi:hasPiModels || await piThere(),antigravity})
       }
       if (get && route === '/onboarding/sign-in') return quiet ? status(200,quiet.state()) : status(404)
       if (get && route === '/onboarding/phone') return status(200,{supported:Boolean(this.phoneSupported),used:Boolean(this.pairUsed?.())})

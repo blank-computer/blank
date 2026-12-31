@@ -58,6 +58,7 @@ function open(key, { from = null, stage = false, project, v } = {}) {
 
 const keyBack = () => dockView.mode() === 'rest' && !deckView.held() && (was?.view !== 'home' || homeView.inside()) && pop();
 const homeView = home({ el: part('home'), about, back: keyBack, fetch: far.fetch,
+  compose: text => dockView.compose(text),
   cards: project => act({ type: 'list', project }), waiting: () => next(), card: (key, from, stage = false) => open(key, { from, stage }),
   film(from) { if (from.film) open(from.film, { from, project: FEED, stage: true }); else dockView.tell('No film yet.'); },
   tell: text => dockView.tell(text), turned: () => remember(behind()) });

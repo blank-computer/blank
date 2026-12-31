@@ -1,11 +1,11 @@
 // Sign-ins come from the Pi CLI and nowhere else: auth.json is never opened, and pi-ai is never allowed to refresh.
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { piCredentials } from '../engine/credentials.mjs';
-import { available, openModels } from '../engine/models.mjs';
+import { available, findSystemClaude, openModels, resolveClaudeLogin, withExistingClaude } from '../engine/models.mjs';
 
 // A Pi that answers like `pi --list-models`, `pi auth check` and `pi auth print-bearer-token`, and counts its calls.
 function fakePi({ ready = { 'openai-codex': 'oauth', 'google-ai-ultra': 'oauth', anthropic: 'api_key' } } = {}) {
@@ -131,4 +131,114 @@ esac
     const after = statSync(join(dir, 'auth.json'));
     assert.deepEqual([after.mtimeMs, after.atimeMs, after.size], [before.mtimeMs, before.atimeMs, before.size], 'auth.json was neither written nor read');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('piCredentials falls back to existing ~/.pi/agent when blank sign-ins has no login, while isolated sign-ins win once present', async () => {
+  const seen = [];
+  const run = async (args, dir) => {
+    seen.push(`${dir} :: ${args.join(' ')}`);
+    const isIsolated = dir.endsWith('sign-ins');
+    if (args[0] === '--list-models') return { code: 0, stderr: '', stdout: 'provider  model\nopenai-codex  gpt-6  yes\n' };
+    if (args[1] === 'check') {
+      if (isIsolated) return { code: 1, stderr: '', stdout: JSON.stringify({ status: 'not_ready', provider: 'openai-codex' }) };
+      return { code: 0, stderr: '', stdout: JSON.stringify({ status: 'ready', provider: 'openai-codex', authType: 'oauth', credentials: 'ignored' }) };
+    }
+    if (args[1] === 'print-bearer-token') {
+      return { code: 0, stderr: '', stdout: isIsolated ? 'isolated-token\n' : 'system-pi-token\n' };
+    }
+    return { code: 1, stderr: '', stdout: '' };
+  };
+  const store = piCredentials('/tmp/blank-test/sign-ins', { run, fallbackDir: '/tmp/user-home/.pi/agent' });
+  const got = await store.read('openai-codex');
+  assert.equal(got.access, 'system-pi-token');
+  assert.ok(seen.some(l => l.startsWith('/tmp/blank-test/sign-ins ::')));
+  assert.ok(seen.some(l => l.startsWith('/tmp/user-home/.pi/agent :: auth print-bearer-token')));
+
+  // When isolated sign-ins IS logged in, isolated wins and fallback is never queried.
+  const isolatedCalls = [];
+  const isoRun = async (args, dir) => {
+    isolatedCalls.push(dir);
+    if (args[0] === '--list-models') return { code: 0, stderr: '', stdout: 'provider  model\nopenai-codex  gpt-6  yes\n' };
+    if (args[1] === 'check') return { code: 0, stderr: '', stdout: JSON.stringify({ status: 'ready', provider: 'openai-codex', authType: 'oauth' }) };
+    return { code: 0, stderr: '', stdout: 'isolated-token\n' };
+  };
+  const isoStore = piCredentials('/tmp/blank-test/sign-ins', { run: isoRun, fallbackDir: '/tmp/user-home/.pi/agent' });
+  assert.equal((await isoStore.read('openai-codex')).access, 'isolated-token');
+  assert.equal(isolatedCalls.every(d => d === '/tmp/blank-test/sign-ins'), true);
+});
+
+test('existing system Claude Code login is detected via status check without touching isolated flow or uninstall scripts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'claude-detect-'));
+  try {
+    const sysBin = join(dir, 'sys/claude');
+    const isoBin = join(dir, 'blank/claude/claude');
+    mkdirSync(join(dir, 'sys'), { recursive: true });
+    mkdirSync(join(dir, 'blank/claude'), { recursive: true });
+    writeFileSync(sysBin, '#!/bin/sh\nexit 0\n');
+    chmodSync(sysBin, 0o755);
+
+    // findSystemClaude locates system claude and skips blank's isolated path.
+    const found = findSystemClaude({ env: { PATH: join(dir, 'sys') }, home: dir, exclude: isoBin, dirs: [join(dir, 'blank/claude'), join(dir, 'sys')] });
+    assert.deepEqual(found, [sysBin]);
+
+    // When isolated is missing/logged out and system claude is logged in, resolveClaudeLogin selects system claude with cleared PI_CLAUDE_CODE_CONFIG_DIR.
+    const checkedEnvs = [];
+    const getStatus = async env => {
+      checkedEnvs.push({ cmd: env.PI_CLAUDE_CODE_COMMAND, cfg: env.PI_CLAUDE_CODE_CONFIG_DIR, claudeDir: env.CLAUDE_CONFIG_DIR });
+      if (env.PI_CLAUDE_CODE_COMMAND === sysBin && !env.PI_CLAUDE_CODE_CONFIG_DIR) {
+        return { available: true, loggedIn: true, subscription: true, command: sysBin };
+      }
+      return { available: false, loggedIn: false, subscription: false };
+    };
+    const baseEnv = { PATH: join(dir, 'sys'), HOME: dir, PI_CLAUDE_CODE_COMMAND: isoBin, PI_CLAUDE_CODE_CONFIG_DIR: join(dir, 'blank/sign-ins/claude') };
+    const resolved = await resolveClaudeLogin({ env: baseEnv, home: dir, getStatus, find: () => [sysBin] });
+    assert.equal(resolved.mode, 'system');
+    assert.equal(resolved.command, sysBin);
+    assert.equal(resolved.env.PI_CLAUDE_CODE_COMMAND, sysBin);
+    assert.equal(resolved.env.PI_CLAUDE_CODE_CONFIG_DIR, '');
+    assert.equal(checkedEnvs[0].cmd, isoBin, 'checks isolated first');
+    assert.equal(checkedEnvs[1].cmd, sysBin, 'falls back to system claude');
+    assert.equal(checkedEnvs[1].cfg, '', 'clears isolated config dir when probing system claude');
+
+    // withExistingClaude passes the resolved system env through check, resolve, fetchModels, and stream.
+    let seenCheckEnv = null, seenResolveEnv = null, seenStreamEnv = null;
+    const fakeProvider = {
+      id: 'claude-code',
+      auth: {
+        apiKey: {
+          async check({ ctx }) {
+            seenCheckEnv = { cmd: await ctx.env('PI_CLAUDE_CODE_COMMAND'), cfg: await ctx.env('PI_CLAUDE_CODE_CONFIG_DIR') };
+            return { type: 'oauth', source: 'Claude Code' };
+          },
+          async resolve({ ctx }) {
+            seenResolveEnv = { cmd: await ctx.env('PI_CLAUDE_CODE_COMMAND'), cfg: await ctx.env('PI_CLAUDE_CODE_CONFIG_DIR') };
+            return { auth: { apiKey: 'external-process' }, env: { PI_CLAUDE_CODE_COMMAND: seenResolveEnv.cmd, PI_CLAUDE_CODE_CONFIG_DIR: seenResolveEnv.cfg } };
+          },
+        },
+      },
+      async fetchModels() { return []; },
+      api: {
+        stream(_m, _c, opts) { seenStreamEnv = opts?.env; return {}; },
+        streamSimple(_m, _c, opts) { seenStreamEnv = opts?.env; return {}; },
+      },
+    };
+    const wrapped = withExistingClaude(fakeProvider, { getStatus, find: () => [sysBin], env: () => baseEnv, home: dir });
+    await wrapped.fetchModels({});
+    assert.equal(seenResolveEnv.cmd, sysBin, 'fetchModels primes provider env before discovery');
+    assert.equal(seenResolveEnv.cfg, '');
+    await wrapped.auth.apiKey.check({ ctx: { env: async k => baseEnv[k] } });
+    assert.deepEqual(seenCheckEnv, { cmd: sysBin, cfg: '' });
+    wrapped.api.streamSimple({}, {}, { env: {} });
+    assert.equal(seenStreamEnv.PI_CLAUDE_CODE_COMMAND, sysBin);
+    assert.equal(seenStreamEnv.PI_CLAUDE_CODE_CONFIG_DIR, '');
+
+    // Uninstall scripts never touch or delete user's ~/.claude or ~/.pi/agent.
+    const repoRoot = join(import.meta.dirname, '../../..');
+    for (const rel of ['mac/uninstall.sh', 'linux/uninstall.sh', 'mac/blank.mjs', 'linux/blank.mjs']) {
+      const src = readFileSync(join(repoRoot, rel), 'utf8');
+      assert.doesNotMatch(src, /rm\s+-rf[^#\n]*\.claude\b|rm\s+-rf[^#\n]*\.pi\/agent/, `${rel} never deletes ~/.claude or ~/.pi/agent`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

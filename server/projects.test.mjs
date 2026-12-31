@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -11,7 +11,9 @@ import WebSocket from 'ws'
 import { current, empty, front, step } from '../core/state.mjs'
 import { record } from './log.mjs'
 import { mind } from './mind.mjs'
+import { consentedFolders, discoverProjects, discoverWorkFolders } from './projects.mjs'
 import { serve, surface } from './server.mjs'
+import { start } from './start.mjs'
 import { humanize, nothingSent, views } from './view.mjs'
 
 const benchRoot = tmpdir()
@@ -328,4 +330,170 @@ test('stage.part is preserved (trimmed, max 120) only for prompt.atInput and nev
     assert.equal(ctx.atInput.top.part,'a'.repeat(120))
     assert.equal(ctx.atInput.earlier[0].part,'Intro segment')
   } finally { db.close() }
+})
+
+function touchAt(file, ms) {
+  const d = new Date(ms)
+  utimesSync(file, d, d)
+}
+
+test('consent boundary: ONLY reads connected.json folders, never scans unconsented directories or reads file contents', () => {
+  const root = mkdtempSync(join(tmpdir(), 'proj-consent-'))
+  const home = join(root, 'blank-home')
+  const consented = join(root, 'Work')
+  const unconsented = join(root, 'Private')
+  mkdirSync(home, { recursive: true })
+  mkdirSync(consented, { recursive: true })
+  mkdirSync(unconsented, { recursive: true })
+
+  const now = Date.UTC(2026, 5, 10, 12, 0)
+  try {
+    // 1. Without connected.json: connected is false and nothing is scanned.
+    mkdirSync(join(unconsented, 'secret-repo/.git'), { recursive: true })
+    assert.deepEqual(consentedFolders(home), [])
+    assert.deepEqual(discoverWorkFolders(home, { now }), { connected: false, folders: [] })
+
+    // 2. Connect ONLY `consented` — `unconsented` must never appear.
+    writeFileSync(join(home, 'connected.json'), JSON.stringify({ folders: [consented], read: { folders: [consented] } }))
+
+    // Create project subdirs with different markers, skipped dirs, and an unreadable file (proving zero file content reads!).
+    const appA = join(consented, 'alpha-app')
+    mkdirSync(join(appA, '.git'), { recursive: true })
+    const unreadable = join(appA, 'README.md')
+    writeFileSync(unreadable, 'TOP_SECRET_SHOULD_NEVER_BE_READ')
+    chmodSync(unreadable, 0o000)
+    touchAt(unreadable, now - 1000)
+    touchAt(appA, now - 1000)
+
+    const appB = join(consented, 'beta-tool')
+    mkdirSync(appB, { recursive: true })
+    writeFileSync(join(appB, 'package.json'), '{"name":"beta"}')
+    touchAt(join(appB, 'package.json'), now - 3 * 86_400_000)
+    touchAt(appB, now - 3 * 86_400_000)
+
+    const appC = join(consented, 'gamma-rs')
+    mkdirSync(appC, { recursive: true })
+    writeFileSync(join(appC, 'Cargo.toml'), '[package]')
+    touchAt(join(appC, 'Cargo.toml'), now - 1 * 86_400_000)
+    touchAt(appC, now - 1 * 86_400_000)
+
+    // Skipped directories that must NEVER appear even if they contain markers.
+    for (const skip of ['node_modules', '.hidden-repo', 'dist', 'build', '.venv', 'Library']) {
+      mkdirSync(join(consented, skip, '.git'), { recursive: true })
+    }
+    // Duplicate symlink to alpha-app must be deduplicated by real path.
+    symlinkSync(appA, join(consented, 'alpha-link'))
+
+    const res = discoverWorkFolders(home, { now })
+    assert.equal(res.connected, true)
+    assert.deepEqual(res.folders.map(f => f.name), ['alpha-app', 'gamma-rs', 'beta-tool'])
+    assert.deepEqual(res.folders.map(f => f.marker), ['git', 'rust', 'node'])
+    assert.deepEqual(res.folders.map(f => f.parent), ['Work', 'Work', 'Work'])
+    const serialized = JSON.stringify(res)
+    assert.doesNotMatch(serialized, /secret-repo|Private|TOP_SECRET|node_modules|\.hidden-repo|Library/)
+    assert.equal(serialized.includes(root), false, 'never leaks raw filesystem paths')
+  } finally {
+    try { chmodSync(join(consented, 'alpha-app/README.md'), 0o600) } catch {}
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('supports read.folders, falls back to recently modified non-hidden dirs when no markers exist, and caps at limit', () => {
+  const root = mkdtempSync(join(tmpdir(), 'proj-recent-'))
+  const home = join(root, 'blank-home')
+  const notes = join(root, 'Notes')
+  mkdirSync(home, { recursive: true })
+  mkdirSync(notes, { recursive: true })
+  const now = Date.UTC(2026, 5, 10, 12, 0)
+
+  try {
+    writeFileSync(join(home, 'connected.json'), JSON.stringify({ read: { folders: [notes] } }))
+    for (let i = 1; i <= 10; i++) {
+      const d = join(notes, `topic-${String(i).padStart(2, '0')}`)
+      mkdirSync(d, { recursive: true })
+      touchAt(d, now - i * 3600_000)
+    }
+    const stale = join(notes, 'ancient-topic')
+    mkdirSync(stale, { recursive: true })
+    touchAt(stale, now - 90 * 86_400_000)
+
+    const res = discoverWorkFolders(home, { now, limit: 8 })
+    assert.equal(res.connected, true)
+    assert.equal(res.folders.length, 8, 'capped cleanly at 8')
+    assert.equal(res.folders[0].name, 'topic-01', 'most recently modified first')
+    assert.equal(res.folders.some(f => f.name === 'ancient-topic'), false, 'stale unmarked dir excluded')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('card project grouping excludes retired cards and blank-feed and exposes authenticated GET /projects', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'proj-api-'))
+  const home = join(root, 'blank')
+  const work = join(root, 'Repos')
+  mkdirSync(join(work, 'solar-kit'), { recursive: true })
+  writeFileSync(join(work, 'solar-kit/pyproject.toml'), '[project]\n')
+
+  const app = await start({ home, port: 0, discover: async () => [['faux/faux-1', 'Preview one']] })
+  t.after(async () => {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  // Unpaired request must be refused with 401.
+  assert.equal((await fetch(app.url + '/projects')).status, 401)
+
+  const paired = await fetch(app.url + '/pair', { method: 'POST', headers: { origin: app.url }, body: JSON.stringify({ secret: app.link.split('#')[1] }), redirect: 'manual' })
+  const cookie = paired.headers.get('set-cookie').split(';')[0]
+  const ask = (path, opts = {}) => fetch(app.url + path, { ...opts, headers: { cookie, origin: app.url, ...opts.headers } })
+
+  await ask('/onboarding/models')
+  assert.equal((await ask('/onboarding/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'faux/faux-1' }) })).status, 200)
+
+  // POST /projects refused with 405.
+  assert.equal((await ask('/projects', { method: 'POST' })).status, 405)
+
+  const { store } = app.app
+  store.commit(
+    { type: 'message', role: 'assistant', text: '**First boat sketch.** Hull dimensions.', cards: [{ key: 'boat-1', at: [0, 38], topic: 'boat-build' }] },
+    [{ type: 'put', key: 'boat-1', base: null, project: 'boat-build', v: store.seq + ':0', made: false, target: null }],
+  )
+  store.commit(
+    { type: 'message', role: 'assistant', text: '**Updated keel plan.** Ready for timber.', cards: [{ key: 'boat-2', at: [0, 40], topic: 'boat-build' }] },
+    [{ type: 'put', key: 'boat-2', base: null, project: 'boat-build', v: store.seq + ':0', made: false, target: null }],
+  )
+  store.commit(
+    { type: 'message', role: 'assistant', text: '**Feed clip.** Ignored.', cards: [{ key: 'feed-1', at: [0, 23], topic: 'blank-feed' }] },
+    [{ type: 'put', key: 'feed-1', base: null, project: 'blank-feed', v: store.seq + ':0', made: false, target: null }],
+  )
+  const oldV = store.seq + ':0'
+  store.commit(
+    { type: 'message', role: 'assistant', text: '**Old note.**', cards: [{ key: 'old-1', at: [0, 13], topic: 'archived-proj' }] },
+    [{ type: 'put', key: 'old-1', base: null, project: 'archived-proj', v: oldV, made: false, target: null }],
+  )
+  store.commit({ type: 'retire' }, [{ type: 'retire', key: 'old-1', base: oldV }])
+
+  const before = await (await ask('/projects')).json()
+  assert.equal(before.connected, false)
+  assert.deepEqual(before.folders, [])
+  assert.equal(before.groups.length, 1)
+  assert.equal(before.groups[0].slug, 'boat-build')
+  assert.equal(before.groups[0].name, 'Boat build')
+  assert.equal(before.groups[0].count, 2)
+  assert.equal(before.groups[0].latestKey, 'boat-2')
+  assert.equal(before.groups[0].latestTitle, 'Updated keel plan.')
+
+  writeFileSync(join(home, 'connected.json'), JSON.stringify({ folders: [work], read: {} }))
+  const after = await (await ask('/projects')).json()
+  assert.equal(after.connected, true)
+  assert.equal(after.folders.length, 1)
+  assert.equal(after.folders[0].name, 'solar-kit')
+  assert.equal(after.folders[0].parent, 'Repos')
+  assert.equal(after.folders[0].marker, 'python')
+  assert.equal(after.groups.length, 1)
+
+  const direct = discoverProjects({ home, store })
+  assert.equal(direct.connected, true)
+  assert.equal(direct.folders[0].name, 'solar-kit')
+  assert.equal(direct.groups[0].slug, 'boat-build')
 })

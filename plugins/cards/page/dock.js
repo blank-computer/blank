@@ -136,6 +136,16 @@ export function dock({ el, back: goBack, say, here, page, rest }) {
 
   return {
     mic, quit, mode: () => mode,
+    compose(prefill = '') {
+      go('typing');
+      if (prefill && !field.value.trim()) {
+        field.value = prefill;
+        field.oninput();
+      }
+      field.focus();
+      const end = field.value.length;
+      field.setSelectionRange?.(end, end);
+    },
     keep(to) { line = to; },
     // The red button breathes until what he said has arrived.
     sending(on) { mic.classList.toggle('sending', on); },

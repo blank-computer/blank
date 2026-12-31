@@ -15,6 +15,7 @@ import { mcpManager } from './mcp/index.mjs'
 import { speaker } from './voice/index.mjs'
 import { understanding } from './understand.mjs'
 import { nothingSent, views } from './view.mjs'
+import { discoverProjects } from './projects.mjs'
 import { forApp, name as tsName, phoneFileOf, phoneStatusSvg, point as tsPoint, qrCard, qrCodeSvg } from '../mac/phone.mjs'
 
 const fields = {
@@ -175,7 +176,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     return { ok:true, supported:true, phone:android ? 'android' : 'iphone', origin:now.origin, hash, qrSvg, qrInline, fallbackSvg, text, say }
   }
   const localBase = () => { const port = http.address()?.port; return port ? 'http://127.0.0.1:' + port : '' }
-  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{inbox:mailBox,mcp,brain:() => brain,onPair})
+  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{inbox:mailBox,mcp,brain:() => brain,onPair,projects:() => discoverProjects({home,store,projectNames})})
   const HOLD = 600_000 // a permanently closed device clears a busy hold after 10 minutes without reconnecting
   const touch = () => { activity++ }
   function begin(model) {

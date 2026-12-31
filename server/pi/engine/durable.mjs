@@ -13,7 +13,7 @@ import { bool, obj } from '@earendil-works/pi-schema';
 import { needsApproval } from '../tools/guard.mjs';
 import { mask } from '../mask.mjs';
 import { piCredentials } from './credentials.mjs';
-import { available, defaultAgent, modelKey, openModels } from './models.mjs';
+import { available, defaultAgent, defaultFallbackAgent, modelKey, openModels } from './models.mjs';
 import { missing } from './found.mjs';
 import { helperModels, helperOf, helperResult, helperTask, oneConversation, only, startHelper, stopHelper, textOf, toolTitle } from './helper.mjs';
 import { fills, INPUT_KIND, loadCoreState, meter, piView, stateExtension } from './state.mjs';
@@ -54,7 +54,7 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   const dir = join(root, 'pi-durable'), file = join(dir, 'one.sqlite');
   if (inUse.has(file)) throw new Error('This conversation is already open.');
   inUse.add(file);
-  const credentials = givenModels ? null : piCredentials(agentDir);
+  const credentials = givenModels ? null : piCredentials(agentDir, { fallbackDir: defaultFallbackAgent(agentDir) });
   let shared = null, store = null, catalog = null, listed = null, registry = null; // store: the last one opened, for the gate
   let mcpDefs = [], mcpMeta = new Map();
   const rooms = openRooms(subscriptions, { auth: provider => catalog.getAuth(provider) });

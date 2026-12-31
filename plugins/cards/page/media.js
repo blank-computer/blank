@@ -25,10 +25,12 @@ export function media({ act, live, answers, back, feedGo }) {
     }
   });
 
+  const saveOf = (url, name) => url && h('a.save', { href: `${url}${url.startsWith('/shown/') ? '?save' : ''}`, download: name || '', 'aria-label': 'Download', onclick: e => e.stopPropagation() }, icon('save', 20));
+
   function film(url, shown, inFeed, name) {
     const video = h('video', { src: url, playsinline: true, preload: 'auto' }), done = h('i'), bar = h('div.scrub', null, done);
     const go = h('button.paused', { 'aria-label': 'Play' }, icon('play', 34)), toggle = () => video.paused ? video.play() : video.pause();
-    const save = shown && h('a.save', { href: `${url}${url.startsWith('/shown/') ? '?save' : ''}`, download: name || '', 'aria-label': 'Download' }, icon('save', 20));
+    const save = shown && saveOf(url, name);
     const box = h('div.film', { onclick: e => !bar.contains(e.target) && !e.target.closest('.save') && (shown && !inFeed && e.target !== go ? back() : toggle()) }, video, go, bar, save);
     const move = () => { done.style.transform = `scaleX(${video.currentTime / (video.duration || 1)})`; if (!video.paused && !video.ended && video.isConnected) requestAnimationFrame(move); };
     const seek = e => { video.currentTime = Math.max(0, Math.min(1, e.offsetX / bar.offsetWidth)) * (video.duration || 0); };
@@ -74,7 +76,7 @@ export function media({ act, live, answers, back, feedGo }) {
     it.addEventListener(plays ? 'playing' : 'load', well);
     it.addEventListener('error', () => end('failed', 'error'));
     if (kind === 'audio') say(icon('mic', 60));
-    me.box.append(box);
+    me.box.append(box, ...(kind === 'image' ? [saveOf(url, name)].filter(Boolean) : []));
     dispatchEvent(new Event('blank-playback'));
     // A picture larger than the card is moved by his finger, and begins at what matters in it.
     if (kind === 'image') { const { x = 50, y = 50 } = me.thing.picture ?? {}; me.box.scrollTo((me.box.scrollWidth - me.box.clientWidth) * x / 100, (me.box.scrollHeight - me.box.clientHeight) * y / 100); }

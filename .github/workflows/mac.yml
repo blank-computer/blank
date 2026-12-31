@@ -2,7 +2,7 @@
 name: Install on a Mac
 on:
   push:
-    branches: [alpha, try]
+    branches: [main, alpha]
   workflow_dispatch:
 permissions:
   contents: read

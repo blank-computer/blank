@@ -10,7 +10,7 @@ main() {
   if [ "$os" = Darwin ]; then
     local dir; dir=$(mktemp -d); trap 'rm -rf "'"$dir"'"' EXIT
     echo "Fetching blank from GitHub."
-    curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$dir/blank.tar.gz" "https://codeload.github.com/blank-computer/blank/tar.gz/${BLANK_REF:-alpha}" || { echo "GitHub can't be reached. Is this Mac online? Then try again."; exit 1; }
+    curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$dir/blank.tar.gz" "https://codeload.github.com/blank-computer/blank/tar.gz/${BLANK_REF:-main}" || { echo "GitHub can't be reached. Is this Mac online? Then try again."; exit 1; }
     mkdir "$dir/blank"; tar xzf "$dir/blank.tar.gz" -C "$dir/blank" --strip-components 1
     cp "$dir/blank/mac/install.sh" "$dir/install.sh"
     /bin/bash "$dir/install.sh" < /dev/null
@@ -23,7 +23,7 @@ main() {
   command -v gzip >/dev/null 2>&1 || { echo "gzip is not installed. Install gzip first, then run this again."; exit 1; }
   local dir; dir=$(mktemp -d); trap 'rm -rf "'"$dir"'"' EXIT
   echo "Fetching blank from GitHub."
-  curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$dir/blank.tar.gz" "https://codeload.github.com/blank-computer/blank/tar.gz/${BLANK_REF:-alpha}" || { echo "GitHub can't be reached. Is this computer online? Then try again."; exit 1; }
+  curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$dir/blank.tar.gz" "https://codeload.github.com/blank-computer/blank/tar.gz/${BLANK_REF:-main}" || { echo "GitHub can't be reached. Is this computer online? Then try again."; exit 1; }
   mkdir "$dir/blank"; tar xzf "$dir/blank.tar.gz" -C "$dir/blank" --strip-components 1
   cp "$dir/blank/linux/install.sh" "$dir/install.sh"
   /bin/bash "$dir/install.sh" < /dev/null

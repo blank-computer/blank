@@ -55,9 +55,18 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   if (inUse.has(file)) throw new Error('This conversation is already open.');
   inUse.add(file);
   const credentials = givenModels ? null : piCredentials(agentDir, { fallbackDir: defaultFallbackAgent(agentDir) });
-  let shared = null, store = null, catalog = null, listed = null, registry = null; // store: the last one opened, for the gate
+  let shared = null, store = null, catalog = null, openingCatalog = null, listed = null, registry = null; // store: the last one opened, for the gate
   let mcpDefs = [], mcpMeta = new Map();
-  const rooms = openRooms(subscriptions, { auth: provider => catalog.getAuth(provider) });
+  function ensureCatalog() {
+    if (catalog) return Promise.resolve(catalog);
+    if (!openingCatalog) {
+      openingCatalog = Promise.resolve(givenModels ?? openModels({ agentDir, credentials, onWarn }))
+        .then(c => (catalog = c))
+        .finally(() => { openingCatalog = null; });
+    }
+    return openingCatalog;
+  }
+  const rooms = openRooms(subscriptions, { auth: async provider => (await ensureCatalog()).getAuth(provider) });
   let harness = null, conversation = null, watch = null, active = null, list = [];
   let run = null, pending = 0, epoch = 0, closed = false, lastId = 0, preview = 0, lastError = null, marked = null, toldLimits = '', toldLow = '';
   const queued = new Map();  // State: releases submitted but not yet placed
@@ -141,7 +150,7 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
   const Helper = helperTask([...working, gate]);
 
   async function models() {
-    catalog ??= givenModels ?? await openModels({ agentDir, credentials, onWarn });
+    await ensureCatalog();
     if (!listed || Date.now() - listed.at > MODELS_MS) listed = { at: Date.now(), list: await available(catalog, { onWarn }) };
     return listed.list;
   }
@@ -539,6 +548,7 @@ export function createEngine({ root, cwd = root, model, effort, mode = 'auto', e
     // What is left of each subscription, read again where it can be: [{ provider, windows }].
     async left() {
       const all = rooms.drivers();
+      if (all.some(m => subscriptions[m.provider]?.read)) await ensureCatalog().catch(() => null);
       await Promise.all(all.map(m => rooms.read(m)));
       return all.map(m => ({ provider: m.provider, windows: rooms.room(m).windows }));
     },

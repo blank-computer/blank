@@ -367,3 +367,31 @@ test("Gemini's own windows are read from what Antigravity says, and never those 
     [{ name: 'Week', used: 0.25, resets: Date.parse('2026-12-30T03:21:08Z') }, { name: '5 hours', used: 0, resets: null }]);
   assert.deepEqual(gemini(said([])), []);
 });
+
+test('left() polls subscription usage before open() or models() has run (e.g. while Gemini drives)', async () => {
+  const base = home();
+  const seen = [];
+  const models = { getAuth: async provider => { seen.push(provider); return { auth: { apiKey: 'tok' } }; } };
+  const t = session(base, {
+    models,
+    subscriptions: {
+      'openai-codex': {
+        service: 'ChatGPT',
+        driver: 'gpt-6.3-astra',
+        read: async auth => {
+          const got = await auth('openai-codex');
+          assert.equal(got?.auth?.apiKey, 'tok');
+          return { windows: [{ name: '5 hours', used: 0.1, resets: null }], plan: 'Plus' };
+        },
+      },
+    },
+  });
+  try {
+    const out = await t.s.left();
+    assert.deepEqual(seen, ['openai-codex']);
+    assert.deepEqual(out, [{ provider: 'openai-codex', windows: [{ name: '5 hours', used: 0.1, resets: null }] }]);
+  } finally {
+    await t.close();
+    base.done();
+  }
+});

@@ -39,9 +39,23 @@ test('asked again while the browser is open, the old sign-in is stopped and cann
   await until(it,'ended')
 })
 
-test('default quiet sign-ins are Claude and ChatGPT only',() => {
+test('default quiet sign-ins are Claude, ChatGPT, and Gemini (no other)',() => {
   const it = quietSignIn({env:{}})
-  assert.deepEqual([it.has('claude-code'),it.has('openai-codex'),it.has('google'),it.has('other')],[true,true,false,false])
+  assert.deepEqual([it.has('claude-code'),it.has('openai-codex'),it.has('google'),it.has('other')],[true,true,true,false])
+})
+
+test('google quiet sign-in installs standalone agy CLI if needed, signs in, and calls onDone',async t => {
+  const {dir,env} = place(t), doneIds = []
+  const it = quietSignIn({
+    env,
+    onDone: id => doneIds.push(id),
+    on:{google:{first:sh(`sleep .05; touch '${dir}/installed'`),login:sh(`test -e '${dir}/installed' && touch '${dir}/signed'`),window:true}},
+  })
+  it.start('google'); assert.equal(it.state().at,'fetching')
+  await until(it,'done')
+  assert.ok(existsSync(join(dir,'installed')))
+  assert.ok(existsSync(join(dir,'signed')))
+  assert.deepEqual(doneIds,['google'])
 })
 
 test('a sign-in that wants a terminal has one, and nobody sees a window',async t => {

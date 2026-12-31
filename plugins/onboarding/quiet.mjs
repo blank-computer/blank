@@ -1,7 +1,7 @@
-// Signing in without a Terminal window. Each provider's own sign-in runs quietly and opens the browser itself. Claude Code is
-// fetched first if it is not there yet. Pi's sign-ins insist on a terminal, so `script` gives them one nobody sees; where that
-// fails at once, the Terminal window opens after all. The page hears only which one and how far: never the link, a code or
-// anything that was printed.
+// Signing in without a Terminal window. Each provider's own sign-in runs quietly and opens the browser itself. Claude Code
+// and the standalone Antigravity CLI (`agy`) are fetched first if not there yet. Pi and `agy` insist on a terminal, so
+// `script` gives them one nobody sees; where that fails at once, the Terminal window opens after all. The page hears only
+// which one and how far: never the link, a code or anything that was printed.
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,11 +13,17 @@ const LONGEST = 15 * 60_000, AT_ONCE = 4000
 const PIPE = 'd=$(mktemp -d) && mkfifo "$d/in" && exec 0<>"$d/in" && rm -rf "$d" && '
 export const hiddenOn = (platform, ...args) => ['/bin/bash','-c',platform === 'darwin' ? `exec /usr/bin/script -q /dev/null "$@" < <(exec sleep ${LONGEST / 1000})` : PIPE + 'exec script -qec "$*" /dev/null','script',...args]
 export const hidden = (...args) => hiddenOn(process.platform,...args)
+const AGY_PATH = 'export PATH="$HOME/.local/bin:$HOME/.antigravity/antigravity/bin:/opt/homebrew/bin:/usr/local/bin:/Applications/Antigravity.app/Contents/Resources/app/bin:$PATH"'
 const ways = env => ({
   'claude-code':{first:['/bin/bash',join(env.BLANK_APP ?? '','claude/fetch.sh')],login:[env.PI_CLAUDE_CODE_COMMAND,'auth','login'],env:{CLAUDE_CONFIG_DIR:env.PI_CLAUDE_CODE_CONFIG_DIR}},
   'openai-codex':{login:hidden('pi','auth','login','openai-codex'),window:true},
+  google:{
+    first:['/bin/bash','-c',`${AGY_PATH}; command -v agy >/dev/null 2>&1 || curl -fsSL https://antigravity.google/cli/install.sh | bash`],
+    login:['/bin/bash','-c',`${AGY_PATH}; exec agy login`],
+    window:true,
+  },
 })
-export function quietSignIn({ env = process.env, terminal = async () => { throw Error('No window') }, on = ways(env), longest = LONGEST, atOnce = AT_ONCE } = {}) {
+export function quietSignIn({ env = process.env, terminal = async () => { throw Error('No window') }, on = ways(env), onDone = () => {}, longest = LONGEST, atOnce = AT_ONCE } = {}) {
   let id = null, at = 'none', child = null, turn = 0
   process.once('exit',() => child?.kill())
   // The old one has to be gone before the next begins: they listen at the same address.
@@ -55,6 +61,7 @@ export function quietSignIn({ env = process.env, terminal = async () => { throw 
           if (mine !== turn) return
           if (!done && way.window && Date.now() - began < atOnce) { await terminal(which); return say('window') }
           say(done ? 'done' : 'ended')
+          if (done) onDone(which)
         } catch { say('ended') }
       })()
     },

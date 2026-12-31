@@ -232,6 +232,10 @@ export function beginStart(dir, { named = false } = {}) {
   write(join(dir, 'onboarding.json'), { done })
 }
 
+export function finishStart(dir) {
+  write(join(dir, 'onboarding.json'), { done: Object.fromEntries(START_STEPS.map(s => [s, 'done'])) })
+}
+
 export function talk(home, { platform = process.platform } = {}) {
   const file = join(home, 'threads/one/onboarding.json')
   function read() {

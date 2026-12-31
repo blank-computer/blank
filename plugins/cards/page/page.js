@@ -58,7 +58,7 @@ function open(key, { from = null, stage = false, project, v } = {}) {
 
 const keyBack = () => dockView.mode() === 'rest' && !deckView.held() && (was?.view !== 'home' || homeView.inside()) && pop();
 const homeView = home({ el: part('home'), about, back: keyBack, fetch: far.fetch,
-  cards: project => act({ type: 'list', project }), card: (key, from, stage = false) => open(key, { from, stage }),
+  cards: project => act({ type: 'list', project }), waiting: () => next(), card: (key, from, stage = false) => open(key, { from, stage }),
   film(from) { if (from.film) open(from.film, { from, project: FEED, stage: true }); else dockView.tell('No film yet.'); },
   tell: text => dockView.tell(text), turned: () => remember(behind()) });
 function feedGo(dir) {
@@ -129,11 +129,7 @@ function draw(latest) {
   if (inProject) { belongs.firstChild.textContent = inProject.name; belongs.onclick = () => act({ type: 'list', project: scope }); }
   deckView.stir(!home);
   if (view.look) wear(view.look);
-  const openReply = place.view === 'card' && place.key === 'hello'
-    && !s.cards.some(c => !c.retired && !asks(c.key) && c.key !== 'hello' && c.key !== 'understood')
-    && !line.sending() && !view.work.some(w => w.id === 'one');
-  const placeholder = openReply ? (called() === 'blank' ? 'Type a name for me…' : `Type to ${called()}…`) : '';
-  dockView.show({ home, voice: view.voice, open: openReply, placeholder });
+  dockView.show({ home, voice: view.voice, open: false, placeholder: '' });
   page.classList.toggle('first', !s.cards.length);
   page.classList.toggle('preview', Boolean(view.preview));
   page.classList.toggle('practice', view.speaks === 'practice');

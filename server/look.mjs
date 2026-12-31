@@ -281,14 +281,19 @@ export function looks(home, changed = () => {}) {
   const timer = setInterval(() => { try { const old = now; if (read() !== old) changed() } catch {} },2000)
   timer.unref()
   const drawn = kind => existsSync(picture(home,read().look,kind))
+  const applyAppLook = () => {
+    if (process.env.BLANK_APP) execFile(join(process.env.BLANK_APP,'blank'),['look'],{timeout:30000},error => error && console.error('The app keeps its old look: ' + error.message))
+  }
   function save(given) {
     const {wrong} = check(given,dir)
     if (wrong.length) throw Error(wrong.join('. ') + '. Nothing was changed.')
+    const prevName = now?.look?.name
     mkdirSync(dir,{recursive:true,mode:0o700})
     writeFileSync(file + '.new',JSON.stringify(given,null,2) + '\n',{mode:0o600,flush:true})
     renameSync(file + '.new',file)
     read()
     changed()
+    if (now.look.name !== prevName) applyAppLook()
   }
   function change({reset,...parts}) {
     const {given,wrong} = read(), old = given ?? {}
@@ -353,7 +358,7 @@ export function looks(home, changed = () => {}) {
     const to = picture(home,now.look,kind)
     for (const f of readdirSync(dir)) if (f.startsWith(kind + '-') && f.endsWith('.png')) rmSync(join(dir,f),{force:true})
     writeFileSync(to + '.new',png,{mode:0o600}); renameSync(to + '.new',to)
-    if (kind === 'mac' && process.env.BLANK_APP) execFile(join(process.env.BLANK_APP,'blank'),['look'],{timeout:30000},error => error && console.error('The app keeps its old icon: ' + error.message))
+    if (kind === 'mac') applyAppLook()
     json(res,{ok:true})
     return true
   }

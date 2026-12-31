@@ -9,14 +9,22 @@ import { basename, extname, join } from 'node:path';
 
 const HERE = import.meta.dirname;
 const BASE = process.env.BLANK_BASE || join(homedir(), 'Library/Application Support/blank');
+const HOME_DIR = process.env.BLANK_HOME || join(homedir(), '.blank');
 const CLI = process.env.BLANK_CLI || join(BASE, 'program/blank/mac/blank');
 const WEB = 'persist:blank'; // the web view's own session: its sign-ins last and stay apart from the page
 const MAC = process.platform === 'darwin';
 const web = url => /^https?:\/\//i.test(String(url));
 const origin = url => { try { return new URL(url).origin; } catch { return ''; } };
 const read = file => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
+const savedName = () => {
+  try {
+    const n = JSON.parse(read(join(HOME_DIR, 'plugins/look/look.json')) || '{}')?.name;
+    return typeof n === 'string' && n.trim() ? n.trim() : 'blank';
+  } catch { return 'blank'; }
+};
 
-app.setName('blank');
+const initialName = savedName();
+app.setName(initialName);
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', process.env.BLANK_BASE ? join(BASE, 'window') : join(app.getPath('appData'), 'blank', 'window'));
 }
@@ -87,9 +95,9 @@ function remember() {
 }
 
 const quiet = (w, say, why = '') => w.loadFile(join(HERE, 'quiet.html'), { query: { say, ...(why ? { why } : {}) } });
-// On a Mac the page runs to the top edge; the three round buttons appear while the pointer is on their corner.
-const look = { backgroundColor: '#F5F4F4', autoHideMenuBar: true, title: 'blank' };
-const bare = MAC ? { titleBarStyle: 'customButtonsOnHover', trafficLightPosition: { x: 18, y: 18 } } : {};
+// On a Mac the page runs to the top edge; hiddenInset/hidden keeps traffic lights solid in both normal and full-screen windows.
+const look = { backgroundColor: '#F5F4F4', autoHideMenuBar: true, title: initialName };
+const bare = MAC ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 18, y: 18 } } : {};
 if (MAC) nativeTheme.themeSource = 'light';
 
 function makeWindow() {
@@ -113,12 +121,24 @@ function makeWindow() {
   };
   page.on('will-navigate', leave);
   page.on('will-redirect', leave);
-  // With no title bar, a strip along the top moves the window. The Mac's menu bar has the time already.
-  if (MAC) page.on('dom-ready', () => {
-    if (!web(page.getURL())) return;
-    page.insertCSS('.clock { display: none !important }').catch(() => {});
-    page.executeJavaScript(`{ if (!document.getElementById('blank-drag')) { const s = document.createElement('div'); s.id = 'blank-drag'; s.ariaHidden = 'true'; s.style.cssText = 'position:fixed;inset:0 0 auto;height:22px;z-index:2147483647;-webkit-app-region:drag'; document.documentElement.append(s); } } 0`).catch(() => {});
+  page.on('page-title-updated', (_, title) => {
+    const clean = String(title || '').replace(/ · .*/, '').trim();
+    if (!clean || clean === app.getName()) return;
+    app.setName(clean);
+    if (MAC) Menu.setApplicationMenu(macMenu());
   });
+  // With no title bar, a strip along the top moves the window. In full screen, hide the drag strip so macOS traffic lights never flicker.
+  if (MAC) {
+    const syncDrag = full => page.executeJavaScript(`{ const s = document.getElementById('blank-drag'); if (s) s.style.display = ${full ? "'none'" : "''"}; } 0`).catch(() => {});
+    win.on('enter-full-screen', () => syncDrag(true));
+    win.on('leave-full-screen', () => syncDrag(false));
+    page.on('dom-ready', () => {
+      if (!web(page.getURL())) return;
+      page.insertCSS('.clock { display: none !important }').catch(() => {});
+      page.executeJavaScript(`{ if (!document.getElementById('blank-drag')) { const s = document.createElement('div'); s.id = 'blank-drag'; s.ariaHidden = 'true'; s.style.cssText = 'position:fixed;inset:0 0 auto;height:22px;z-index:2147483647;-webkit-app-region:drag'; document.documentElement.append(s); } } 0`).catch(() => {});
+      if (win?.isFullScreen()) syncDrag(true);
+    });
+  }
   // Never a browser error page: one quiet line, and it tries again by itself.
   page.on('did-fail-load', (_, code, __, url, main) => {
     if (!main || code === -3 || !web(url)) return;

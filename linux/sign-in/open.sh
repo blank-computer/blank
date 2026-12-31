@@ -3,7 +3,7 @@
 set -euo pipefail
 id=${1:-}
 case "$id" in
-  claude-code|openai-codex|other) ;;
+  claude-code|openai-codex|google|other) ;;
   *) exit 2 ;;
 esac
 [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || exit 1

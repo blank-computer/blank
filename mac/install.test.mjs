@@ -151,13 +151,17 @@ function makeMacEnv(t, bundle) {
   stub('xattr', '#!/bin/sh\nexit 0\n')
   stub('open', `#!/bin/sh\necho "$*" >> ${JSON.stringify(join(logs, 'open.log'))}\n`)
   stub('lsregister', `#!/bin/sh\necho "$*" >> ${JSON.stringify(join(logs, 'lsregister.log'))}\n`)
+  stub('security', `#!/bin/sh\necho "$*" >> ${JSON.stringify(join(logs, 'security.log'))}\nexit 0\n`)
   stub('osascript', `#!/bin/sh\ncat >> ${JSON.stringify(join(logs, 'osascript.log'))}\necho "" >> ${JSON.stringify(join(logs, 'osascript.log'))}\n`)
 
   nodeStub('shasum', `
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-const file = process.argv.at(-1)
-console.log(createHash('sha256').update(readFileSync(file)).digest('hex') + '  ' + file)
+const args = process.argv.slice(2)
+const last = args.at(-1)
+const fromStdin = !last || last === '-' || last === '256' && args.at(-2) === '-a'
+const data = readFileSync(fromStdin ? 0 : last)
+console.log(createHash('sha256').update(data).digest('hex') + '  ' + (fromStdin ? '-' : last))
 `)
 
   nodeStub('ditto', `
@@ -437,6 +441,10 @@ test('rerun over today’s browser install upgrades to native app and keeps conv
   const launchPlist = readFileSync(join(box.dir, 'Library/LaunchAgents', box.label + '.plist'), 'utf8')
   assert.match(launchPlist, /<key>BLANK_ORIGIN<\/key><string>https:\/\/mac\.example\.ts\.net:17503<\/string>/)
   assert.match(readFileSync(join(box.app, 'Contents/Resources/en.lproj/InfoPlist.strings'), 'utf8'), /CFBundleDisplayName = "Pebble"/)
+  const upgradedPlist = readFileSync(join(box.app, 'Contents/Info.plist'), 'utf8')
+  assert.match(upgradedPlist, /<key>CFBundleDisplayName<\/key><string>blank<\/string>/)
+  assert.match(upgradedPlist, /<key>CFBundleName<\/key><string>Pebble<\/string>/)
+  assert.match(upgradedPlist, /<key>LSHasLocalizedDisplayName<\/key><true\/>/)
   assert.ok(box.readLog('sips.log').includes('-z 1024 1024'))
 })
 
@@ -543,6 +551,10 @@ test('look change never downloads Electron and avoids re-signing when name and i
   assert.equal(signCount(), 1)
   assert.equal(box.readLog('curl.log'), '')
   assert.match(readFileSync(join(box.app, 'Contents/Resources/en.lproj/InfoPlist.strings'), 'utf8'), /CFBundleDisplayName = "Loom"/)
+  const loomPlist = readFileSync(join(box.app, 'Contents/Info.plist'), 'utf8')
+  assert.match(loomPlist, /<key>CFBundleDisplayName<\/key><string>blank<\/string>/)
+  assert.match(loomPlist, /<key>CFBundleName<\/key><string>Loom<\/string>/)
+  assert.match(loomPlist, /<key>LSHasLocalizedDisplayName<\/key><true\/>/)
   assert.ok(box.readLog('sips.log').includes('-z 1024 1024'))
   assert.ok(existsSync(join(box.app, 'Contents/MacOS/blank')))
 
@@ -586,6 +598,10 @@ test('uninstall removes native blank.app and window data while keeping conversat
   assert.ok(!existsSync(join(box.base, 'program')))
   assert.ok(!existsSync(join(box.dir, 'Library/LaunchAgents', box.label + '.plist')))
   assert.equal(readFileSync(join(box.home, 'threads/one/log.jsonl'), 'utf8'), '{"type":"prompt","text":"Keep me."}\n')
+  const expectedClaudeHash = createHash('sha256').update(join(box.base, 'sign-ins/claude')).digest('hex').slice(0, 8)
+  const secLog = box.readLog('security.log')
+  assert.ok(secLog.includes(`delete-generic-password -s Claude Code-credentials-${expectedClaudeHash}`), `expected keychain cleanup for Claude Code-credentials-${expectedClaudeHash}, got: ${secLog}`)
+  assert.ok(secLog.includes('delete-generic-password -s Claude Code-write-check'), 'expected keychain cleanup for Claude Code-write-check')
 
   // Another blank.app (not ours) is refused by install.sh and spared by uninstall.sh.
   mkdirSync(join(box.app, 'Contents'), { recursive: true })
@@ -607,7 +623,8 @@ test('mac/app shell files are valid, self-contained, and contain no personal set
   assert.equal(pkg.main, 'main.mjs')
   assert.equal(pkg.type, 'module')
   const main = readFileSync(join(root, 'mac/app/main.mjs'), 'utf8')
-  assert.match(main, /customButtonsOnHover/)
+  assert.match(main, /titleBarStyle:\s*'hidden'/)
+  assert.match(main, /enter-full-screen/)
   assert.match(main, /askForMediaAccess/)
   assert.match(main, /close-popup/)
   assert.match(main, /shell\.openExternal/)

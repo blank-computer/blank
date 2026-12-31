@@ -1,5 +1,9 @@
 /* The way in stands on blank's own page and uses its card, its row of controls and its measures (plugins/cards/page/style.css). */
+/* When #dock is empty during onboarding, keep top and bottom spacing equal so .setup.card sits vertically centered. */
+#page:has(.setup.card):has(#dock:empty) { --floor: var(--top); }
+#page.wide:has(.setup.card):has(#dock:empty) { --floor: var(--top); }
 .setup.card { overflow: visible; container-type: size; perspective: 1400px; border: 0; background: none; box-shadow: none; animation: come .5s var(--ease) backwards; }
+.setup.card.dragging { cursor: grabbing; }
 .wide .setup.card { perspective: 4200px; }
 @keyframes come { from { opacity: 0; transform: translate3d(0, 24px, 0); } }
 .setup .obverse, .setup .reverse { cursor: auto; border: 7px solid var(--ink); }
@@ -198,3 +202,42 @@
   .setup .tiny { min-height: 28px; font-size: 12px; }
 }
 .setup :is(h1, h2):focus { outline: none; }
+
+/* Step 3 (Name), Step 4 (Phone), Step 5 (Swipe to reveal) inside the same single card. */
+.setup .scene.name-step { place-content: center stretch; justify-items: center; gap: 18px; }
+.setup .name-preview { display: grid; justify-items: center; width: 100%; }
+.setup .name-input {
+  width: 100%; max-width: 400px; height: 54px; padding: 0 20px;
+  border: 0; border-radius: calc(var(--inside) * .6); outline: 0;
+  background: var(--c-tray, #ECEAE9); color: var(--ink);
+  font: 500 18px/1.2 var(--f-words, Inter), sans-serif; text-align: center;
+  user-select: text; -webkit-user-select: text;
+}
+.setup .name-input::placeholder { color: var(--soft); opacity: 1; font-weight: 400; }
+.setup .name-input:focus { box-shadow: 0 0 0 2px var(--ink); }
+
+.setup .phone-guide, .setup .phone-pair { width: 100%; display: grid; gap: 12px; justify-items: center; align-content: start; }
+.setup .phone-guide > p, .setup .phone-guide .steps, .setup .phone-pair .steps { width: 100%; }
+.setup .phone-steps { font-size: 14px; gap: 6px; }
+.wide .setup .phone-steps { font-size: 15px; gap: 8px; }
+.setup .qr-box {
+  width: min(190px, 46cqh, 52cqw); aspect-ratio: 1; padding: 8px;
+  border-radius: 16px; background: var(--c-sheet, #FFFFFF);
+  box-shadow: 0 0 0 1px var(--c-line, #DAD6D4);
+  display: grid; place-items: center;
+}
+.setup .qr-box svg { display: block; width: 100%; height: 100%; }
+.setup .qr-box.connected { opacity: .45; }
+.setup .phone-status { text-align: center; }
+
+.setup .reveal-scene { gap: 24px; cursor: grab; }
+.setup .swipe-hint {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px; border-radius: var(--pill, 99px);
+  background: var(--c-tray, #ECEAE9); color: var(--soft);
+  font-size: 14px; font-weight: 500;
+}
+@container (max-height: 460px) {
+  .setup .qr-box { width: min(140px, 40cqh, 46cqw); padding: 6px; }
+  .setup .name-input { height: 46px; font-size: 16px; }
+}

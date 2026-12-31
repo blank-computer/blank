@@ -108,12 +108,13 @@ export async function point(kept, name, target, first) {
 // Only the entry written down, and only while it still leads to this blank.
 export const unpoint = kept => change(config => { if (!only(config,at(kept.origin),kept.target)) return false; drop(config,at(kept.origin)) })
 
-function drawn(text) {
+export function qrCodeSvg(text) {
   const code = qrcode(0,'M'); code.addData(text); code.make()
   const n = code.getModuleCount(), dark = []
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y,x)) dark.push(`M${x + 4} ${y + 4}h1v1h-1z`)
   return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path d="${dark.join('')}"/></svg>`
 }
+const drawn = qrCodeSvg
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 // A QR code for a blank card (viewBox 0 0 360 500): pure black on pure white (#FEFEFE so dark looks never invert it),
 // run-length merged by row so it stays compact and always fits drawing.mjs limits.

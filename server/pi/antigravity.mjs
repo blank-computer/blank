@@ -31,6 +31,8 @@ const SAFE_BLANK_TOOLS = new Set(['card', 'keep', 'record', 'look', 'known', 'se
 const SELF_PATH = fileURLToPath(import.meta.url);
 
 export const ANTIGRAVITY_URL = 'https://antigravity.google/download';
+export const AGY_INSTALL_URL = 'https://antigravity.google/cli/install.sh';
+export const AGY_INSTALL_CMD = `curl -fsSL ${AGY_INSTALL_URL} | bash`;
 
 const safeEqual = (a, b) => typeof a === 'string' && typeof b === 'string'
   && Buffer.byteLength(a) === Buffer.byteLength(b)
@@ -47,8 +49,9 @@ function isExecutable(file) {
   } catch { return false; }
 }
 
-// Find unmodified `agy` on macOS and Linux via PATH and its usual install locations.
-export function findAgy(given, { env = process.env, home = homedir(), dirs } = {}) {
+// Find unmodified `agy` on macOS and Linux via PATH and its usual install locations
+// (including ~/.local/bin when macOS GUI apps launch without it in PATH).
+export function findAgy(given, { env = process.env, home = env.HOME || homedir(), dirs } = {}) {
   if (given) return isExecutable(given) ? given : null;
   if (env.BLANK_AGY !== undefined) return env.BLANK_AGY && isExecutable(env.BLANK_AGY) ? env.BLANK_AGY : null;
   const search = dirs ?? [

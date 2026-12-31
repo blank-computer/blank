@@ -15,8 +15,7 @@ import { mcpManager } from './mcp/index.mjs'
 import { speaker } from './voice/index.mjs'
 import { understanding } from './understand.mjs'
 import { nothingSent, views } from './view.mjs'
-import { weather } from './weather.mjs'
-import { forApp, name as tsName, phoneFileOf, phoneStatusSvg, point as tsPoint, qrCard } from '../mac/phone.mjs'
+import { forApp, name as tsName, phoneFileOf, phoneStatusSvg, point as tsPoint, qrCard, qrCodeSvg } from '../mac/phone.mjs'
 
 const fields = {
   report:['top'], back:[], play:[], fail:['code'], list:['project'], next:['project','key'],
@@ -104,7 +103,6 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     onPendingUpdated:(id,card) => brain?.updateWaiting?.(id,card),
     onExternalData:() => brain?.markExternalData?.(),
   })
-  const sky = weather(home,{open:() => clients.size > 0,changed:() => publish(),...opts.weather})
   const mailBox = inbox(knows.mail,{onChange:() => publish()})
   const clearPairFile = pair => { if (pair && !pair.used) rmSync(join(home,'pairing',pair.hash),{force:true}) }
   const liveDrawing = v => {
@@ -166,6 +164,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
       title:android ? `Scan in the ${appName} app` : 'Scan with your iPhone',
       caption:android ? 'Tailscale on · works once' : 'Opens in Safari · works once',
     })
+    const qrInline = qrCodeSvg(android ? forApp(link) : link)
     const fallbackSvg = phoneStatusSvg('Code closed','Ask for a new code to connect your phone.',false)
     const text = android
       ? `**Scan this code in the ${appName} app.**\n\nMake sure Tailscale is signed in and switched on on your phone. Open the ${appName} app and scan the code on the front of this card.\n\nThis code works once.`
@@ -173,10 +172,10 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     const say = android
       ? `Open the ${appName} app on your phone and scan this code. Make sure Tailscale is switched on.`
       : `Point your iPhone camera at this code. It opens in Safari, then tap Share and Add to Home Screen.`
-    return { ok:true, supported:true, phone:android ? 'android' : 'iphone', origin:now.origin, hash, qrSvg, fallbackSvg, text, say }
+    return { ok:true, supported:true, phone:android ? 'android' : 'iphone', origin:now.origin, hash, qrSvg, qrInline, fallbackSvg, text, say }
   }
   const localBase = () => { const port = http.address()?.port; return port ? 'http://127.0.0.1:' + port : '' }
-  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{weather:sky,inbox:mailBox,mcp,brain:() => brain,onPair})
+  const media = files(home,dir,store,() => { soon ??= setTimeout(() => { soon = null; publish() },400) },() => currentOrigin,setup,page,voice,look,{inbox:mailBox,mcp,brain:() => brain,onPair})
   const HOLD = 600_000 // a permanently closed device clears a busy hold after 10 minutes without reconnecting
   const touch = () => { activity++ }
   function begin(model) {
@@ -187,7 +186,7 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
       const cp = knows.progress?.()
       return cp?.active ? [{id:'copy-chats',what:`Copying past chats (${cp.copied} of ${cp.total})`,since:cp.since,project:null}] : []
     }
-    view = views(store,media,media.picture.of,{...brain,extraWork,weather:sky.known,inbox:() => ({connected:mailBox.connected()}),projectNames,ephemeral:liveDrawing,onboarding:() => Boolean(brain?.onboarding?.())},false)
+    view = views(store,media,media.picture.of,{...brain,extraWork,inbox:() => ({connected:mailBox.connected()}),projectNames,ephemeral:liveDrawing,onboarding:() => Boolean(brain?.onboarding?.())},false)
   }
   if (setup.ready) { begin(); knows.begin(brain) }
   // Its first card is blank's own: a hello, in the record like every other.
@@ -199,6 +198,10 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
   }
   setup.voice = voice
   setup.look = look
+  setup.phone = connectPhone
+  setup.phoneSupported = opts.phone?.supported ?? (process.platform === 'darwin' || Boolean(process.env.BLANK_TAILSCALE))
+  setup.showPair = showPair
+  setup.pairUsed = () => Boolean(phonePair?.used)
   const send = (ws,msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)) }
   function publish(notification, sender, ack) {
     if (!clients.size) return
@@ -259,7 +262,6 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
           if (presence.has(device)) presence.get(device).lostAt = null
           joinWindow(device)
           ws.sent = nothingSent()
-          sky.look()
           publish()
           return send(ws,view(device,ws.sent)) // the older words
         }
@@ -351,7 +353,6 @@ export function serve(home, load, origin, setup = {ready:true,handle:() => false
     clearTimeout(soon)
     clearPairFile(phonePair)
     phonePair = null
-    sky.stop()
     look.close()
     const read = knows.close()
     const mcpClosed = mcp.close()

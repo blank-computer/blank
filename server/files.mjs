@@ -217,24 +217,11 @@ export function files(home, dir, store, changed, origin, setup, page, voice, loo
         await brain.share(share)
         return json(res,await brain.look())
       }
-      if (req.method === 'POST' && route === '/weather/place') {
-        if (!widgets.weather) return json(res,{error:'weather unavailable'},503)
-        const given = JSON.parse(await body(req,4096))
-        try { return json(res,await widgets.weather.choose(given)) } catch (error) {
-          if (error instanceof RangeError) return json(res,{error:error.message},400)
-          throw error
-        }
-      }
       if (!['GET','HEAD'].includes(req.method)) return json(res,{error:'unsupported method'},405)
       if (route === '/window') {
         const brain = widgets.brain?.()
         if (!brain) return json(res,{error:'not ready'},503)
         return json(res,await brain.look())
-      }
-      if (route === '/weather/search') {
-        if (!widgets.weather) return json(res,{error:'weather unavailable'},503)
-        const q = new URL(req.url,'http://x').searchParams.get('q') ?? ''
-        try { return json(res,{results:await widgets.weather.search(q)}) } catch { return json(res,{error:'weather search unavailable'},502) }
       }
       if (route === '/inbox') {
         if (req.method !== 'GET') return json(res,{error:'unsupported method'},405)

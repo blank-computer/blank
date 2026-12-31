@@ -76,11 +76,11 @@ test('two blanks on one computer do not sign each other out',async t => {
   assert.equal((await one.ask('/onboarding/state',null,{cookie:`${two.cookie}; ${one.cookie}`})).status,200)
 })
 test('a key said in the conversation is not shown',() => assert.ok(!mask('my key is ' + KEY).includes(KEY)))
-test('as an app it opens the sign-in itself, one of the three and nothing else',async t => {
+test('as an app it opens the sign-in itself, one of the three (Claude, ChatGPT, Gemini) and nothing else',async t => {
   const home = mkdtempSync(join(tmpdir(),'way-in-')), dir = join(home,'threads/one'), opened = []
   t.after(() => rmSync(home,{recursive:true,force:true}))
   mkdirSync(dir,{recursive:true}); writeFileSync(join(dir,'meta.json'),'{"format":3}')
-  const it = onboarding(dir,'cards',async () => [],async () => true,async id => { opened.push(id) },{has:id => id !== 'other',state:() => ({id:'claude-code',at:'browser'}),start:id => opened.push('quietly ' + id)})
+  const it = onboarding(dir,'cards',async () => [],async () => true,async id => { opened.push(id) },{has:id => ['claude-code','openai-codex','google'].includes(id),state:() => ({id:'claude-code',at:'browser'}),start:id => opened.push('quietly ' + id)})
   it.voice = {connected:() => false}
   const ask = async (route, given) => {
     let said
@@ -89,12 +89,12 @@ test('as an app it opens the sign-in itself, one of the three and nothing else',
   }
   assert.equal((await ask('/onboarding/state'))[1].opens,true)
   assert.equal((await ask('/onboarding/sign-in',{id:'openai-codex'}))[0],200)
-  assert.equal((await ask('/onboarding/sign-in',{id:'google'}))[0],400)
+  assert.equal((await ask('/onboarding/sign-in',{id:'google'}))[0],200)
+  assert.equal((await ask('/onboarding/sign-in',{id:'other'}))[0],400,'Something else is removed')
   assert.equal((await ask('/onboarding/sign-in',{id:'../../evil'}))[0],400)
   assert.equal((await ask('/onboarding/sign-in',{id:'claude-code'}))[0],200)
   assert.deepEqual(await ask('/onboarding/sign-in'),[200,{id:'claude-code',at:'browser'}])
-  assert.equal((await ask('/onboarding/sign-in',{id:'other'}))[0],200)
-  assert.deepEqual(opened,['quietly openai-codex','quietly claude-code','other'],'only another provider opens a Terminal window')
+  assert.deepEqual(opened,['quietly openai-codex','quietly google','quietly claude-code'])
   const plain = await open(t)
   assert.equal((await (await plain.ask('/onboarding/state')).json()).opens,false,'started by hand it shows the command')
   assert.equal((await plain.ask('/onboarding/sign-in',{id:'openai-codex'})).status,403)
@@ -130,19 +130,21 @@ test('voice routes are reachable during onboarding when paired, and refused when
   const none = await b.ask('/voice/choice',{kind:'none'})
   assert.equal(none.status,200)
 })
-test('hello card matches local voice without falsely naming ElevenLabs and keeps custom names',() => {
+test('hello card has a valid SVG front, matches local voice without falsely naming ElevenLabs, and keeps custom names',async () => {
+  const { readDrawing } = await import('../core/drawing.mjs')
   const speakOnly = hello({voice:true,hears:false,kind:'local',name:'Olive'})
-  assert.equal(speakOnly.drawing,undefined)
+  assert.ok(speakOnly.drawing && readDrawing(speakOnly.drawing), 'static welcome card has valid SVG front')
   assert.doesNotMatch(speakOnly.text,/ElevenLabs/)
-  assert.match(speakOnly.text,/Write what’s on your mind/)
+  assert.match(speakOnly.text,/Welcome to Olive/)
+  assert.match(speakOnly.text,/Tap \*\*Aa\*\* at the bottom to type/)
   assert.doesNotMatch(speakOnly.say,/red button/)
   const both = hello({voice:true,hears:true,kind:'local',name:'Olive'})
   assert.doesNotMatch(both.text,/ElevenLabs/)
-  assert.match(both.text,/Say or write what’s on your mind/)
+  assert.match(both.text,/Tap the button at the bottom to speak, or tap \*\*Aa\*\* to type/)
   const cloud = hello({voice:true,hears:false,kind:'elevenlabs',name:'Olive'})
   assert.match(cloud.text,/ElevenLabs/)
 })
-test('the way in has model then voice only, and older saved steps go on to voice without getting stuck',async t => {
+test('the way in walks voice -> name -> phone -> reveal in one card, and older saved steps advance cleanly',async t => {
   for (const oldStep of ['yours','connect']) {
     const home = mkdtempSync(join(tmpdir(),'way-in-old-')), dir = join(home,'threads/one')
     mkdirSync(dir,{recursive:true})
@@ -157,13 +159,15 @@ test('the way in has model then voice only, and older saved steps go on to voice
     assert.deepEqual(st.way,{step:'voice',model:MODELS[1][0]},`old step ${oldStep} advances to voice keeping chosen model`)
     await ask('/onboarding/models')
     assert.equal((await ask('/onboarding/way',{step:oldStep,model:MODELS[1][0]})).status,400,`old step ${oldStep} is no longer a way step`)
-    assert.equal((await ask('/onboarding/way',{step:'voice',model:MODELS[1][0]})).status,200)
+    for (const s of ['voice','name','phone','reveal']) {
+      assert.equal((await ask('/onboarding/way',{step:s,model:MODELS[1][0]})).status,200,`step ${s} is saved`)
+    }
     assert.equal((await ask('/onboarding/yours.js')).status,404,'yours.js is not served in the way in')
     assert.equal((await ask('/onboarding/finish',{model:MODELS[1][0]})).status,200)
     assert.equal((await ask('/connect')).status,200,'/connect stays reachable after start')
   }
 })
-test('after finish the agent leads the three steps across restarts, with say when voice is on, then the text is gone',async t => {
+test('single-card tap-through onboarding: POST /onboarding/name saves look.json, finish marks onboarding done immediately with one static welcome card and no AI onboarding loop',async t => {
   const { DatabaseSync } = await import('node:sqlite')
   const { setTimeout: wait } = await import('node:timers/promises')
   const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
@@ -177,134 +181,117 @@ test('after finish the agent leads the three steps across restarts, with say whe
         .map(text => JSON.parse(text.split('\n\n')[0]))
     } finally { db.close() }
   }
-  const home = mkdtempSync(join(tmpdir(),'way-in-talks-'))
+  const home = mkdtempSync(join(tmpdir(),'way-in-single-'))
   t.after(() => rmSync(home,{recursive:true,force:true}))
-  let app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
-  t.after(async () => { await app?.close() })
-  const pairAndAsk = async a => {
-    const paired = await fetch(a.url + '/pair',{method:'POST',headers:{origin:a.url},body:JSON.stringify({secret:a.link.split('#')[1]}),redirect:'manual'})
-    const cookie = paired.headers.get('set-cookie')?.split(';')[0]
-    return (path, body) => fetch(a.url + path,{headers:{cookie,origin:a.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
-  }
-  const ask = await pairAndAsk(app)
+  const app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
+  t.after(async () => { await app.close() })
+  const paired = await fetch(app.url + '/pair',{method:'POST',headers:{origin:app.url},body:JSON.stringify({secret:app.link.split('#')[1]}),redirect:'manual'})
+  const cookie = paired.headers.get('set-cookie')?.split(';')[0]
+  const ask = (path, body) => fetch(app.url + path,{headers:{cookie,origin:app.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
+
   await ask('/onboarding/models')
   assert.equal((await ask('/onboarding/voice',{key:KEY})).status,200)
+  // Step 3: Name saved via POST /onboarding/name (invalid name returns 422).
+  assert.equal((await ask('/onboarding/name',{name:'<b>bad</b>'})).status,422)
+  const named = await ask('/onboarding/name',{name:'Olive'})
+  assert.equal(named.status,200)
+  assert.equal((await named.json()).name,'Olive')
+  assert.deepEqual(JSON.parse(readFileSync(join(home,'plugins/look/look.json'),'utf8')),{contract:1,name:'Olive'})
+
+  // Step 5: Finish marks onboarding completely done with one static unread welcome card.
   assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
+  const saved = JSON.parse(readFileSync(join(home,'threads/one/onboarding.json'),'utf8'))
+  assert.deepEqual(saved.done,{name:'done',connect:'done',phone:'done'},'onboarding is immediately marked finished')
+  assert.equal(app.app.view().onboarding,undefined,'view does not report active agent onboarding')
 
-  const say = async (a, text) => {
-    const { brain, store } = a.app
-    const n = store.events.filter(e => e?.type === 'turn.ended').length
-    brain.submit(store.commit({type:'prompt',from:'page',device:'d',blocks:[{type:'text',text}]}))
-    await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
-  }
-
-  // Hello opens as a plain conversational card (no drawing to flip), asks for the AI's name, and has `say`.
   const helloRow = app.app.store.events.find(e => e?.type === 'message')
   assert.equal(helloRow.cards[0].key,'hello')
-  assert.equal(helloRow.cards[0].drawing,undefined)
-  assert.match(helloRow.text,/^\*\*What would you like to call your exocortex\?\*\*\n\nThe part of your mind that lives outside your head\.\n\nKept on this computer/)
-  assert.equal(helloRow.cards[0].say,"Hello. What would you like to call your exocortex? It's the part of your mind that lives outside your head.")
+  assert.ok(helloRow.cards[0].drawing,'welcome card has clean SVG front')
+  assert.match(helloRow.text,/^\*\*Welcome to Olive\.\*\*/)
+  assert.match(helloRow.cards[0].say,/^Welcome to Olive\./)
+  assert.equal(app.app.store.state.cards.length,1,'one welcome card waiting')
+  assert.equal(app.app.store.state.cards[0].versions[0].read,false,'welcome card is unread (badge 1 on Home)')
 
-  // Turn 1: name set with look tool.
-  await say(app,'/look {"name":"Olive"}')
-  const msg1 = app.app.store.events.filter(e => e?.type === 'message' && e.cards?.[0]?.key !== 'hello').at(-1)
-  assert.ok(msg1.cards[0].say,'every card during start has say when voice is on')
-  await app.close(); app = null
-
-  // Restart: Turn 2 resumes at connect (name already done, no look step).
-  app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
-  await say(app,'/setup {"done":["connect"]}')
-  await app.close(); app = null
-
-  // Restart: Turn 3 skips phone via setup({skipped:["phone"]}) -> start is simply over.
-  app = await start({home,port:0,discover:async () => [['faux/faux-1','Preview one']]})
-  await say(app,'/setup {"skipped":["phone"]}')
-  assert.equal(JSON.parse(readFileSync(join(home,'threads/one/onboarding.json'),'utf8')).done.phone,'skipped')
-  // Turn 4: onboarding text is completely gone (no `first` step).
-  await say(app,'What next?')
-  await app.close(); app = null
-
+  // First real user message has NO onboarding questionnaire injected into model context.
+  const { brain, store } = app.app
+  const n = store.events.filter(e => e?.type === 'turn.ended').length
+  brain.submit(store.commit({type:'prompt',from:'page',device:'d',blocks:[{type:'text',text:'Hello!'}]}))
+  await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
   const seen = contexts(home)
-  assert.equal(seen.length,4)
-  assert.match(seen[0].onboarding,/Open step now \(`name`\)/)
-  assert.match(seen[0].onboarding,/1\. Name[\s\S]*2\. Connect/)
-  assert.doesNotMatch(seen[0].onboarding,/2\. Look|First task/)
-  assert.match(seen[0].onboarding,/Voice is on/)
-  assert.doesNotMatch(seen[1].onboarding,/1\. Name/)
-  assert.match(seen[1].onboarding,/Already done or skipped: name\./)
-  assert.match(seen[1].onboarding,/Open step now \(`connect`\)/)
-  assert.match(seen[1].onboarding,/call yourself Olive/)
-  assert.doesNotMatch(seen[2].onboarding,/2\. Connect/)
-  assert.match(seen[2].onboarding,/Open step now \(`phone`\)/)
-  assert.match(seen[2].onboarding,/Do you want Olive on your phone too\?/)
-  assert.equal(seen[3].onboarding,undefined,'once all three are done or skipped, the text is gone')
+  assert.equal(seen.length,1)
+  assert.equal(seen[0].onboarding,undefined,'no multi-turn agent onboarding loop runs after finish')
 })
-test('without a voice, onboarding works in writing only and no card claims to speak',async t => {
-  const { DatabaseSync } = await import('node:sqlite')
-  const { setTimeout: wait } = await import('node:timers/promises')
-  const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
-  const b = await open(t,async () => [['faux/faux-1','Preview one']])
-  await b.ask('/onboarding/models')
-  assert.equal((await b.ask('/voice/choice',{kind:'none'})).status,200)
-  assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
-
-  const { brain, store } = b.app.app
-  const say = async text => {
-    const n = store.events.filter(e => e?.type === 'turn.ended').length
-    brain.submit(store.commit({type:'prompt',from:'page',device:'d',blocks:[{type:'text',text}]}))
-    await until(() => store.events.filter(e => e?.type === 'turn.ended').length > n)
-  }
-  await say('/card')
-  await say('/setup {"done":["all"]}')
-  await say('Plain question after skip')
-
-  const cards = store.events.filter(e => e?.type === 'message' && e.cards?.[0]).map(e => e.cards[0])
-  for (const c of cards) assert.equal(c.say,undefined,`card ${c.key} must not have say without a voice`)
-
-  const db = new DatabaseSync(join(b.home,'pi-durable/one.sqlite'),{readOnly:true})
-  const seen = db.prepare('SELECT record FROM entries ORDER BY id').all()
-    .map(r => JSON.parse(r.record).model?.[0]?.content)
-    .map(c => typeof c === 'string' ? c : c?.[0]?.text)
-    .filter(text => text?.startsWith('{"atInput"'))
-    .map(text => JSON.parse(text.split('\n\n')[0]))
-  db.close()
-  assert.match(seen[0].onboarding,/There is no voice: everything here is in writing/)
-  assert.equal(seen[2].onboarding,undefined,'skipping all removes the text immediately')
-})
-test('opening connect through setup during onboarding records connect on disk and navigates the open window',async t => {
-  const { default: WebSocket } = await import('ws')
+test('POST /onboarding/phone checks Tailscale, creates inline single-use QR, and GET /onboarding/phone reports when scanned',async t => {
+  const { createServer, request: httpReq } = await import('node:http')
   const { once } = await import('node:events')
-  const { setTimeout: wait } = await import('node:timers/promises')
-  const until = async check => { for (let i = 0; i < 600; i++) { const hit = check(); if (hit) return hit; await wait(15) } throw Error('timeout') }
-  const b = await open(t,async () => [['faux/faux-1','Preview one']])
-  await b.ask('/onboarding/models')
-  assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
-  const ws = new WebSocket(b.app.url.replace('http','ws') + '/ws',{headers:{origin:b.app.url,cookie:b.cookie}})
-  const heard = []
-  ws.on('message',raw => heard.push(JSON.parse(raw)))
-  await once(ws,'open')
-  ws.send(JSON.stringify({type:'hello',device:'phone'}))
-  await until(() => heard.length)
-  const { store } = b.app.app
-  const visit = store.state.devices.find(d => d.device === 'phone').visit
-  ws.send(JSON.stringify({type:'say',ref:'r1',visit,text:'/setup {"step":"connect"}',top:null}))
-  const nav = await until(() => heard.find(m => m.type === 'go'))
-  assert.equal(nav.to,'/connect')
-  await until(() => store.events.some(e => e?.type === 'turn.ended'))
-  const saved = JSON.parse(readFileSync(join(b.home,'threads/one/onboarding.json'),'utf8'))
-  assert.equal(saved.done.connect,'done')
-  ws.close()
+  const { symlinkSync } = await import('node:fs')
+
+  const tsDir = mkdtempSync(join(tmpdir(),'ts-way-phone-')), NAME = 'mac.example.ts.net'
+  let tsState = { BackendState: 'NeedsLogin' }, tsConfig = null, tsVersion = 0
+  const tsServer = createServer(async (req, res) => {
+    if (req.url.startsWith('/localapi/v0/status')) return res.end(JSON.stringify(tsState))
+    if (req.method === 'GET') return res.setHeader('etag', 'v' + tsVersion).end(JSON.stringify(tsConfig))
+    let body = ''; for await (const part of req) body += part
+    if (req.headers['if-match'] !== 'v' + tsVersion) return res.writeHead(412).end()
+    tsConfig = JSON.parse(body); tsVersion++; res.end()
+  }).listen(0, '127.0.0.1')
+  await once(tsServer, 'listening')
+  symlinkSync(String(tsServer.address().port), join(tsDir, 'ipnport'))
+  writeFileSync(join(tsDir, 'sameuserproof-' + tsServer.address().port), 'secret-proof\n')
+
+  const prevTs = process.env.BLANK_TAILSCALE
+  process.env.BLANK_TAILSCALE = tsDir
+  const home = mkdtempSync(join(tmpdir(),'way-phone-ep-')), phoneFile = join(home,'phone.json')
+  const pairCode = 'c2'.repeat(24)
+  const app = await start({
+    home, port: 0, discover: async () => [['faux/faux-1','Preview one']],
+    phone: { supported: true, file: phoneFile, verify: async () => true, retryMs: 10, code: () => pairCode },
+  })
+  t.after(async () => {
+    if (prevTs === undefined) delete process.env.BLANK_TAILSCALE; else process.env.BLANK_TAILSCALE = prevTs
+    await app.close()
+    tsServer.close(); tsServer.closeAllConnections()
+    rmSync(home,{recursive:true,force:true}); rmSync(tsDir,{recursive:true,force:true})
+  })
+  const paired = await fetch(app.url + '/pair',{method:'POST',headers:{origin:app.url},body:JSON.stringify({secret:app.link.split('#')[1]}),redirect:'manual'})
+  const cookie = paired.headers.get('set-cookie')?.split(';')[0]
+  const ask = (path, body) => fetch(app.url + path,{headers:{cookie,origin:app.url,...(body && {'content-type':'application/json'})},...(body && {method:'POST',body:JSON.stringify(body)})})
+
+  assert.equal((await (await ask('/onboarding/state')).json()).phone, true)
+  const check1 = await (await ask('/onboarding/phone',{check:true,phone:'iphone'})).json()
+  assert.equal(check1.ok, false)
+  assert.equal(check1.missing, 'NeedsLogin')
+
+  tsState = { BackendState: 'Running', CertDomains: [NAME] }
+  const check2 = await (await ask('/onboarding/phone',{check:true,phone:'iphone'})).json()
+  assert.equal(check2.ok, true)
+  assert.equal(check2.ready, true)
+
+  const qrRes = await (await ask('/onboarding/phone',{phone:'android'})).json()
+  assert.equal(qrRes.ok, true)
+  assert.equal(qrRes.phone, 'android')
+  assert.match(qrRes.qrSvg, /<svg[^>]+aria-label="QR code"/)
+  assert.equal((await (await ask('/onboarding/phone')).json()).used, false)
+
+  // Pair using the single-use code over the new Tailscale origin -> GET /onboarding/phone reports used: true
+  const newHost = new URL(qrRes.origin).host
+  const pairStatus = await new Promise((resolve, reject) => {
+    const u = new URL(app.url + '/pair')
+    const req = httpReq({ hostname: u.hostname, port: u.port, path: '/pair', method: 'POST', headers: { host: newHost, origin: qrRes.origin, 'content-type': 'application/json' } }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+    req.on('error', reject); req.write(JSON.stringify({ secret: pairCode })); req.end()
+  })
+  assert.equal(pairStatus, 200)
+  assert.equal((await (await ask('/onboarding/phone')).json()).used, true)
 })
-test('a custom name already saved is kept on hello and never asked again',async t => {
+test('a custom name already saved is kept on the static welcome card',async t => {
   const b = await open(t,async () => [['faux/faux-1','Preview one']])
-  assert.equal((await b.ask('/look',{name:'Olive'})).status,200)
+  assert.equal((await b.ask('/onboarding/name',{name:'Olive'})).status,200)
   await b.ask('/onboarding/models')
   assert.equal((await b.ask('/onboarding/finish',{model:'faux/faux-1'})).status,200)
   const helloRow = b.app.app.store.events.find(e => e?.type === 'message')
   assert.equal(helloRow.cards[0].key,'hello')
-  assert.equal(helloRow.cards[0].drawing,undefined)
-  assert.match(helloRow.text,/^\*\*Hello\. I’m Olive\.\*\*/)
-  assert.doesNotMatch(helloRow.text,/What would you like to call/)
+  assert.ok(helloRow.cards[0].drawing)
+  assert.match(helloRow.text,/^\*\*Welcome to Olive\.\*\*/)
   const saved = JSON.parse(readFileSync(join(b.home,'threads/one/onboarding.json'),'utf8'))
   assert.equal(saved.done.name,'done')
 })
@@ -323,8 +310,8 @@ test('finishing while local speaking download is pending still records hello say
   }
   assert.equal((await ask('/onboarding/models'))[0],200)
   assert.equal((await ask('/onboarding/finish',{model:'faux/faux-1'}))[0],200)
-  assert.equal(gotHello.drawing,undefined)
-  assert.equal(gotHello.say,"Hello. What would you like to call your exocortex? It's the part of your mind that lives outside your head.")
+  assert.ok(gotHello.drawing)
+  assert.match(gotHello.say,/^Welcome to blank\./)
   assert.doesNotMatch(gotHello.text,/ElevenLabs/)
 })
 
@@ -471,14 +458,14 @@ test('setup({step:"phone"}) checks Tailscale, updates origin live without restar
     } finally { db.close() }
   }
 
-  // 1. Tailscale signed out -> check reports exact missing state, does NOT mark phone done or make card.
+  // 1. Tailscale signed out -> check reports exact missing state without making card.
   await say('/setup {"step":"phone","check":true}')
   const r1 = toolResults().at(-1)
   assert.equal(r1.ok, false)
   assert.equal(r1.missing, 'NeedsLogin')
   assert.match(r1.message, /signed out/)
   assert.doesNotMatch(r1.message, /Connect a phone/)
-  assert.equal(JSON.parse(readFileSync(join(home,'threads/one/onboarding.json'),'utf8')).done.phone, undefined)
+  assert.equal(app.app.store.state.cards.some(c => c.key === 'phone-pair'), false)
 
   // 2. Tailscale signed in and running -> check succeeds without creating card yet.
   tsState = { BackendState: 'Running', CertDomains: [NAME] }
@@ -635,10 +622,18 @@ test('onboarding reports Gemini found, absent, or signed out via Antigravity and
   assert.equal(out.antigravity, 'signed-out')
   assert.deepEqual(out.models, [])
 
-  // 4. setup.js lists Gemini beside Claude & ChatGPT, names Google's download page, states what goes to Google, and never installs silently
+  // 4. setup.js lists Gemini beside Claude & ChatGPT, uses standalone agy CLI installer (never desktop download), removes "Something else", guards active sign-in, and includes Name/Phone/Reveal steps.
   const setupSrc = readFileSync(new URL('../plugins/onboarding/setup.js', import.meta.url), 'utf8')
+  const setupCss = readFileSync(new URL('../plugins/onboarding/setup.css', import.meta.url), 'utf8')
+  assert.match(setupSrc, /What should think first in \$\{called\(\)\}\?/)
+  assert.doesNotMatch(setupSrc, /Something else/)
   assert.match(setupSrc, /id:\s*'google',\s*name:\s*'Gemini'/)
-  assert.match(setupSrc, /https:\/\/antigravity\.google\/download/)
+  assert.match(setupSrc, /curl -fsSL https:\/\/antigravity\.google\/cli\/install\.sh \| bash/)
+  assert.doesNotMatch(setupSrc, /antigravity\.google\/download/)
   assert.match(setupSrc, /What you say to Gemini goes to Google\./)
   assert.match(setupSrc, /never reads, copies or stores your Google sign-in/)
+  assert.match(setupSrc, /signingIn && \['fetching', 'browser'\]\.includes\(signingIn\.at\)/)
+  assert.match(setupSrc, /What would you like to call your exocortex\?/)
+  assert.match(setupSrc, /Swipe to reveal your first card\./)
+  assert.match(setupCss, /#page:has\(\.setup\.card\):has\(#dock:empty\)\s*\{\s*--floor:\s*var\(--top\);/)
 })

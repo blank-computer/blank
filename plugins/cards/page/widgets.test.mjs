@@ -1,15 +1,28 @@
-// Weather, Model and Projects page modules: empty states, rendering, attribution, and privacy/typography checks.
+// Home screen widgets: combined Usage (home bars + opened model switcher), Messages (envelope icon + in-tray connect),
+// Cards (clean icon + unread badge, no subtitle text), Projects shelves, and privacy/typography checks.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+const root = new URL('../../../', import.meta.url);
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '/core/state.mjs') return nextResolve(new URL('core/state.mjs', root).href, context);
+    return nextResolve(specifier, context);
+  },
+});
+
 class El {
   constructor(name) {
-    this.name = name; this.kids = []; this.at = {}; this.listeners = {};
-    this.className = ''; this.innerHTML = ''; this.value = ''; this.hidden = false; this.disabled = false; this.scrollTop = 0;
+    this.name = name; this.tagName = name.toUpperCase(); this.kids = []; this.at = {}; this.dataset = {}; this.listeners = {};
+    this.className = ''; this.innerHTML = ''; this.value = ''; this.hidden = false; this.disabled = false; this.inert = false; this.scrollTop = 0;
+    this.parentNode = null;
+    this.style = { setProperty() {}, removeProperty() {} };
     this.classList = {
       add: (...c) => { this.className = [...new Set([...this.className.split(/\s+/).filter(Boolean), ...c])].join(' '); },
+      remove: (...c) => { this.className = this.className.split(/\s+/).filter(x => x && !c.includes(x)).join(' '); },
       toggle: (c, on) => {
         const set = new Set(this.className.split(/\s+/).filter(Boolean));
         if (on === undefined ? !set.has(c) : on) set.add(c); else set.delete(c);
@@ -18,10 +31,33 @@ class El {
       contains: c => this.className.split(/\s+/).includes(c),
     };
   }
-  append(...kids) { this.kids.push(...kids); }
-  replaceChildren(...kids) { this.kids = [...kids]; }
+  append(...kids) {
+    for (const k of kids) {
+      if (k instanceof El) k.parentNode = this;
+      this.kids.push(k);
+    }
+  }
+  after(...kids) {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.kids.indexOf(this);
+    if (idx < 0) return;
+    for (const k of kids) if (k instanceof El) k.parentNode = this.parentNode;
+    this.parentNode.kids.splice(idx + 1, 0, ...kids);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.kids = this.parentNode.kids.filter(k => k !== this);
+    this.parentNode = null;
+  }
+  replaceChildren(...kids) {
+    for (const k of this.kids) if (k instanceof El) k.parentNode = null;
+    this.kids = [];
+    this.append(...kids);
+  }
   setAttribute(k, v) { this.at[k] = String(v); }
+  getAttribute(k) { return this.at[k] ?? null; }
   addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  get firstChild() { return this.kids[0] ?? null; }
   get children() { return this.kids.filter(k => k instanceof El); }
   get textContent() { return this.kids.map(k => k instanceof El ? k.textContent : String(k)).join(''); }
   set textContent(v) { this.kids = [String(v)]; }
@@ -35,69 +71,36 @@ class El {
     }
     return null;
   }
+  querySelectorAll(sel) {
+    const out = [], cls = sel.startsWith('.') ? sel.slice(1) : null;
+    for (const k of this.children) {
+      if (cls ? k.classList.contains(cls) : k.name === sel) out.push(k);
+      out.push(...k.querySelectorAll(sel));
+    }
+    return out;
+  }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; }
+  animate() { return { finished: Promise.resolve(), cancel() {} }; }
   contains() { return false; }
   focus() {}
   blur() {}
 }
-globalThis.document = { createElement: name => new El(name), title: 'blank', documentElement: new El('html'), querySelector: () => null };
-globalThis.matchMedia = () => ({ matches: false });
+globalThis.document = { createElement: name => new El(name), title: 'blank', documentElement: new El('html'), hidden: false, querySelector: () => null };
+globalThis.window = globalThis;
+globalThis.location = { href: 'http://127.0.0.1:5070/', origin: 'http://127.0.0.1:5070', pathname: '/', search: '' };
+globalThis.addEventListener = () => {};
+globalThis.removeEventListener = () => {};
+globalThis.dispatchEvent = () => true;
+globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+const realSetInterval = globalThis.setInterval;
+globalThis.setInterval = (...args) => { const id = realSetInterval(...args); id.unref?.(); return id; };
 
-const { details, glance, weatherView } = await import('./weather.js');
-const { markOf, mind, modelLabel, plansOf } = await import('./mind.js');
+const { markOf, plansOf, usage } = await import('./usage.js');
 const { shelves } = await import('./shelf.js');
-
-test('weather glance shows Choose a place when unset, pending place, and forecast when read', () => {
-  const now = Date.UTC(2026, 5, 10, 4, 0);
-  const unset = glance(null, now);
-  assert.equal(unset.label, 'Weather: choose a place');
-  assert.match(unset.kids.map(k => k.textContent).join(' '), /Choose a place/);
-
-  const pending = glance({ place: 'Alderbay', at: null }, now);
-  assert.match(pending.label, /Alderbay/);
-  assert.match(pending.kids.map(k => k.textContent).join(' '), /Alderbay/);
-
-  const reading = {
-    place: 'Alderbay', at: now - 60_000,
-    now: { temp: 18.6, feels: 17.2, code: 1, day: true, wind: 12, from: 90, uv: 5 },
-    hours: [{ at: now + 3600_000, temp: 19, rain: 10, code: 2, day: true }],
-    days: [{ sunrise: now - 3600_000, sunset: now + 30_000_000, top: 21, low: 11, rain: 20, uv: 6, code: 1 }],
-  };
-  const live = glance(reading, now);
-  assert.match(live.label, /Weather in Alderbay: 19°/);
-  assert.equal(details(reading, now).length, 3);
-});
-
-test('weatherView opens on Choose a place when unset, searches via server, and shows Open-Meteo credit', async () => {
-  const el = new El('div');
-  const calls = [];
-  let picked = null;
-  const view = weatherView({
-    el, about: { now: () => Date.UTC(2026, 5, 10, 4, 0) }, leave: () => new El('button'),
-    onPicked: w => { picked = w; },
-    async fetch(url, opts) {
-      calls.push([opts?.method ?? 'GET', url]);
-      if (url.startsWith('/weather/search')) return { ok: true, json: async () => ({ results: [{ name: 'Alderbay', region: 'Solis', latitude: -41.2, longitude: 146.7, timezone: 'Pacific/Auckland' }] }) };
-      if (url === '/weather/place') return { ok: true, json: async () => ({ weather: { place: 'Alderbay', at: Date.UTC(2026, 5, 10, 4, 0), now: { temp: 19, feels: 18, code: 1, day: true, wind: 10, from: 0, uv: 4 }, hours: [], days: [] } }) };
-      return { ok: false, json: async () => ({}) };
-    },
-  });
-  view.show(null, true);
-  assert.match(el.textContent, /Choose a place/);
-  assert.match(el.textContent, /Weather by Open-Meteo/);
-
-  const input = el.querySelector('input'), form = el.querySelector('form');
-  input.value = 'Alderbay';
-  await form.listeners.submit[0]({ preventDefault() {} });
-  assert.deepEqual(calls[0], ['GET', '/weather/search?q=Alderbay']);
-  const row = el.querySelector('.place-row');
-  assert.ok(row && row.textContent.includes('Alderbay'));
-  await row.listeners.click[0]();
-  assert.deepEqual(calls[1], ['POST', '/weather/place']);
-  assert.equal(picked.place, 'Alderbay');
-  assert.match(el.textContent, /Weather by Open-Meteo/);
-  assert.match(el.textContent, /19°/);
-});
+const { home } = await import('./home.js');
 
 test('shelves shows empty hint without private names, deduplicates by name, and opens stage', () => {
   const el = new El('div'), opened = [];
@@ -121,7 +124,7 @@ test('shelves shows empty hint without private names, deduplicates by name, and 
   assert.deepEqual(opened, [['k2', null, true]]);
 });
 
-test('mind opened view shows services with plans and models, On now, error retry, refusal, and no context window', async () => {
+test('combined usage tile shows vertical bars on Home and opens unified allowances + model switcher', async () => {
   const el = new El('div');
   const now = Date.UTC(2026, 5, 10, 4, 0);
   const sampleModels = [
@@ -129,17 +132,17 @@ test('mind opened view shows services with plans and models, On now, error retry
     { id: 'claude-code/haiku-4', name: 'Haiku 4', provider: 'claude-code', service: 'Claude', usual: false, no: 'Too small for this conversation' },
     { id: 'openai-codex/gpt-6', name: 'GPT-6', provider: 'openai-codex', service: 'ChatGPT Pro', usual: true, no: null },
   ];
-  const usage = [
+  const usageData = [
     { id: 'claude-code', name: 'Claude', windows: [{ name: '5 hours', used: 0.25, resets: now + 3600_000 }, { name: 'Week', used: 0.12, resets: now + 86400_000 }] },
     { id: 'openai-codex', name: 'ChatGPT', windows: [{ name: 'Week', used: 0.58, resets: now + 86400_000 }] },
+    { id: 'google', name: 'Gemini', windows: [] },
   ];
-  let mode = 'ok', current = 'claude-code/opus-5';
-  const remembered = [];
-  const view = mind({
+  let mode = 'ok', current = 'claude-code/opus-5', openedCount = 0;
+  const u = usage({
     el,
     about: { now: () => now },
     leave: () => new El('button'),
-    onModels: list => remembered.push(list.length),
+    open: () => { openedCount++; },
     async fetch(path, opts) {
       if (mode === 'error') return { ok: false, status: 500, json: async () => ({ error: 'down' }) };
       if (path === '/model') {
@@ -147,13 +150,23 @@ test('mind opened view shows services with plans and models, On now, error retry
         if (mode === 'refuse') return { ok: false, status: 409, json: async () => ({ error: 'That model is not signed in.' }) };
         current = picked;
       }
-      return { ok: true, status: 200, json: async () => ({ model: current, models: sampleModels, next: null, stayed: mode === 'stayed' ? 'Too busy' : null, busy: false }) };
+      return { ok: true, status: 200, json: async () => ({ model: current, models: sampleModels, next: null, stayed: null, busy: false }) };
     },
   });
 
-  view.show({ model: current, work: [], usage }, true);
+  // Home tile shows vertical allowance bars for Claude, ChatGPT, Gemini.
+  u.show({ model: current, work: [], usage: usageData });
+  const cols = u.piece.querySelectorAll('.level');
+  assert.equal(cols.length, 3);
+  assert.match(cols[0].at['aria-label'], /Claude: 88% left/);
+  assert.match(cols[1].at['aria-label'], /ChatGPT: 42% left/);
+  assert.match(cols[2].at['aria-label'], /Gemini: could not be read/);
+  u.piece.listeners.click[0]();
+  assert.equal(openedCount, 1);
+
+  // Opened view shows allowances + models + On now, with no spending breakdown or context window.
+  u.open({ model: current, work: [], usage: usageData });
   await new Promise(r => setTimeout(r, 10));
-  assert.equal(remembered.at(-1), 3);
   assert.match(el.textContent, /Claude/);
   assert.match(el.textContent, /5 hours/);
   assert.match(el.textContent, /75%/);
@@ -163,29 +176,24 @@ test('mind opened view shows services with plans and models, On now, error retry
   assert.match(el.textContent, /42%/);
   assert.match(el.textContent, /GPT-6/);
   assert.match(el.textContent, /1 more/);
-  assert.doesNotMatch(el.textContent, /tokens|tidied|It could hold|window is empty|272k|1M/i);
-  assert.equal(el.querySelector('.fills'), null);
-  assert.equal(el.querySelector('.facts-of'), null);
+  assert.doesNotMatch(el.textContent, /This week|tokens|tidied|It could hold|window is empty|272k|1M/i);
 
-  // Expand "1 more" to see disabled model reason, without any size number.
+  // Expand "1 more" to see disabled model reason.
   el.querySelector('.more').listeners.click[0]();
   assert.match(el.textContent, /Haiku 4/);
   assert.match(el.textContent, /Too small for this conversation/);
   assert.match(el.textContent, /Fewer/);
 
-  // 409 refusal shows on the tapped model and does NOT replace the view with "could not be read".
+  // 409 refusal shows on tapped model without breaking the view.
   mode = 'refuse';
-  const buttons = [];
-  const walk = node => { for (const k of node.children) { if (k.classList.contains('model')) buttons.push(k); walk(k); } };
-  walk(el);
-  const gptBtn = buttons.find(b => b.at['data-model'] === 'openai-codex/gpt-6');
+  const gptBtn = el.querySelectorAll('.model').find(b => b.at['data-model'] === 'openai-codex/gpt-6');
   await gptBtn.listeners.click[0]();
   assert.match(el.textContent, /That model is not signed in\./);
   assert.doesNotMatch(el.textContent, /could not be read/);
 
-  // Initial error shows "The models could not be read." + Retry, while still showing known plan usage.
+  // Initial error shows Retry while still displaying known allowance bars.
   mode = 'error';
-  view.show({ model: current, work: [], usage }, true);
+  u.open({ model: current, work: [], usage: usageData });
   await new Promise(r => setTimeout(r, 10));
   assert.match(el.textContent, /The models could not be read\./);
   assert.match(el.textContent, /5 hours/);
@@ -195,54 +203,40 @@ test('mind opened view shows services with plans and models, On now, error retry
   assert.match(el.textContent, /Opus 5On now/);
 });
 
-test('modelLabel and plansOf format active model fallback and non-expired plans cleanly', () => {
-  const now = Date.UTC(2026, 5, 10, 4, 0);
-  assert.equal(modelLabel(null), 'Model');
-  assert.equal(modelLabel('claude-code/claude-opus-4-6'), 'Opus 4.6');
-  assert.equal(modelLabel('openai-codex/gpt-6.3-astra'), 'GPT 6.3 Astra');
-  assert.ok(markOf('antigravity').includes('<svg'), 'antigravity provider has Google mark');
-  assert.ok(markOf('antigravity/gemini-3-pro-high').includes('<svg'), 'antigravity model id has Google mark');
-  const plans = plansOf([
-    { id: 'claude-code', name: 'Claude', windows: [{ name: 'Week', used: 0.12, resets: now + 3600_000 }, { name: '5 hours', used: 0.5, resets: now - 1000 }] },
-    { id: 'google', name: 'Gemini', windows: [] },
-  ], now);
-  assert.deepEqual(plans, [{ id: 'claude-code', name: 'Claude', spans: [{ name: 'Week', left: 88, resets: now + 3600_000 }] }]);
-});
-
-test('mind view handles Gemini absent, signed-out, and consent for sharing earlier conversation', async () => {
+test('usage view handles Gemini standalone agy CLI note, signed-out, and consent for sharing earlier conversation', async () => {
   const now = Date.UTC(2026, 5, 10, 4, 0);
   const claude = { id: 'claude-code/opus-5', name: 'Opus 5', provider: 'claude-code', service: 'Claude', usual: true, no: null };
   const gemini = { id: 'antigravity/gemini-3-pro-high', name: 'Gemini 3 Pro (High)', provider: 'google', service: 'Gemini', usual: true, no: null };
 
-  // 1. Absent: shows Google download page, never installs silently
+  // 1. Absent: shows standalone agy CLI install command, NEVER telling user to download full desktop app.
   const elAbs = new El('div');
-  const vAbs = mind({
-    el: elAbs, about: { now: () => now }, leave: () => new El('button'),
+  const uAbs = usage({
+    el: elAbs, about: { now: () => now }, leave: () => new El('button'), open() {},
     async fetch() { return { ok: true, status: 200, json: async () => ({ model: claude.id, models: [claude], next: null, stayed: null, busy: false, antigravity: { status: 'absent', share: false, hasHistory: false } }) }; },
   });
-  vAbs.show({ model: claude.id, work: [] }, true);
+  uAbs.open({ model: claude.id, work: [] });
   await new Promise(r => setTimeout(r, 10));
   assert.match(elAbs.textContent, /Gemini/);
-  assert.match(elAbs.textContent, /antigravity\.google\/download/);
-  assert.match(elAbs.textContent, /never installs it for you/);
+  assert.match(elAbs.textContent, /antigravity\.google\/cli\/install\.sh/);
+  assert.doesNotMatch(elAbs.textContent, /antigravity\.google\/download/);
 
-  // 2. Signed out: says how to sign in
+  // 2. Signed out: says how to sign in with agy.
   const elOut = new El('div');
-  const vOut = mind({
-    el: elOut, about: { now: () => now }, leave: () => new El('button'),
+  const uOut = usage({
+    el: elOut, about: { now: () => now }, leave: () => new El('button'), open() {},
     async fetch() { return { ok: true, status: 200, json: async () => ({ model: claude.id, models: [claude], next: null, stayed: null, busy: false, antigravity: { status: 'signed-out', share: false, hasHistory: false } }) }; },
   });
-  vOut.show({ model: claude.id, work: [] }, true);
+  uOut.open({ model: claude.id, work: [] });
   await new Promise(r => setTimeout(r, 10));
   assert.match(elOut.textContent, /not signed in yet/);
   assert.match(elOut.textContent, /agy/);
 
-  // 3. Ready with history & share off: tapping Gemini asks once, says what goes to Google, yes shares, stop revokes
+  // 3. Ready with history & share off: inline consent prompt, yes shares, stop revokes.
   const elReady = new El('div');
   const posts = [];
   let current = claude.id, share = false;
-  const vReady = mind({
-    el: elReady, about: { now: () => now }, leave: () => new El('button'),
+  const uReady = usage({
+    el: elReady, about: { now: () => now }, leave: () => new El('button'), open() {},
     async fetch(path, opts) {
       if (opts?.method === 'POST') {
         const body = JSON.parse(opts.body);
@@ -253,48 +247,116 @@ test('mind view handles Gemini absent, signed-out, and consent for sharing earli
       return { ok: true, status: 200, json: async () => ({ model: current, models: [claude, gemini], next: null, stayed: null, busy: false, antigravity: { status: 'ready', share, hasHistory: true } }) };
     },
   });
-  vReady.show({ model: current, work: [] }, true);
+  uReady.open({ model: current, work: [] });
   await new Promise(r => setTimeout(r, 10));
   assert.match(elReady.textContent, /What you say to Gemini goes to Google\./);
   assert.match(elReady.textContent, /Earlier conversation is not shared with Google\./);
 
-  const allBtns = root => {
-    const out = [];
-    const walk = n => { for (const k of n.children) { if (k.name === 'button') out.push(k); walk(k); } };
-    walk(root);
-    return out;
-  };
-  // Tap Gemini -> shows inline consent choice, does NOT switch yet
-  await allBtns(elReady).find(b => b.at['data-model'] === gemini.id).listeners.click[0]();
+  const btnBy = pred => elReady.querySelectorAll('button').find(pred);
+  await btnBy(b => b.at['data-model'] === gemini.id).listeners.click[0]();
   assert.equal(posts.length, 0);
   assert.match(elReady.textContent, /Earlier conversation is not sent unless you say yes\./);
 
-  // Say yes -> posts { model, share: true }
-  await allBtns(elReady).find(b => b.textContent.includes('Yes, share earlier conversation with Google')).listeners.click[0]();
+  await btnBy(b => b.textContent.includes('Yes, share earlier conversation with Google')).listeners.click[0]();
   assert.deepEqual(posts[0], ['/model', { model: gemini.id, share: true }]);
   assert.match(elReady.textContent, /Earlier conversation is shared with Google\./);
 
-  // Take it back with one tap -> posts /model/share { share: false }
-  await allBtns(elReady).find(b => b.textContent.includes('Stop sharing earlier conversation')).listeners.click[0]();
+  await btnBy(b => b.textContent.includes('Stop sharing earlier conversation')).listeners.click[0]();
   assert.deepEqual(posts[1], ['/model/share', { share: false }]);
   assert.match(elReady.textContent, /Earlier conversation is not shared with Google\./);
 });
 
+test('Home has 5 clean pieces (no Weather, no separate Model), Messages envelope icon + in-tray connect, and no Cards subtitle text', () => {
+  const el = new El('section');
+  let waited = 0, listed = 0, turned = 0;
+  const hView = home({
+    el,
+    about: { now: () => Date.UTC(2026, 5, 10, 4, 0), target: () => null, thing: () => null },
+    cards: () => { listed++; },
+    waiting: () => { waited++; },
+    card: () => {},
+    film: () => {},
+    turned: () => { turned++; },
+    back: () => {},
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ address: 'me@example.com', messages: [] }) }),
+  });
+
+  const snap = {
+    cards: [{ key: 'hello', retired: false, project: null, versions: [{ v: '1:0', at: 1, read: false, words: { title: 'Welcome', body: 'Hello' } }] }],
+  };
+  hView.show({ snapshot: snap, targets: {}, kept: [], usage: null, inbox: { connected: false } }, {
+    fresh: snap.cards,
+    visible: true,
+    looking: true,
+    holds: { view: 'home', project: null },
+  });
+
+  const pieces = el.querySelector('.pieces').children;
+  assert.equal(pieces.length, 5, 'Home has exactly 5 pieces without Feed');
+  assert.equal(el.querySelector('.weather'), null, 'Weather tile is gone');
+  assert.equal(el.querySelector('.mind'), null, 'Separate Model tile is gone');
+
+  // Messages tile uses exact envelope icon and opens in-tray connect prompt when disconnected.
+  const msgTile = el.querySelector('.inbox');
+  assert.equal(msgTile.textContent, 'Messages');
+  assert.match(msgTile.outerHTML, /viewBox="0 0 48 40"/);
+  assert.match(msgTile.outerHTML, /<circle class="a" cx="24" cy="21" r="5\.5"\/>/);
+  msgTile.listeners.click[0]();
+  assert.equal(hView.inside(), 'inbox');
+  const inboxView = el.querySelector('.inbox-view');
+  assert.match(inboxView.textContent, /Connect Gmail/);
+  assert.match(inboxView.textContent, /MCP/);
+  assert.equal(turned, 1);
+
+  // Cards tile has badge 1, NO subtitle/hint text, and tapping opens waiting card when count > 0, list when 0.
+  const cardsTile = el.querySelector('.cards');
+  assert.equal(cardsTile.querySelector('.hint'), null, 'no subtitle hint element on Cards tile');
+  assert.equal(cardsTile.querySelector('b').textContent, '1');
+  assert.equal(cardsTile.textContent, '1Cards');
+  cardsTile.listeners.click[0]();
+  assert.equal(waited, 1, 'tapping Cards with unread badge opens waiting card');
+  assert.equal(listed, 0);
+
+  hView.show({ snapshot: snap, targets: {}, kept: [], usage: null, inbox: { connected: false } }, {
+    fresh: [],
+    visible: true,
+    looking: true,
+    holds: { view: 'home', project: null },
+  });
+  assert.equal(cardsTile.querySelector('b').textContent, '');
+  cardsTile.listeners.click[0]();
+  assert.equal(listed, 1, 'tapping Cards with no unread badge opens card list');
+});
+
+test('markOf and plansOf handle provider icons and expired windows cleanly', () => {
+  const now = Date.UTC(2026, 5, 10, 4, 0);
+  assert.ok(markOf('antigravity').includes('<svg'));
+  assert.ok(markOf('antigravity/gemini-3-pro-high').includes('<svg'));
+  const plans = plansOf([
+    { id: 'claude-code', name: 'Claude', windows: [{ name: 'Week', used: 0.12, resets: now + 3600_000 }, { name: '5 hours', used: 0.5, resets: now - 1000 }] },
+    { id: 'google', name: 'Gemini', windows: [] },
+  ], now);
+  assert.deepEqual(plans, [
+    { id: 'claude-code', name: 'Claude', spans: [{ name: 'Week', left: 88, resets: now + 3600_000 }, { name: '5 hours', left: 100, resets: null }] },
+    { id: 'google', name: 'Gemini', spans: [] },
+  ]);
+});
+
 test('plain text sizes are at least 12px, no context window UI CSS/text remains, and no home folder or key appears in widget files', () => {
-  const root = join(import.meta.dirname, '../../..');
-  const css = readFileSync(join(root, 'plugins/cards/page/style.css'), 'utf8');
+  const codeRoot = join(import.meta.dirname, '../../..');
+  const css = readFileSync(join(codeRoot, 'plugins/cards/page/style.css'), 'utf8');
   for (const m of css.matchAll(/font-size:\s*([0-9.]+)px/g)) assert.ok(Number(m[1]) >= 12, `small font-size: ${m[0]}`);
   assert.doesNotMatch(css, /\.fills\b|\.facts-of\b|\.track\b/);
-  for (const f of ['plugins/cards/page/home.js', 'plugins/cards/page/mind.js']) {
-    const text = readFileSync(join(root, f), 'utf8');
+  for (const f of ['plugins/cards/page/home.js', 'plugins/cards/page/usage.js']) {
+    const text = readFileSync(join(codeRoot, f), 'utf8');
     assert.doesNotMatch(text, /context window|until it is tidied|Last tidied|Tidied today|window is empty|of what it can hold|Context:/i, f);
   }
   const files = [
-    'server/weather.mjs', 'server/inbox.mjs', 'server/weather.test.mjs', 'server/inbox.test.mjs', 'server/model.test.mjs', 'server/keep.test.mjs',
-    'plugins/cards/page/home.js', 'plugins/cards/page/weather.js', 'plugins/cards/page/mind.js', 'plugins/cards/page/shelf.js',
+    'server/inbox.mjs', 'server/inbox.test.mjs', 'server/model.test.mjs', 'server/keep.test.mjs',
+    'plugins/cards/page/home.js', 'plugins/cards/page/usage.js', 'plugins/cards/page/shelf.js',
   ];
   for (const f of files) {
-    const text = readFileSync(join(root, f), 'utf8');
+    const text = readFileSync(join(codeRoot, f), 'utf8');
     assert.doesNotMatch(text, /\/home\/\w|\/Users\/\w|sk_[a-z0-9]{8}|PRIVATE KEY/i, f);
   }
 });

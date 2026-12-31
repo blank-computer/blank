@@ -1,13 +1,14 @@
-// The way in: a model, then a voice. Everything after that is blank itself, beginning with its hello card while the agent talks the person through the rest.
-// Sign-ins belong to Pi, and the ElevenLabs key to server/voice/elevenlabs.mjs: the page sees names and codes, never either.
+// The way in: model, voice, name, phone (macOS), and swipe to reveal Home with one static welcome card waiting.
+// Sign-ins belong to Pi / Claude Code / Antigravity CLI, and the ElevenLabs key to server/voice/elevenlabs.mjs:
+// the page sees names and codes, never credentials.
 import { execFile } from 'node:child_process'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openModels, available } from '../../server/pi/engine/models.mjs'
-import { probeAntigravity } from '../../server/pi/antigravity.mjs'
+import { clearAntigravityCache, probeAntigravity } from '../../server/pi/antigravity.mjs'
 import { available as hears } from '../../server/voice/transcribe.mjs'
 import { hello } from './hello.mjs'
-import { beginStart } from './talk.mjs'
+import { finishStart } from './talk.mjs'
 import { quietSignIn } from './quiet.mjs'
 
 // The largest of each family that is signed in, newest first. It is picked for the person, who can take another.
@@ -18,12 +19,12 @@ export function rankModels(models) {
   const best = LEAD.map(family => models.filter(([key]) => family.test(key)).toSorted((a,b) => age(b) - age(a))[0]).filter(Boolean)
   return [...best,...models.filter(m => !best.includes(m)).toSorted((a,b) => age(b) - age(a))]
 }
-const STEPS = ['voice'], AGAIN = ['/voice','/connect','/connect/chats','/connect/work']
+const STEPS = ['voice','name','phone','reveal'], AGAIN = ['/voice','/connect','/connect/chats','/connect/work']
 const hasPi = () => new Promise(done => execFile('pi',['--version'],{timeout:10000},error => done(error?.code !== 'ENOENT')))
 
-// Installed as an app, blank opens the sign-in itself, without a Terminal window (quiet.mjs). For any other provider, or where
-// that does not work, a Terminal window opens: each is one file in the program's own folder.
-const SIGN_IN = ['claude-code','openai-codex','other']
+// Installed as an app, blank opens the sign-in itself, without a Terminal window (quiet.mjs). Where that does not work,
+// a Terminal window opens: each is one file in the program's own folder.
+const SIGN_IN = ['claude-code','openai-codex','google']
 const opener = id => new Promise((done,fail) => {
   const [cmd, args] = process.platform === 'darwin'
     ? ['/usr/bin/open',['-a','Terminal',join(process.env.BLANK_APP,'sign-in',id + '.command')]]
@@ -31,10 +32,10 @@ const opener = id => new Promise((done,fail) => {
   execFile(cmd,args,{timeout:15000},error => error ? fail(error) : done())
 })
 
-export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, quiet = process.env.BLANK_APP ? quietSignIn({terminal:opener}) : null, agy) {
+export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn = process.env.BLANK_APP ? opener : null, quiet = process.env.BLANK_APP ? quietSignIn({terminal:opener,onDone:w => { if (w === 'google') clearAntigravityCache() }}) : null, agy) {
   const file = join(dir,'meta.json'), meta = JSON.parse(readFileSync(file,'utf8'))
   const piDiscover = discover ?? (async () => available(await openModels()))
-  const agyProbe = agy ?? (discover === undefined ? () => probeAntigravity() : null)
+  const agyProbe = agy ?? (discover === undefined ? () => probeAntigravity({ force: true }) : null)
   let options = new Set(), looking = null, failed = null
   // Looked for as blank starts, so that they are there when the page asks. Two windows that ask share one look.
   const look = () => looking ??= Promise.resolve().then(async () => {
@@ -88,7 +89,7 @@ export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn 
       }
       // An older start saved at yours or connect goes straight to voice without getting stuck.
       const savedWay = () => meta.way ? {...meta.way,step:STEPS.includes(meta.way.step) ? meta.way.step : 'voice'} : null
-      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),quiet:Boolean(quiet),way:this.ready ? null : savedWay()})
+      if (get && route === '/onboarding/state') return status(200,{ready:this.ready,ui,...words(),practice:Boolean(process.env.BLANK_ELEVENLABS),opens:Boolean(signIn),quiet:Boolean(quiet),phone:Boolean(this.phoneSupported),name:this.look?.name?.() ?? 'blank',way:this.ready ? null : savedWay()})
       if (get && route === '/onboarding/models') {
         if (this.ready) return status(409)
         let models, antigravity
@@ -103,6 +104,7 @@ export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn 
         return status(200,{models,pi:models.length > 0 || await piThere(),antigravity})
       }
       if (get && route === '/onboarding/sign-in') return quiet ? status(200,quiet.state()) : status(404)
+      if (get && route === '/onboarding/phone') return status(200,{supported:Boolean(this.phoneSupported),used:Boolean(this.pairUsed?.())})
       const {knows} = this, on = /^127\.0\.0\.1:\d+$/.test(req.headers.host ?? '') && 'http://' + req.headers.host
       // `here`: whether this browser may be on the computer blank runs on, where Google sends it back to.
       if (get && route === '/onboarding/connect') return status(200,{...await knows.state(),here:Boolean(on),failed,reader:knows.reader()})
@@ -114,6 +116,30 @@ export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn 
       if (route === '/onboarding/voice') {
         try { await voice.connect(given.key,hello({voice:true,name:this.look?.name()}).say) } catch (error) { return status(422,{error:error.code ?? 'down'}) }
         return status(200)
+      }
+      if (route === '/onboarding/name') {
+        const raw = typeof given.name === 'string' ? given.name.trim() : ''
+        if (!raw) return status(200,{ok:true,...(this.look?.now?.() ?? {name:'blank'})})
+        try { this.look.change({ name: raw }) } catch (error) { return status(422,{error:error.message}) }
+        return status(200,{ok:true,...(this.look?.now?.() ?? {name:raw})})
+      }
+      if (route === '/onboarding/phone') {
+        if (!this.phone) return status(200,{ok:false,supported:false,missing:'platform',message:'Connecting a phone is not ready on this computer yet.'})
+        const res = await this.phone({ check: Boolean(given.check), phone: given.phone })
+        if (res.ok && res.hash) {
+          this.showPair?.({ v: 'onboarding-phone', hash: res.hash, expires: Date.now() + 3600_000, drawing: res.qrSvg, used: false })
+        }
+        return status(200,{
+          ok: Boolean(res.ok),
+          supported: Boolean(res.supported),
+          ...(res.ready !== undefined && { ready: res.ready }),
+          ...(res.missing && { missing: res.missing }),
+          ...(res.message && { message: res.message }),
+          ...(res.host && { host: res.host }),
+          ...(res.phone && { phone: res.phone }),
+          ...(res.origin && { origin: res.origin }),
+          ...(res.qrInline && { qrSvg: res.qrInline }),
+        })
       }
       if (route === '/onboarding/sign-in' && signIn) {
         if (!SIGN_IN.includes(given.id)) return status(400)
@@ -155,7 +181,7 @@ export function onboarding(dir, ui = 'cards', discover, piThere = hasPi, signIn 
       if (!options.has(given.model)) return status(400)
       writeFileSync(file + '.new',JSON.stringify({...meta,way:undefined,model:given.model}),{mode:0o600})
       renameSync(file + '.new',file)
-      beginStart(dir,{named:Boolean(this.look?.name() && this.look.name() !== 'blank')})
+      finishStart(dir)
       this.ready = true
       this.onReady(given.model,hello({...words(),name:this.look?.name(),reads:this.knows?.any()}))
       return status(200)

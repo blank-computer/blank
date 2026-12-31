@@ -698,3 +698,89 @@ test('left() returns Gemini allowance windows when Antigravity is enabled', asyn
     base.done();
   }
 });
+
+test('setMcpTools exposes external MCP tools to Gemini with read-only auto-allow and mutating write-approval gating', async () => {
+  clearAntigravityCache();
+  const base = home(), fake = makeFakeState(), { models, model } = scripted();
+  const calls = [];
+  const t = makeWrapped(base, fake, { models, piModel: model, initialModel: 'antigravity/gemini-3-pro-high', mode: 'guarded' });
+  try {
+    t.s.setMcpTools([
+      {
+        fullName: 'mcp__notes__read_note',
+        serverId: 'notes',
+        serverName: 'Notes',
+        toolName: 'read_note',
+        readOnly: true,
+        description: '[MCP: Notes] Read a note',
+        inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+        async execute(args) { calls.push(['read', args]); return { text: `NOTE:${args.id}` }; },
+      },
+      {
+        fullName: 'mcp__notes__send_note',
+        serverId: 'notes',
+        serverName: 'Notes',
+        toolName: 'send_note',
+        readOnly: false,
+        description: '[MCP: Notes] Send a note',
+        inputSchema: { type: 'object', properties: { to: { type: 'string' } } },
+        async execute(args) { calls.push(['send', args]); return { text: `SENT:${args.to}` }; },
+      },
+    ]);
+
+    // 1. read-only MCP tool runs without asking in guarded mode and tools/list includes both external MCP tools
+    const evRead = await t.turn('CALL-TOOL:mcp__notes__read_note {"id":"42"}', { id: 'prompt:mcp-2' });
+    const listed = fake.readLog().find(e => e.kind === 'mcp.tools')?.tools ?? [];
+    assert.ok(listed.includes('mcp__notes__read_note'), `expected read_note in ${listed}`);
+    assert.ok(listed.includes('mcp__notes__send_note'), `expected send_note in ${listed}`);
+    assert.ok(!evRead.some(e => e.type === 'permission.asked'));
+    assert.match(evRead.findLast(e => e.type === 'message').text, /NOTE:42/);
+    assert.deepEqual(calls, [['read', { id: '42' }]]);
+
+    // 3. mutating MCP tool asks in guarded mode and blocks on Deny
+    const fromDeny = t.events.length;
+    const pDeny = t.turn('CALL-TOOL:mcp__notes__send_note {"to":"sam"}', { id: 'prompt:mcp-3' });
+    const askedDeny = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= fromDeny);
+    assert.match(askedDeny.wants, /send_note.*Notes/);
+    assert.equal(await t.s.respond(askedDeny.id, false), true);
+    const evDeny = await pDeny;
+    assert.match(evDeny.findLast(e => e.type === 'message').text, /Permission denied/);
+    assert.equal(calls.length, 1, 'denied mutating MCP tool must not execute');
+
+    // 4. mutating MCP tool asks in ask mode and executes on Allow
+    await t.s.set({ mode: 'ask' });
+    const fromAllow = t.events.length;
+    const pAllow = t.turn('CALL-TOOL:mcp__notes__send_note {"to":"alex"}', { id: 'prompt:mcp-4' });
+    const askedAllow = await t.until(e => e.type === 'permission.asked' && t.events.indexOf(e) >= fromAllow);
+    assert.equal(await t.s.respond(askedAllow.id, true), true);
+    const evAllow = await pAllow;
+    assert.match(evAllow.findLast(e => e.type === 'message').text, /SENT:alex/);
+    assert.deepEqual(calls[1], ['send', { to: 'alex' }]);
+
+    // 5. mutating MCP tool runs without asking in auto mode
+    await t.s.set({ mode: 'auto' });
+    const evAuto = await t.turn('CALL-TOOL:mcp__notes__send_note {"to":"pat"}', { id: 'prompt:mcp-5' });
+    assert.ok(!evAuto.some(e => e.type === 'permission.asked'));
+    assert.match(evAuto.findLast(e => e.type === 'message').text, /SENT:pat/);
+    assert.deepEqual(calls[2], ['send', { to: 'pat' }]);
+  } finally {
+    await t.close();
+    fake.done();
+    base.done();
+  }
+});
+
+test('findAgy discovers ~/.local/bin/agy even when macOS GUI PATH omits ~/.local/bin', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-home-'));
+  try {
+    const localBin = join(dir, '.local', 'bin');
+    mkdirSync(localBin, { recursive: true });
+    const agyPath = join(localBin, 'agy');
+    writeFileSync(agyPath, '#!/bin/sh\nexit 0\n');
+    chmodSync(agyPath, 0o755);
+    assert.equal(findAgy(undefined, { env: { HOME: dir, PATH: '/usr/bin:/bin' } }), agyPath);
+    assert.equal(findAgy(undefined, { env: { HOME: dir, PATH: '' } }), agyPath);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

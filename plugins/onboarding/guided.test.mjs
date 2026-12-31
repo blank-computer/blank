@@ -14,6 +14,7 @@ import {
   MEMORY_EXPLAINER,
   MEMORY_QUESTION,
   CONNECT_ELSE_QUESTION,
+  beginStart,
   connectGatherFixed,
   connectMemoryFixed,
   connectScanFixed,
@@ -183,6 +184,7 @@ test('connect flow end-to-end: explain -> scan (lists only, nothing read) -> gat
   const ask = (path, body) => fetch(app.url + path, { headers: { cookie, origin: app.url, ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) })
   await ask('/onboarding/models')
   assert.equal((await ask('/onboarding/finish', { model: 'faux/faux-1' })).status, 200)
+  beginStart(join(home, 'threads/one'))
 
   const say = async text => {
     const { brain, store } = app.app
@@ -294,6 +296,7 @@ test('stays on the path: off-topic detour comes back once then stops nagging, an
   const ask = (path, body) => fetch(app.url + path, { headers: { cookie, origin: app.url, ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) })
   await ask('/onboarding/models')
   assert.equal((await ask('/onboarding/finish', { model: 'faux/faux-1' })).status, 200)
+  beginStart(join(home, 'threads/one'))
 
   const say = async (a, text) => {
     const { brain, store } = a.app

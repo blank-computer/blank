@@ -32,6 +32,11 @@ if [ $too != yes ] && [ -f "$base/versions/state.json" ] && grep -q '"trial"' "$
   fi
 fi
 if [ -x "$base/program/blank/mac/blank" ]; then "$base/program/blank/mac/blank" remove || { echo "blank did not stop, so nothing was deleted."; exit 1; }; fi
+if command -v security >/dev/null 2>&1; then
+  claude_hash=$(printf '%s' "$base/sign-ins/claude" | shasum -a 256 | awk '{print substr($1,1,8)}')
+  [ -n "$claude_hash" ] && security delete-generic-password -s "Claude Code-credentials-$claude_hash" >/dev/null 2>&1 || true
+  security delete-generic-password -s "Claude Code-write-check" >/dev/null 2>&1 || true
+fi
 if [ $too != yes ] && [ -d "$base/versions" ]; then
   for dir in "$base"/versions/*/plugins; do
     [ -d "$dir" ] || continue

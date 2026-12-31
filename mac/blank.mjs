@@ -159,6 +159,13 @@ function writeLook(targetApp, called, drawn, stamp) {
   const res = join(targetApp,'Contents/Resources')
   mkdirSync(join(res,'en.lproj'),{recursive:true})
   writeFileSync(join(res,'en.lproj/InfoPlist.strings'),`CFBundleDisplayName = ${quoted(called)};\nCFBundleName = ${quoted(called)};\n`)
+  const info = join(targetApp,'Contents/Info.plist')
+  if (existsSync(info)) {
+    // Keep CFBundleDisplayName matching blank.app with LSHasLocalizedDisplayName = YES so Finder/Dock honor en.lproj/InfoPlist.strings.
+    const plutil = sys('/usr/bin','plutil')
+    execFileSync(plutil,['-replace','CFBundleName','-string',called,info],{stdio:'pipe'})
+    execFileSync(plutil,['-replace','LSHasLocalizedDisplayName','-bool','YES',info],{stdio:'pipe'})
+  }
   rmSync(join(res,'Assets.car'),{force:true})
   let icon = readFileSync(join(mac,'blank.icns')), applied = stamp
   if (drawn && existsSync(drawn)) {
